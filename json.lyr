@@ -158,14 +158,25 @@ let digits : str -> u32 -> u32 / diverge :=
     | c when 48 ≤ c ∧ c ≤ 57 -> digits s (i + 1)
     | _ -> i
 
+let parse_digits : str -> u32 -> u32 -> u32 -> u32 / diverge, fail problem :=
+  | s i end acc when i = end -> acc
+  | s i end acc -> (
+    let d := u32 (byte s i - 48);
+    match acc with
+      | n when 429496729 < n -> fail unknown
+      | n when n = 429496729 -> (match d with
+        | c when c ≤ 5 -> parse_digits s (i + 1) end (n * 10 + d)
+        | _ -> fail unknown)
+      | n -> parse_digits s (i + 1) end (n * 10 + d)
+  )
+
 let natural : str -> u32 -> (json, u32) / alloc, fail oom, diverge, fail problem :=
   | s i -> (
     let end := digits s i;
     match byte s i with
       | 48 when i + 1 < end -> fail unknown
-      | _ -> match u32.parse (part s i end) with
-        | ok n -> (whole n, end)
-        | err _ -> fail unknown
+      | _ when i = end -> fail unknown
+      | _ -> (whole (parse_digits s i end 0), end)
   )
 
 let {pub} parse : str -> json / alloc, fail oom, diverge, fail problem :=
