@@ -157,8 +157,12 @@ let syntactic_eq : ref term -> ref term -> bool / diverge :=
   | (bound i) y -> (match y with
     | bound j -> decide_bool (i = j)
     | _ -> false)
-  | (rigid (i, _, _, _)) y -> (match y with
-    | rigid (j, _, _, _) -> decide_bool (i = j)
+  | (rigid (i, us, _, _)) y -> (match us with
+    | nil -> (match y with
+      | rigid (j, vs, _, _) -> (match vs with
+        | nil -> decide_bool (i = j)
+        | _ -> false)
+      | _ -> false)
     | _ -> false)
   | (lit_nat (a, _, _, _)) y -> (match y with
     | lit_nat (b, _, _, _) -> decide_bool (string.view a = string.view b)
