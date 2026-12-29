@@ -1,0 +1,125 @@
+let env.std.num.u32
+
+let {pub} problem := (| invalid | unknown)
+let {pub} term := (
+  | universe u32
+  | bound u32
+  | local (u32, term)
+  | pi (term, term)
+  | lam (term, term)
+  | app (term, term)
+  | binding (term, term, term)
+)
+
+// Opening and closing at depth d. Local types refer only to older locals.
+let rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, fail oom, diverge :=
+  | _ _ _ _ (universe u) -> universe u
+  | b _ d v (bound i) when matches b true d i -> rewrite false 4294967295 0 v v
+  | _ _ _ _ (bound i) -> bound i
+  | b k d _ (local (i, _)) when matches b false k i -> bound d
+  | _ _ _ _ (local (i, t)) -> local (i, rewrite false 4294967295 0 t t)
+  | b k d v (pi (a, z)) -> pi (rewrite b k d v a, rewrite b k (d + 1) v z)
+  | b k d v (lam (a, z)) -> lam (rewrite b k d v a, rewrite b k (d + 1) v z)
+  | b k d v (app (f, x)) -> app (rewrite b k d v f, rewrite b k d v x)
+  | b k d v (binding (a, x, z)) ->
+    binding (rewrite b k d v a, rewrite b k d v x, rewrite b k (d + 1) v z)
+
+let {pub} copy_term : ref term -> term / alloc, fail oom, diverge :=
+  | t -> rewrite false 4294967295 0 t t
+
+let subst : ref term -> ref term -> term / alloc, fail oom, diverge :=
+  | x t -> rewrite true 0 0 x t
+
+let imax : u32 -> u32 -> u32 :=
+  | _ 0 -> 0
+  | a b -> u32.greatest a b
+
+let head : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+  | n _ when n = 0 -> fail unknown
+  | n (binding (_, x, z)) -> head (n - 1) (subst x z)
+  | n (app (f, x)) -> (match head (n - 1) f with
+    | lam (_, z) -> head (n - 1) (subst x z)
+    | g -> app (g, copy_term x))
+  | _ t -> copy_term t
+
+let same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ -> fail unknown
+  | n x y -> compare_heads (n - 1) (head n x) (head n y)
+
+let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | _ (universe a) y -> (match y with
+    | (universe b) when a = b -> true
+    | _ -> fail invalid)
+  | _ (bound a) y -> (match y with
+    | (bound b) -> decide_bool (a = b)
+    | _ -> false)
+  | _ (local (a, _)) y -> (match y with
+    | (local (b, _)) -> decide_bool (a = b)
+    | _ -> false)
+  | n (pi (a, b)) y -> (match y with
+    | (universe _) -> fail invalid
+    | (pi (c, d)) -> under n a b c d
+    | _ -> false)
+  | n (lam (a, b)) y -> (match y with
+    | (lam (c, d)) -> under n a b c d
+    | _ -> false)
+  | n (app (a, b)) y -> (match y with
+    | (app (c, d)) -> both n a b c d
+    | _ -> false)
+
+  | _ (binding _) _ -> false
+
+let both : u32 -> ref term -> ref term -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | n a b c d -> match same n a c with
+    | true -> same n b d
+    | false -> false
+
+let sort_of : u32 -> ref term -> u32 / alloc, fail oom, diverge, fail problem :=
+  | n t -> match head n (infer n t) with
+    | universe u -> u
+    | _ -> fail invalid
+
+let {pub} check : u32 -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
+  | n a x -> match same n a (infer n x) with
+    | true -> ()
+    | false -> fail unknown
+
+let infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+  | n _ when n = 0 -> fail unknown
+  | _ (universe u) -> universe (u + 1)
+  | _ (bound _) -> fail invalid
+  | _ (local (_, a)) -> copy_term a
+  | n (pi (a, z)) -> (
+    let u := sort_of (n - 1) a;
+    let v := sort_of (n - 1) (subst (local (n, copy_term a)) z);
+    universe (imax u v)
+  )
+  | n (lam (a, z)) -> (
+    let _ := sort_of (n - 1) a;
+    let t := infer (n - 1) (subst (local (n, copy_term a)) z);
+    pi (copy_term a, rewrite false n 0 a t)
+  )
+  | n (binding (a, x, z)) -> (
+    let _ := sort_of (n - 1) a;
+    check (n - 1) a x;
+    infer (n - 1) (subst x z)
+  )
+  | n (app (f, x)) -> match head n (infer (n - 1) f) with
+    | pi (a, z) -> (
+      check (n - 1) a x;
+      subst x z
+    )
+    | _ -> fail invalid
+
+let {pub} is_type : ref term -> u32 / alloc, fail oom, diverge, fail problem :=
+  | t -> sort_of 128 t
+
+let under : u32 -> ref term -> ref term -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | n a b c d -> (
+    let x := local (n + 256, copy_term a);
+    both n a (subst x b) c (subst x d)
+  )
+
+let matches : bool -> bool -> u32 -> u32 -> bool :=
+  | b c i j when b = c -> decide_bool (i = j)
+  | _ _ _ _ -> false

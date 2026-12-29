@@ -1,0 +1,2 @@
+let env.std.build.(full, package)
+let {pub} project := package (dialect := full,)
