@@ -4,7 +4,7 @@ let env.package.inductive.(ind_type, tinfo, ind_ctor, cinfo, ind_rec, rinfo)
 let env.package.kernel
 let env.package.kernel.(term, rigid, eta_tag, no_eta, has_eta, recursor, proj, proj_spec, pspec, delta, universe, bound, pi, lam, binding, app, rec_rule, rule, rec_spec, spec, lit_nat, lit_str, lit_bytes)
 let env.std.fs
-let env.std.host.(argument, exit, failure, success)
+let env.std.host.(argument, exit, failure, success, no_text)
 let env.package.json
 let env.package.json.(json, whole, members, items, flag)
 let env.std.text
@@ -381,7 +381,9 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     match thm with
       | theorem -> ()
       | opaque_decl -> safe (field "isUnsafe" d)
-      | definition -> require (equals "safe" (field "safety" d));
+      | definition -> (match equals "safe" (field "safety" d) with
+        | true -> ()
+        | false -> fail invalid);
     verify_value s.method (is_theorem thm) a v;
     match thm with
       | definition -> (name, ps, delta (us, a, v))
@@ -913,6 +915,7 @@ let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
   | () -> match argument 0 with
     | none -> failure 2
     | some file -> match fs.read_to_string file with
+      | err no_text -> failure 1
       | err _ -> failure 2
       | ok source -> match with (attempt problem) (verify (selected (argument 1)) (string.view source)) with
         | err levels.mismatch -> failure 3
