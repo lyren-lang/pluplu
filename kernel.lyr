@@ -153,8 +153,63 @@ let nat_pred_str : str -> option string / alloc, fail oom, diverge :=
     some (strip_zeros v 0 (str.len v))
   )
 
+// Conservative syntactic equality (used for acyclic K-reduction inside `head`).
+// Never returns true unless terms are genuinely identical.
+let syntactic_eq : ref term -> ref term -> bool / diverge :=
+  | (universe a) y -> (match y with
+    | universe b -> (match a with
+      | levels.fixed x -> (match b with
+        | levels.fixed z -> decide_bool (x = z)
+        | _ -> false)
+      | levels.param x -> (match b with
+        | levels.param z -> decide_bool (x = z)
+        | _ -> false)
+      | _ -> false)
+    | _ -> false)
+  | (local (i, _)) y -> (match y with
+    | local (j, _) -> decide_bool (i = j)
+    | _ -> false)
+  | (bound i) y -> (match y with
+    | bound j -> decide_bool (i = j)
+    | _ -> false)
+  | (rigid (i, _, _)) y -> (match y with
+    | rigid (j, _, _) -> decide_bool (i = j)
+    | _ -> false)
+  | (lit_nat (a, _, _, _)) y -> (match y with
+    | lit_nat (b, _, _, _) -> decide_bool (string.view a = string.view b)
+    | _ -> false)
+  | (lit_str (a, _)) y -> (match y with
+    | lit_str (b, _) -> decide_bool (string.view a = string.view b)
+    | _ -> false)
+  | (app (f1, x1)) y -> (match y with
+    | app (f2, x2) -> (match syntactic_eq f1 f2 with
+      | true -> syntactic_eq x1 x2
+      | false -> false)
+    | _ -> false)
+  | _ _ -> false
+
+let try_k_rule :
+  u32 -> bool -> u32 -> u32 -> u32 -> u32 -> ref (list u32) -> ref (list level) -> ref (list rec_rule) -> ref (list term) -> option term / alloc, fail oom, diverge, fail problem :=
+  | _ false _ _ _ _ _ _ _ _ -> none
+  | n true np nm nmin ni ps us rs args -> (match rs with
+    | cons (rule (_, 0, rhs), nil) -> (
+      let major_pos := np + nm + nmin + ni;
+      let prefix := take_terms (np + nm + nmin) args;
+      let extra := drop_terms (major_pos + 1) args;
+      match ni with
+        | 0 -> some (apply_list (apply_list (instantiate ps us rhs) prefix) extra)
+        | _ -> (match list.at 1 args with
+          | some a -> (match list.at (np + nm + nmin) args with
+            | some b -> (match syntactic_eq (head (n - 1) a) (head (n - 1) b) with
+              | true -> some (apply_list (apply_list (instantiate ps us rhs) prefix) extra)
+              | false -> none)
+            | none -> none)
+          | none -> none)
+    )
+    | _ -> none)
+
 let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> option term / alloc, fail oom, diverge, fail problem :=
-  | n us (spec (np, nm, nmin, ni, _, ps, rs)) args -> (
+  | n us (spec (np, nm, nmin, ni, is_k, ps, rs)) args -> (
     let major_pos := np + nm + nmin + ni;
     match list.at major_pos args with
       | none -> none
@@ -177,7 +232,7 @@ let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> opt
             let (mh, margs) := collect_apps other nil;
             match mh with
               | rigid (ctor_id, _, _) -> (match find_rule ctor_id rs with
-                | none -> none
+                | none -> try_k_rule n is_k np nm nmin ni ps us rs args
                 | some (rule (_, nf, rhs)) -> (match decide_bool (list.size margs = np + nf) with
                   | false -> none
                   | true -> (
@@ -187,7 +242,7 @@ let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> opt
                     let extra := drop_terms (major_pos + 1) args;
                     some (apply_list (apply_list (apply_list inst_rhs prefix) fields) extra)
                   )))
-              | _ -> none
+              | _ -> try_k_rule n is_k np nm nmin ni ps us rs args
           )
       )
   )
