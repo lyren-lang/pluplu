@@ -102,6 +102,16 @@ let {pub} apply_list : term -> ref (list term) -> term / alloc, fail oom, diverg
   | f nil -> f
   | f (cons (x, xs)) -> apply_list (app (f, copy_term x)) xs
 
+let apply_proj_fields :
+  u32 -> u32 -> u32 -> ref proj_spec -> ref term -> term -> term / alloc, fail oom, diverge :=
+  | tn idx nf sp major acc when idx < nf -> (
+    let m := copy_term major;
+    let s := clone_pspec sp;
+    let next_acc := app (acc, proj (tn, idx, m, s));
+    apply_proj_fields tn (idx + 1) nf sp major next_acc
+  )
+  | _ _ _ _ _ acc -> acc
+
 let {pub} take_terms : u32 -> ref (list term) -> list term / alloc, fail oom, diverge :=
   | n _ when n = 0 -> nil
   | _ nil -> nil
@@ -215,15 +225,21 @@ let try_unit_eta_rec :
   u32 -> u32 -> u32 -> u32 -> u32 -> ref (list u32) -> ref (list level) -> ref (list rec_rule) -> ref (list term) -> ref term -> option term / alloc, fail oom, diverge, fail problem :=
   | _ np nm nmin ni ps us rs args major -> match ni with
     | 0 -> (match rs with
-      | cons (rule (rule_cid, 0, rhs), nil) -> (match major with
+      | cons (rule (rule_cid, nf, rhs), nil) -> (match major with
         | local (_, a) -> (
           let (th, _) := collect_apps a nil;
           match th with
-            | rigid (_, _, _, has_eta (pspec (cid, _, _, _, _, _))) when cid = rule_cid -> (
-              let major_pos := np + nm + nmin;
-              let prefix := take_terms major_pos args;
-              let extra := drop_terms (major_pos + 1) args;
-              some (apply_list (apply_list (instantiate ps us rhs) prefix) extra)
+            | rigid (tn, _, _, has_eta sp) -> (
+              match clone_pspec sp with
+                | pspec (cid, _, _, _, _, _) when cid = rule_cid -> (
+                  let major_pos := np + nm + nmin;
+                  let prefix := take_terms major_pos args;
+                  let base := apply_list (instantiate ps us rhs) prefix;
+                  let with_fields := apply_proj_fields tn 0 nf sp major base;
+                  let extra := drop_terms (major_pos + 1) args;
+                  some (apply_list with_fields extra)
+                )
+                | _ -> none
             )
             | _ -> none)
         | _ -> none)

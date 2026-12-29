@@ -393,13 +393,22 @@ let {pub} check_single_type_and_ctors :
       (match d_proj with
         | true -> require_valid can_proj
         | false -> ());
-      // Structure eta must match (hasProjections && !isRec && !isImpredicative).
-      let actual_eta := (match d_proj with
-        | true -> (match actual_rec with
-          | false -> not_bool d_imp
-          | true -> false)
-        | false -> false);
-      require_valid (decide_bool (d_eta = actual_eta));
+      // Structure eta requires projections and non-recursive; mandatory when possibly-Prop with large elim.
+      (match d_eta with
+        | true -> (
+          require_valid d_proj;
+          require_valid (not_bool actual_rec);
+          require_valid (not_bool d_imp)
+        )
+        | false -> (match d_proj with
+          | true -> (match actual_rec with
+            | false -> (match d_large with
+              | true -> (match is_nonzero with
+                | false -> fail invalid
+                | true -> ())
+              | false -> ())
+            | true -> ())
+          | false -> ()));
       // isRec flag must match whether any constructor field mentions the block.
       require_valid (decide_bool (d_rec = actual_rec));
       (params, indices, rlevel, d_large)
