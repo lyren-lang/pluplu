@@ -153,8 +153,7 @@ let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fai
   | s o when has "const" o -> (
     let c := field "const" o;
     let args := actuals s.levels (field "us" c);
-    let t := constant (num "name" c) args s.defs;
-    delta (args, t)
+    constant (num "name" c) args s.defs
   )
   | s o when has "app" o -> (
     let p := field "app" o;
@@ -190,7 +189,7 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
       | definition -> require (equals "safe" (field "safety" d));
     verify_value s.method (is_theorem thm) a v;
     match thm with
-      | definition -> (name, ps, v)
+      | definition -> (name, ps, delta (us, a, v))
       | _ -> (name, ps, rigid (name, us, a))
   )
 

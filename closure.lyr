@@ -11,7 +11,7 @@ let value := (
   | variable u32
   | symbol (u32, list level)
   | product (value, term, list value)
-  | function (term, list value)
+  | function (value, term, list value)
   | applied (value, value)
 )
 
@@ -20,7 +20,7 @@ let clone : ref value -> value / alloc, fail oom, diverge :=
   | (variable i) -> variable i
   | (symbol (i, us)) -> symbol (i, levels.clone_args us)
   | (product (a, z, e)) -> product (clone a, copy_term z, frame e)
-  | (function (z, e)) -> function (copy_term z, frame e)
+  | (function (a, z, e)) -> function (clone a, copy_term z, frame e)
   | (applied (f, x)) -> applied (clone f, clone x)
 
 let frame : ref (list value) -> list value / alloc, fail oom, diverge :=
@@ -37,15 +37,15 @@ let eval : u32 -> ref (list value) -> ref term -> value / alloc, fail oom, diver
   | _ _ (universe u) -> sort (levels.copy u)
   | _ e (bound i) -> get i e
   | _ _ (rigid (i, us, _)) -> symbol (i, levels.clone_args us)
-  | n _ (delta (_, x)) -> eval (n - 1) nil x
+  | n _ (delta (_, _, x)) -> eval (n - 1) nil x
   | n e (pi (a, z)) -> product (eval (n - 1) e a, copy_term z, frame e)
-  | _ e (lam (_, z)) -> function (copy_term z, frame e)
+  | n e (lam (a, z)) -> function (eval (n - 1) e a, copy_term z, frame e)
   | n e (binding (_, x, z)) -> eval (n - 1) (cons (eval (n - 1) e x, frame e)) z
   | n e (app (f, x)) -> apply (n - 1) (eval (n - 1) e f) (eval (n - 1) e x)
   | _ _ _ -> fail unknown
 
 let apply : u32 -> value -> value -> value / alloc, fail oom, diverge, fail problem :=
-  | n (function (z, e)) x -> eval n (cons (x, e)) z
+  | n (function (_, z, e)) x -> eval n (cons (x, e)) z
   | _ f x -> applied (f, x)
 
 let convert : u32 -> ref value -> ref value -> () / alloc, fail oom, diverge, fail problem :=
@@ -69,13 +69,20 @@ let convert : u32 -> ref value -> ref value -> () / alloc, fail oom, diverge, fa
       convert (n - 1) x t
     )
     | _ -> fail unknown)
+  | n (function (a, z, e)) y -> (match y with
+    | function (b, w, h) -> (
+      convert (n - 1) a b;
+      let x := eval n (cons (variable (n + 256), frame e)) z;
+      let t := eval n (cons (variable (n + 256), frame h)) w;
+      convert (n - 1) x t
+    )
+    | _ -> fail unknown)
   | n (applied (f, x)) y -> (match y with
     | applied (g, z) -> (
       convert (n - 1) f g;
       convert (n - 1) x z
     )
     | _ -> fail unknown)
-  | _ _ _ -> fail unknown
 
 let equal_level : ref level -> ref level -> () / alloc, fail oom, diverge, fail problem :=
   | u v -> match levels.equivalent u v with
@@ -92,7 +99,7 @@ let infer : u32 -> ref (list value) -> ref (list value) -> ref term -> value / a
   | _ _ _ (universe u) -> sort (levels.next u)
   | _ _ types (bound i) -> get i types
   | n _ _ (rigid (_, _, a)) -> eval n nil a
-  | n _ _ (delta (_, x)) -> infer (n - 1) nil nil x
+  | n _ _ (delta (_, a, _)) -> eval n nil a
   | n e types (pi (a, z)) -> (
     let u := kind (n - 1) e types a;
     let tail := cons (eval n e a, frame types);
@@ -105,6 +112,7 @@ let infer : u32 -> ref (list value) -> ref (list value) -> ref term -> value / a
       eval n (cons (eval n e x, h)) z
     )
     | _ -> fail invalid)
+
   | n e types (binding (a, x, z)) -> (
     let _ := kind (n - 1) e types a;
     let t := eval n e a;
@@ -123,6 +131,12 @@ let check : u32 -> ref (list value) -> ref (list value) -> ref term -> ref value
       check (n - 1) (cons (variable n, frame e)) (cons (clone b, frame types)) z target
     )
     | _ -> fail invalid)
+  | n e types (binding (a, x, z)) t -> (
+    let _ := kind (n - 1) e types a;
+    let domain := eval n e a;
+    check (n - 1) e types x domain;
+    check (n - 1) (cons (eval n e x, frame e)) (cons (domain, frame types)) z t
+  )
   | n e types x t -> convert n (infer n e types x) t
 
 let {pub} verify : bool -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
