@@ -103,3 +103,73 @@ let {pub} name_insert : string -> u32 -> name_map -> name_map / alloc, fail oom,
     | 0 -> fail unknown
     | 1 -> n_node (k, v, name_insert key val lo, hi)
     | _ -> n_node (k, v, lo, name_insert key val hi))
+
+// Arbitrary-precision decimal Nat arithmetic (matches Lean 4 kernel literal reduction).
+let digit_val : str -> u32 -> u32 :=
+  | s idx -> match idx with
+    | 0 -> 0
+    | _ -> u32 (byte_at s (idx - 1)) - 48
+
+let strip_lz : str -> u32 -> u32 -> string / alloc, fail oom, diverge :=
+  | s i len when i + 1 < len -> (match byte_at s i with
+    | 48 -> strip_lz s (i + 1) len
+    | _ -> (match str.slice i len s with | ok x -> "${x}" | err _ -> "0"))
+  | s i len -> match str.slice i len s with | ok x -> "${x}" | err _ -> "0"
+
+let add_loop : str -> str -> u32 -> u32 -> u32 -> string -> string / alloc, fail oom, diverge :=
+  | a b ia ib carry acc -> match ia with
+    | 0 -> (match ib with
+      | 0 -> (match carry with | 0 -> acc | _ -> "${carry}${acc}")
+      | _ -> (
+        let sum := digit_val b ib + carry;
+        let d := rem sum 10;
+        add_loop a b 0 (ib - 1) (div sum 10) "${d}${acc}"
+      ))
+    | _ -> (
+      let sum := digit_val a ia + digit_val b ib + carry;
+      let d := rem sum 10;
+      let nb := match ib with | 0 -> 0 | _ -> ib - 1;
+      add_loop a b (ia - 1) nb (div sum 10) "${d}${acc}"
+    )
+
+let {pub} nat_add_str : str -> str -> string / alloc, fail oom, diverge :=
+  | a b -> (
+    let raw := add_loop a b (str.len a) (str.len b) 0 "";
+    let v := string.view raw;
+    strip_lz v 0 (str.len v)
+  )
+
+let {pub} nat_cmp_str : str -> str -> u32 / alloc, fail oom, diverge :=
+  | a b -> (
+    let sa := strip_lz a 0 (str.len a);
+    let sb := strip_lz b 0 (str.len b);
+    let va := string.view sa;
+    let vb := string.view sb;
+    let la := str.len va;
+    let lb := str.len vb;
+    match true with
+      | _ when la < lb -> 1
+      | _ when lb < la -> 2
+      | _ -> cmp_str va vb
+  )
+
+let sub_loop : str -> str -> u32 -> u32 -> u32 -> string -> string / alloc, fail oom, diverge :=
+  | a b ia ib borrow acc -> match ia with
+    | 0 -> acc
+    | _ -> (
+      let da := digit_val a ia;
+      let db := digit_val b ib + borrow;
+      let nb := match ib with | 0 -> 0 | _ -> ib - 1;
+      match da < db with
+        | true -> sub_loop a b (ia - 1) nb 1 "${da + 10 - db}${acc}"
+        | false -> sub_loop a b (ia - 1) nb 0 "${da - db}${acc}"
+    )
+
+let {pub} nat_sub_str : str -> str -> string / alloc, fail oom, diverge :=
+  | a b -> match nat_cmp_str a b with
+    | 2 -> (
+      let raw := sub_loop a b (str.len a) (str.len b) 0 "";
+      let v := string.view raw;
+      strip_lz v 0 (str.len v)
+    )
+    | _ -> "0"
