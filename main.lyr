@@ -485,7 +485,7 @@ let require_rigid_def : ref (trie stored) -> u32 -> () / fail problem :=
     | _ -> fail invalid)
 
 let quot_type_expected : ref level -> term / alloc, fail oom :=
-  | u -> pi (universe (levels.copy u), pi (pi (bound 0, pi (bound 1, universe (fixed 0))), universe (levels.copy u)))
+  | u -> pi (universe (levels.copy u), pi (pi (bound 0, pi (bound 1, universe (fixed 0))), universe (levels.merge false (fixed 1) (levels.copy u))))
 
 let quot_decl :
   ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=

@@ -372,9 +372,11 @@ let {pub} check_single_type_and_ctors :
       (match d_large with
         | true -> require_valid can_large
         | false -> ());
-      // Impredicative flag: required when Prop inductive cannot large-elim; forbidden otherwise.
+      // Impredicative flag: required when a single-ctor Prop inductive has non-Prop fields.
       let must_imp := (match is_prop with
-        | true -> not_bool can_large
+        | true -> (match list.size ctors with
+          | 1 -> not_bool large_ok_fields
+          | _ -> false)
         | false -> false);
       (match d_imp with
         | true -> (
@@ -458,8 +460,12 @@ let {pub} check_recursor :
         let _ := mins;
         let _ := idxs;
         let _ := majors;
-        // Validate K flag: matches Lean's K-like inductive rule (Prop, 1 type, 1 ctor, 0 fields, non-rec).
-        let can_k := is_k_candidate block ctors rlevel ni (has_flag flags 16);
+        // Validate K flag: required on large-elim Prop single-ctor 0-field non-rec without projections.
+        let can_k := (match has_flag flags 4 with
+          | true -> false
+          | false -> (match large_elim with
+            | false -> false
+            | true -> is_k_candidate block ctors rlevel ni (has_flag flags 16)));
         (match rk with
           | false -> (match can_k with
             | true -> fail invalid
