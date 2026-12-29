@@ -411,18 +411,26 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
 let row : state_of_file -> str -> state_of_file / alloc, fail oom, diverge, fail problem :=
   | s line -> (let o := json.parse line; consume s o)
 
-let maybe_add_proj :
-  ref (list ind_type) -> ref (list ind_ctor) -> list proj_entry -> list proj_entry / alloc, fail oom, diverge, fail problem :=
-  | (cons (tinfo (tname, _, tty, np, ni, _, _, _, flags), nil)) cs acc when (flags & 4) = 4 -> (match ni with
-    | 0 -> (match cs with
-      | cons (cinfo (cname, cps, cty, _, _, _, nf, _), nil) -> (
-        let (_, _, rlevel) := inductive.peel_ind_type 128 2048 np ni tty nil nil;
-        let is_p := levels.is_zero rlevel;
-        cons (pentry (tname, pspec (cname, np, nf, is_p, kernel.clone_u32s cps, kernel.copy_term cty)), acc)
-      )
-      | _ -> acc)
+let maybe_add_proj_one :
+  ref ind_type -> ref (list ind_ctor) -> list proj_entry -> list proj_entry / alloc, fail oom, diverge, fail problem :=
+  | (tinfo (tname, _, tty, np, ni, _, _, _, flags)) cs acc when (flags & 4) = 4 -> (match ni with
+    | 0 -> (
+      let own := inductive.filter_ctors tname cs;
+      match own with
+        | cons (cinfo (cname, cps, cty, _, _, _, nf, _), nil) -> (
+          let (_, _, rlevel) := inductive.peel_ind_type 128 2048 np ni tty nil nil;
+          let is_p := levels.is_zero rlevel;
+          cons (pentry (tname, pspec (cname, np, nf, is_p, kernel.clone_u32s cps, kernel.copy_term cty)), acc)
+        )
+        | _ -> acc
+    )
     | _ -> acc)
   | _ _ acc -> acc
+
+let maybe_add_proj :
+  ref (list ind_type) -> ref (list ind_ctor) -> list proj_entry -> list proj_entry / alloc, fail oom, diverge, fail problem :=
+  | nil _ acc -> acc
+  | (cons (t0, ts)) cs acc -> maybe_add_proj ts cs (maybe_add_proj_one t0 cs acc)
 
 let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, diverge, fail problem :=
   | s o when s.started = false -> (

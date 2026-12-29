@@ -516,7 +516,7 @@ let clone_ctor : ref ind_ctor -> ind_ctor / alloc, fail oom, diverge :=
   | (cinfo (n, ps, ty, ind, cidx, np, nf, uns)) ->
     cinfo (n, kernel.clone_u32s ps, copy_term ty, ind, cidx, np, nf, uns)
 
-let filter_ctors : u32 -> ref (list ind_ctor) -> list ind_ctor / alloc, fail oom, diverge :=
+let {pub} filter_ctors : u32 -> ref (list ind_ctor) -> list ind_ctor / alloc, fail oom, diverge :=
   | _ nil -> nil
   | tname (cons (c, rest)) -> (match c with
     | cinfo (_, _, _, cind, _, _, _, _) when cind = tname ->
