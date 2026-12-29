@@ -443,6 +443,14 @@ let quot_id_of : ref name_map -> ref string -> u32 / diverge, fail problem :=
     | some q -> q + 1
     | none -> fail invalid
 
+let require_rigid_def : ref (trie stored) -> u32 -> () / fail problem :=
+  | ds id -> (match trie_get id ds with
+    | some (saved (_, rigid (_, _, _))) -> ()
+    | _ -> fail invalid)
+
+let quot_type_expected : ref level -> term / alloc, fail oom :=
+  | u -> pi (universe (levels.copy u), pi (pi (bound 0, pi (bound 1, universe (fixed 0))), universe (levels.copy u)))
+
 let quot_decl :
   ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | s d -> (
@@ -453,24 +461,30 @@ let quot_decl :
     let name := num "name" d;
     within_names 1 name;
     within_names name s.count;
-    let ty := kernel.instantiate ps us (expand 128 name s (t_empty) (num "type" d));
+    let ty := kernel.instantiate ps us (expand 128 name s t_empty (num "type" d));
     let _ := kernel.is_type ty;
     let qid := quot_id_of s.names "0sQuot";
     match true with
       | _ when equals "type" kind -> (
         equal (list.size ps) 1;
         equal qid name;
-        (name, ps, rigid (name, us, ty))
+        (match us with
+          | cons (u, nil) -> require_valid_lit (kernel.same 128 ty (quot_type_expected u))
+          | _ -> fail invalid);
+        let us2 := identity ps;
+        (name, ps, rigid (name, us2, ty))
       )
       | _ when equals "ctor" kind -> (
         equal (list.size ps) 1;
         equal (quot_id_of s.names "${qid}smk") name;
+        require_rigid_def s.defs qid;
         (name, ps, rigid (name, us, ty))
       )
       | _ when equals "lift" kind -> (
         equal (list.size ps) 2;
         let mk_id := quot_id_of s.names "${qid}smk";
         equal (quot_id_of s.names "${qid}slift") name;
+        require_rigid_def s.defs mk_id;
         let sp := spec (2, 1, 2, 0, false, kernel.clone_u32s ps, cons (rule (mk_id, 1, wrap_lams 6 (app (bound 2, bound 0))), nil));
         (name, ps, recursor (name, us, ty, sp))
       )
@@ -478,6 +492,7 @@ let quot_decl :
         equal (list.size ps) 1;
         let mk_id := quot_id_of s.names "${qid}smk";
         equal (quot_id_of s.names "${qid}sind") name;
+        require_rigid_def s.defs mk_id;
         let sp := spec (2, 1, 1, 0, false, kernel.clone_u32s ps, cons (rule (mk_id, 1, wrap_lams 5 (app (bound 1, bound 0))), nil));
         (name, ps, recursor (name, us, ty, sp))
       )
