@@ -300,7 +300,11 @@ let expr : ref state_of_file -> ref json -> node / alloc, fail oom, diverge, fai
   | _ o when has "bvar" o -> variable_row (num "bvar" o)
   | _ o when has "natVal" o -> nat_row (text_val (field "natVal" o))
   | _ o when has "strVal" o -> str_row (text_val (field "strVal" o))
-  | _ o when has "byteArrayVal" o -> bytes_row (text_val (field "byteArrayVal" o))
+  | _ o when has "byteArrayVal" o -> (
+    let v := text_val (field "byteArrayVal" o);
+    json.check_byte_array_hex (string.view v);
+    bytes_row v
+  )
   | s o when has "const" o -> (
     let c := field "const" o;
     equal (width c) 2;

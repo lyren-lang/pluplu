@@ -22,6 +22,27 @@ let find_key : str -> ref {r} (list (string, json)) -> option (ref {r} json) :=
   | key (cons ((s, v), _)) when key = string.view s -> some v
   | key (cons (_, more)) -> find_key key more
 
+let is_hex_lower : u8 -> bool :=
+  | b when b < 48 -> false
+  | b when b < 58 -> true
+  | b when b < 97 -> false
+  | b when b < 103 -> true
+  | _ -> false
+
+let check_hex_loop : str -> u32 -> u32 -> () / diverge, fail problem :=
+  | s i len when i < len -> (match is_hex_lower (byte s i) with
+    | true -> check_hex_loop s (i + 1) len
+    | false -> fail invalid)
+  | _ _ _ -> ()
+
+let {pub} check_byte_array_hex : str -> () / diverge, fail problem :=
+  | s -> (
+    let len := str.len s;
+    match len & 1 with
+      | 0 -> check_hex_loop s 0 len
+      | _ -> fail invalid
+  )
+
 let byte : str -> u32 -> u8 :=
   | s i -> (
     let xs := str.bytes s;
