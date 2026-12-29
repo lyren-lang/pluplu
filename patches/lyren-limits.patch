@@ -44,6 +44,19 @@ index cc98878f71..fa98be8c34 100644
  
  // The greatest word, which no element of an array has as its index.
  let most_word := 4294967295
+diff --git a/lyren/generate/aliases.lyr b/lyren/generate/aliases.lyr
+index d742048ee1..dc75ae6a17 100644
+--- a/lyren/generate/aliases.lyr
++++ b/lyren/generate/aliases.lyr
+@@ -14,7 +14,7 @@
+ // in words, so region_record finds the region of a number as that of a variable.
+ let alias_first          := 223217
+ 
+-let generate_alias_base  := 856124
++let generate_alias_base  := 2428988
+ 
+ let generate_alias_words := 6144
+ 
 diff --git a/lyren/generate/arena.lyr b/lyren/generate/arena.lyr
 index 5bbdcc8082..03a243d0b6 100644
 --- a/lyren/generate/arena.lyr
@@ -129,3 +142,16 @@ index 5bbdcc8082..03a243d0b6 100644
  
  // Verdicts. A rejection names the violated rule. Unsupported input and an exhausted limit
  // are never rejections, so a test cannot pass by reaching a missing feature.
+diff --git a/lyren/generate/late.lyr b/lyren/generate/late.lyr
+index 07fba2e5b2..f902175249 100644
+--- a/lyren/generate/late.lyr
++++ b/lyren/generate/late.lyr
+@@ -27,7 +27,7 @@
+ //   40   1 while the numbers go to the next part, which begins with their names
+ //   44   how many names there were when the numbers were made. A pass without output
+ //        sees by them that something ran
+-let generate_late_base := 933956
++let generate_late_base := 2506820
+ 
+ let late_word :=
+   | (g : bytes) (register : u32) : u32 -> load_word g (generate_late_base + register)
