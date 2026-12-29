@@ -275,7 +275,6 @@ let parameters : u32 -> ref (list json) -> list u32 / alloc, fail oom, fail prob
   | _ nil -> nil
   | count (cons (x, xs)) -> (
     let i := number x;
-    within_names 1 i;
     within_names i count;
     let more := parameters count xs;
     match levels.contains i more with
@@ -330,7 +329,6 @@ let expr : ref state_of_file -> ref json -> node / alloc, fail oom, diverge, fai
     let p := field "proj" o;
     equal (width p) 3;
     let tn := num "typeName" p;
-    within_names 1 tn;
     within_names tn s.count;
     let idx := num "idx" p;
     proj_row (tn, idx, child "struct" p s.terms)
@@ -372,7 +370,6 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     let ps := formal s.count (field "levelParams" d);
     let us := identity ps;
     let name := num "name" d;
-    within_names 1 name;
     within_names name s.count;
     header thm name d;
     let empty_extra := t_empty;
@@ -495,7 +492,6 @@ let quot_decl :
     let ps := formal s.count (field "levelParams" d);
     let us := identity ps;
     let name := num "name" d;
-    within_names 1 name;
     within_names name s.count;
     let ty := kernel.instantiate ps us (expand 128 name s t_empty (num "type" d));
     let _ := kernel.is_type ty;
@@ -547,11 +543,10 @@ let register_rec_stubs :
   | _ _ nil acc -> acc
   | s ds (cons (o, rest)) acc -> (
     let name := num "name" o;
-    within_names 1 name;
     within_names name s.count;
     let ps := formal s.count (field "levelParams" o);
     let us := identity ps;
-    let ty := kernel.instantiate ps us (expand 128 0 s ds (num "type" o));
+    let ty := kernel.instantiate ps us (expand 128 4294967295 s ds (num "type" o));
     let np := num "numParams" o;
     let ni := num "numIndices" o;
     let nm := num "numMotives" o;
@@ -599,7 +594,6 @@ let name_items : u32 -> ref (list json) -> list u32 / alloc, fail oom, fail prob
   | _ nil -> nil
   | count (cons (x, xs)) -> (
     let i := number x;
-    within_names 1 i;
     within_names i count;
     cons (i, name_items count xs)
   )
@@ -641,7 +635,6 @@ let parse_ind_type_names : u32 -> ref (list json) -> list u32 / alloc, fail oom,
   | _ nil -> nil
   | count (cons (o, rest)) -> (
     let name := num "name" o;
-    within_names 1 name;
     within_names name count;
     cons (name, parse_ind_type_names count rest)
   )
@@ -649,7 +642,6 @@ let parse_ind_type_names : u32 -> ref (list json) -> list u32 / alloc, fail oom,
 let parse_ind_type : ref state_of_file -> ref (trie stored) -> ref json -> ind_type / alloc, fail oom, diverge, fail problem :=
   | s ds o -> (
     let name := num "name" o;
-    within_names 1 name;
     within_names name s.count;
     let ps := formal s.count (field "levelParams" o);
     let us := identity ps;
@@ -699,11 +691,10 @@ let register_ind_types : ref (list ind_type) -> trie stored -> trie stored / all
 let parse_ind_ctor : ref state_of_file -> ref (trie stored) -> ref json -> ind_ctor / alloc, fail oom, diverge, fail problem :=
   | s ds o -> (
     let name := num "name" o;
-    within_names 1 name;
     within_names name s.count;
     let ps := formal s.count (field "levelParams" o);
     let us := identity ps;
-    let ty := kernel.instantiate ps us (expand 128 0 s ds (num "type" o));
+    let ty := kernel.instantiate ps us (expand 128 4294967295 s ds (num "type" o));
     let ind := num "induct" o;
     let cidx := num "cidx" o;
     let np := num "numParams" o;
@@ -729,7 +720,7 @@ let parse_rec_rule : ref state_of_file -> ref (trie stored) -> ref (list u32) ->
     let ctor := num "ctor" o;
     let nf := num "nfields" o;
     let us := identity ps;
-    let rhs := kernel.instantiate ps us (expand 128 0 s ds (num "rhs" o));
+    let rhs := kernel.instantiate ps us (expand 128 4294967295 s ds (num "rhs" o));
     rule (ctor, nf, rhs)
   )
 
@@ -744,11 +735,10 @@ let array_items : ref {r} json -> ref {r} (list json) / fail problem :=
 let parse_ind_rec : ref state_of_file -> ref (trie stored) -> ref json -> ind_rec / alloc, fail oom, diverge, fail problem :=
   | s ds o -> (
     let name := num "name" o;
-    within_names 1 name;
     within_names name s.count;
     let ps := formal s.count (field "levelParams" o);
     let us := identity ps;
-    let ty := kernel.instantiate ps us (expand 128 0 s ds (num "type" o));
+    let ty := kernel.instantiate ps us (expand 128 4294967295 s ds (num "type" o));
     let rules := parse_rec_rules s ds ps (array_items (field "rules" o));
     rinfo (
       name,
@@ -803,7 +793,6 @@ let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc,
     let ps := formal s.count (field "levelParams" d);
     let us := identity ps;
     let name := num "name" d;
-    within_names 1 name;
     within_names name s.count;
     let a := kernel.instantiate ps us (expand 128 name s s.defs (num "type" d));
     let _ := kernel.is_type a;
