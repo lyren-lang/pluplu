@@ -1,10 +1,10 @@
 
  Performance counter stats for 'build/profile build/defs-1000.ndjson parse' (5 runs):
 
-         201955002      instructions:u            #    3.52  insn per cycle           ( +-  0.00% )
-          56862944      cycles:u                                                      ( +-  1.29% )
-             27765      branch-misses:u                                               ( +-  2.81% )
-             15076      cache-misses:u                                                ( +-  6.20% )
+         201954948      instructions:u            #    3.20  insn per cycle           ( +-  0.00% )
+          57332512      cycles:u                                                      ( +-  7.61% )
+             25011      branch-misses:u                                               ( +-  2.44% )
+              7065      cache-misses:u                                                ( +- 54.38% )
 
-          0.015078 +- 0.000167 seconds time elapsed  ( +-  1.10% )
+           0.01653 +- 0.00115 seconds time elapsed  ( +-  6.94% )
 

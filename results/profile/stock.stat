@@ -1,10 +1,10 @@
 
  Performance counter stats for 'build/stock build/defs-1000.ndjson --ref' (5 runs):
 
-         604136987      instructions:u            #    3.53  insn per cycle           ( +-  0.00% )
-         167218000      cycles:u                                                      ( +-  1.55% )
-             92839      branch-misses:u                                               ( +-  3.72% )
-            155270      cache-misses:u                                                ( +- 21.26% )
+         513875985      instructions:u            #    3.39  insn per cycle           ( +-  0.00% )
+         147953708      cycles:u                                                      ( +-  4.06% )
+             89494      branch-misses:u                                               ( +-  5.20% )
+            168760      cache-misses:u                                                ( +- 35.62% )
 
-          0.043978 +- 0.000736 seconds time elapsed  ( +-  1.67% )
+           0.03910 +- 0.00162 seconds time elapsed  ( +-  4.13% )
 

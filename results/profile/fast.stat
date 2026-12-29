@@ -1,10 +1,10 @@
 
  Performance counter stats for 'build/check build/defs-1000.ndjson --fast' (5 runs):
 
-         513875718      instructions:u            #    3.31  insn per cycle           ( +-  0.00% )
-         150314017      cycles:u                                                      ( +-  2.75% )
-             96299      branch-misses:u                                               ( +-  2.82% )
-            176136      cache-misses:u                                                ( +- 15.11% )
+         423689711      instructions:u            #    2.90  insn per cycle           ( +-  0.00% )
+         160825909      cycles:u                                                      ( +-  8.09% )
+             98088      branch-misses:u                                               ( +-  7.27% )
+            385421      cache-misses:u                                                ( +- 22.90% )
 
-           0.04052 +- 0.00101 seconds time elapsed  ( +-  2.49% )
+           0.04150 +- 0.00500 seconds time elapsed  ( +- 12.05% )
 
