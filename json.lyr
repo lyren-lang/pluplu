@@ -61,7 +61,7 @@ let skip : str -> u32 -> u32 / diverge :=
 let part : str -> u32 -> u32 -> str / fail problem :=
   | s i j -> match str.slice i j s with
     | ok x -> x
-    | err _ -> fail unknown
+    | err _ -> fail invalid
 
 let hex_val : u8 -> u32 / fail problem :=
   | c when 48 ≤ c -> hex_from_0 c
@@ -184,10 +184,10 @@ let parse_digits : str -> u32 -> u32 -> u32 -> u32 / diverge, fail problem :=
   | s i end acc -> (
     let d := u32 (byte s i - 48);
     match acc with
-      | n when 429496729 < n -> fail unknown
+      | n when 429496729 < n -> fail invalid
       | n when n = 429496729 -> (match d with
         | c when c ≤ 5 -> parse_digits s (i + 1) end (n * 10 + d)
-        | _ -> fail unknown)
+        | _ -> fail invalid)
       | n -> parse_digits s (i + 1) end (n * 10 + d)
   )
 
@@ -195,18 +195,18 @@ let natural : str -> u32 -> (json, u32) / alloc, fail oom, diverge, fail problem
   | s i -> (
     let end := digits s i;
     match byte s i with
-      | 48 when i + 1 < end -> fail unknown
-      | _ when i = end -> fail unknown
+      | 48 when i + 1 < end -> fail invalid
+      | _ when i = end -> fail invalid
       | _ -> (whole (parse_digits s i end 0), end)
   )
 
 let {pub} parse : str -> json / alloc, fail oom, diverge, fail problem :=
   | s -> (
-    let (obj, end) := value 64 s (skip s 0);
+    let (obj, end) := value 256 s (skip s 0);
     let at := skip s end;
     match at with
       | j when j = str.len s -> obj
-      | _ -> fail unknown
+      | _ -> fail invalid
   )
 
 let value : u32 -> str -> u32 -> (json, u32) / alloc, fail oom, diverge, fail problem :=
@@ -220,12 +220,12 @@ let value : u32 -> str -> u32 -> (json, u32) / alloc, fail oom, diverge, fail pr
     )
     | 116 -> (match part s i (i + 4) with
       | "true" -> (flag true, i + 4)
-      | _ -> fail unknown)
+      | _ -> fail invalid)
     | 102 -> (match part s i (i + 5) with
       | "false" -> (flag false, i + 5)
-      | _ -> fail unknown)
+      | _ -> fail invalid)
     | c when 48 ≤ c ∧ c ≤ 57 -> natural s i
-    | _ -> fail unknown
+    | _ -> fail invalid
 
 let object : u32 -> str -> u32 -> list (string, json) -> (json, u32) / alloc, fail oom, diverge, fail problem :=
   | n s i xs -> match byte s i with
@@ -240,15 +240,15 @@ let object : u32 -> str -> u32 -> list (string, json) -> (json, u32) / alloc, fa
       match byte s next with
         | 125 -> (members made, next + 1)
         | 44 -> object n s (skip s (next + 1)) made
-        | _ -> fail unknown
+        | _ -> fail invalid
     )
-    | _ -> fail unknown
+    | _ -> fail invalid
 
 let check_key : ref string -> ref (list (string, json)) -> u8 -> () / fail problem :=
   | key xs 58 -> (match find_key (string.view key) xs with
     | none -> ()
-    | some _ -> fail unknown)
-  | _ _ _ -> fail unknown
+    | some _ -> fail invalid)
+  | _ _ _ -> fail invalid
 
 let array_body : u32 -> str -> u32 -> list json -> (json, u32) / alloc, fail oom, diverge, fail problem :=
   | n s i xs -> match byte s i with
@@ -260,5 +260,5 @@ let array_body : u32 -> str -> u32 -> list json -> (json, u32) / alloc, fail oom
       match byte s next with
         | 93 -> (items (list.reverse made), next + 1)
         | 44 -> array_body n s (skip s (next + 1)) made
-        | _ -> fail unknown
+        | _ -> fail invalid
     )

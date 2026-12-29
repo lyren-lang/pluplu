@@ -60,6 +60,15 @@ index 5508d9d247..304756b103 100644
  
  let field_limit := 8
  
+diff --git a/lyren/elaborate/memory.lyr b/lyren/elaborate/memory.lyr
+index 3b0b5b9cdb..06060f9b64 100644
+--- a/lyren/elaborate/memory.lyr
++++ b/lyren/elaborate/memory.lyr
+@@ -1,3 +1,3 @@
+ // The arenas of the tree, of the checker and of the marks take almost one MiB. This
+ // file comes first in the checker, since C0 reads the size before any declaration.
+-let env.memory := 2
++let env.memory := 8
 diff --git a/lyren/elaborate/settle.lyr b/lyren/elaborate/settle.lyr
 index 56b92f3b6d..e456528c31 100644
 --- a/lyren/elaborate/settle.lyr
