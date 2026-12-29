@@ -142,7 +142,7 @@ let find_proj : u32 -> ref {r} (list proj_entry) -> option (ref {r} proj_spec) :
   | tn (cons (pentry (id, sp), _)) when tn = id -> some sp
   | tn (cons (_, more)) -> find_proj tn more
 
-let check_nat_prelude : ref state_of_file -> u32 -> () / alloc, fail oom, diverge, fail problem :=
+let check_nat_prelude : ref state_of_file -> u32 -> (u32, u32) / alloc, fail oom, diverge, fail problem :=
   | s nat_id -> (
     (match trie_get nat_id s.defs with
       | some (saved (nil, rigid (_, nil, universe u))) -> (match levels.equivalent u (levels.fixed 1) with
@@ -158,7 +158,7 @@ let check_nat_prelude : ref state_of_file -> u32 -> () / alloc, fail oom, diverg
     match trie_get rec_id s.defs with
       | some (saved (_, recursor (_, _, _, spec (_, _, _, _, _, _, rs)))) -> (match rs with
         | cons (rule (c0, 0, _), cons (rule (c1, 1, _), nil)) when c0 = zero_id -> (match decide_bool (c1 = succ_id) with
-          | true -> ()
+          | true -> (zero_id, succ_id)
           | false -> fail invalid)
         | _ -> fail invalid)
       | _ -> fail invalid
@@ -204,7 +204,10 @@ let lit_expand :
       | none -> fail invalid);
     let ty := rigid (id, nil, universe (fixed 1));
     match kind with
-      | 0 -> (check_nat_prelude s id; lit_nat ("${string.view val}", ty))
+      | 0 -> (
+        let (zid, sid) := check_nat_prelude s id;
+        lit_nat ("${string.view val}", ty, zid, sid)
+      )
       | 1 -> (check_str_prelude s id; lit_str ("${string.view val}", ty))
       | _ -> (require (trie_has id s.defs); lit_bytes ("${string.view val}", ty))
   )

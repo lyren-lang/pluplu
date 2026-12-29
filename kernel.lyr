@@ -36,7 +36,7 @@ let {pub} term := (
   | lam (term, term)
   | app (term, term)
   | binding (term, term, term)
-  | lit_nat (string, term)
+  | lit_nat (string, term, u32, u32)
   | lit_str (string, term)
   | lit_bytes (string, term)
 )
@@ -75,7 +75,7 @@ let {pub} rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, 
   | b k d v (app (f, x)) -> app (rewrite b k d v f, rewrite b k d v x)
   | b k d v (binding (a, x, z)) ->
     binding (rewrite b k d v a, rewrite b k d v x, rewrite b k (d + 1) v z)
-  | _ _ _ _ (lit_nat (s, ty)) -> lit_nat ("${string.view s}", rewrite false 4294967295 0 ty ty)
+  | _ _ _ _ (lit_nat (s, ty, zid, sid)) -> lit_nat ("${string.view s}", rewrite false 4294967295 0 ty ty, zid, sid)
   | _ _ _ _ (lit_str (s, ty)) -> lit_str ("${string.view s}", rewrite false 4294967295 0 ty ty)
   | _ _ _ _ (lit_bytes (s, ty)) -> lit_bytes ("${string.view s}", rewrite false 4294967295 0 ty ty)
 
@@ -113,26 +113,82 @@ let find_rule : u32 -> ref {r} (list rec_rule) -> option (ref {r} rec_rule) :=
     | rule (id, _, _) when c = id -> some r
     | _ -> find_rule c more)
 
+let sub1_chars : ref (slice u8) -> u32 -> bool -> string -> string / alloc, fail oom, diverge :=
+  | bs i borrow acc when i = 0 -> acc
+  | bs i borrow acc -> (
+    let idx := i - 1;
+    let c := (match idx < slice.len bs with
+      | true -> u32 bs[idx]
+      | false -> 48);
+    let d := c - 48;
+    let (nd, nb) := (match borrow with
+      | false -> (d, false)
+      | true -> (match d with
+        | 0 -> (9, true)
+        | x -> (x - 1, false)));
+    sub1_chars bs idx nb "${nd}${acc}"
+  )
+
+let strip_zeros : str -> u32 -> u32 -> string / alloc, fail oom, diverge :=
+  | s i len when i + 1 = len -> (match str.slice i len s with
+    | ok x -> "${x}"
+    | err _ -> "0")
+  | s i len -> (
+    let bs := str.bytes s;
+    match i < slice.len bs with
+      | true -> (match bs[i] with
+        | 48 -> strip_zeros s (i + 1) len
+        | _ -> (match str.slice i len s with
+          | ok x -> "${x}"
+          | err _ -> "0"))
+      | false -> "0"
+  )
+
+let nat_pred_str : str -> option string / alloc, fail oom, diverge :=
+  | "0" -> none
+  | "" -> none
+  | s -> (
+    let raw := sub1_chars (str.bytes s) (str.len s) true "";
+    let v := string.view raw;
+    some (strip_zeros v 0 (str.len v))
+  )
+
 let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> option term / alloc, fail oom, diverge, fail problem :=
   | n us (spec (np, nm, nmin, ni, _, ps, rs)) args -> (
     let major_pos := np + nm + nmin + ni;
     match list.at major_pos args with
       | none -> none
       | some major -> (
-        let (mh, margs) := collect_apps (head (n - 1) major) nil;
-        match mh with
-          | rigid (ctor_id, _, _) -> (match find_rule ctor_id rs with
-            | none -> none
-            | some (rule (_, nf, rhs)) -> (match decide_bool (list.size margs = np + nf) with
-              | false -> none
-              | true -> (
-                let inst_rhs := instantiate ps us rhs;
-                let prefix := take_terms (np + nm + nmin) args;
-                let fields := drop_terms np margs;
-                let extra := drop_terms (major_pos + 1) args;
-                some (apply_list (apply_list (apply_list inst_rhs prefix) fields) extra)
-              )))
-          | _ -> none
+        let whnf_major := head (n - 1) major;
+        match whnf_major with
+          | lit_nat (s, ty, zid, sid) -> (match rs with
+            | cons (rule (_, 0, rhs0), cons (rule (_, 1, rhs1), nil)) -> (
+              let prefix := take_terms (np + nm + nmin) args;
+              let extra := drop_terms (major_pos + 1) args;
+              match nat_pred_str (string.view s) with
+                | none -> some (apply_list (apply_list (instantiate ps us rhs0) prefix) extra)
+                | some p -> (
+                  let fields := cons (lit_nat (p, copy_term ty, zid, sid), nil);
+                  some (apply_list (apply_list (apply_list (instantiate ps us rhs1) prefix) fields) extra)
+                )
+            )
+            | _ -> none)
+          | other -> (
+            let (mh, margs) := collect_apps other nil;
+            match mh with
+              | rigid (ctor_id, _, _) -> (match find_rule ctor_id rs with
+                | none -> none
+                | some (rule (_, nf, rhs)) -> (match decide_bool (list.size margs = np + nf) with
+                  | false -> none
+                  | true -> (
+                    let inst_rhs := instantiate ps us rhs;
+                    let prefix := take_terms (np + nm + nmin) args;
+                    let fields := drop_terms np margs;
+                    let extra := drop_terms (major_pos + 1) args;
+                    some (apply_list (apply_list (apply_list inst_rhs prefix) fields) extra)
+                  )))
+              | _ -> none
+          )
       )
   )
 
@@ -207,7 +263,7 @@ let {pub} infer_only : u32 -> ref term -> term / alloc, fail oom, diverge, fail 
   | _ (recursor (_, _, a, _)) -> copy_term a
   | n (proj (tn, idx, s, sp)) -> infer_proj_type n tn idx s sp (infer_only (n - 1) s)
   | _ (delta (_, a, _)) -> copy_term a
-  | _ (lit_nat (_, a)) -> copy_term a
+  | _ (lit_nat (_, a, _, _)) -> copy_term a
   | _ (lit_str (_, a)) -> copy_term a
   | _ (lit_bytes (_, a)) -> copy_term a
   | _ (bound _) -> fail invalid
@@ -296,10 +352,23 @@ let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diver
     | _ -> false)
   | n (app (a, b)) y -> (match y with
     | (app (c, d)) -> both n a b c d
+    | lit_nat (s, ty, zid, sid) -> (match a with
+      | rigid (got, nil, _) when got = sid -> (match nat_pred_str (string.view s) with
+        | some p -> same n b (lit_nat (p, copy_term ty, zid, sid))
+        | none -> false)
+      | _ -> false)
     | _ -> false)
 
+  | n (lit_nat (a, ty, zid, sid)) y -> (match y with
+    | lit_nat (b, _, _, _) -> decide_bool (string.view a = string.view b)
+    | rigid (got, nil, _) when got = zid -> decide_bool (string.view a = "0")
+    | app (rigid (got, nil, _), arg) when got = sid -> (match nat_pred_str (string.view a) with
+      | some p -> same n (lit_nat (p, copy_term ty, zid, sid)) arg
+      | none -> false)
+    | _ -> false)
   | _ (rigid (i, us, _)) y -> (match y with
     | rigid (j, vs, _) when i = j -> levels.same_args us vs
+    | lit_nat (a, _, zid, _) when i = zid -> decide_bool (string.view a = "0")
     | _ -> false)
   | _ (recursor (i, us, _, _)) y -> (match y with
     | recursor (j, vs, _, _) when i = j -> levels.same_args us vs
@@ -311,9 +380,6 @@ let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diver
     | _ -> false)
   | _ (delta _) _ -> false
   | _ (binding _) _ -> false
-  | _ (lit_nat (a, _)) y -> (match y with
-    | lit_nat (b, _) -> decide_bool (string.view a = string.view b)
-    | _ -> false)
   | _ (lit_str (a, _)) y -> (match y with
     | lit_str (b, _) -> decide_bool (string.view a = string.view b)
     | _ -> false)
@@ -350,7 +416,7 @@ let {pub} infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail probl
       | _ -> res)
   )
   | _ (delta (_, a, _)) -> copy_term a
-  | _ (lit_nat (_, a)) -> copy_term a
+  | _ (lit_nat (_, a, _, _)) -> copy_term a
   | _ (lit_str (_, a)) -> copy_term a
   | _ (lit_bytes (_, a)) -> copy_term a
   | _ (bound _) -> fail invalid
@@ -405,6 +471,6 @@ let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term /
   | ps us (lam (a, b)) -> lam (instantiate ps us a, instantiate ps us b)
   | ps us (app (a, b)) -> app (instantiate ps us a, instantiate ps us b)
   | ps us (binding (a, x, b)) -> binding (instantiate ps us a, instantiate ps us x, instantiate ps us b)
-  | ps us (lit_nat (s, ty)) -> lit_nat ("${string.view s}", instantiate ps us ty)
+  | ps us (lit_nat (s, ty, zid, sid)) -> lit_nat ("${string.view s}", instantiate ps us ty, zid, sid)
   | ps us (lit_str (s, ty)) -> lit_str ("${string.view s}", instantiate ps us ty)
   | ps us (lit_bytes (s, ty)) -> lit_bytes ("${string.view s}", instantiate ps us ty)
