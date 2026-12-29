@@ -142,18 +142,71 @@ let find_proj : u32 -> ref {r} (list proj_entry) -> option (ref {r} proj_spec) :
   | tn (cons (pentry (id, sp), _)) when tn = id -> some sp
   | tn (cons (_, more)) -> find_proj tn more
 
+let check_nat_prelude : ref state_of_file -> u32 -> () / alloc, fail oom, diverge, fail problem :=
+  | s nat_id -> (
+    (match trie_get nat_id s.defs with
+      | some (saved (nil, rigid (_, nil, universe u))) -> (match levels.equivalent u (levels.fixed 1) with
+        | true -> ()
+        | false -> fail invalid)
+      | _ -> fail invalid);
+    let zero_key := "${nat_id}szero";
+    let succ_key := "${nat_id}ssucc";
+    let rec_key := "${nat_id}srec";
+    let zero_id := quot_id_of s.names zero_key;
+    let succ_id := quot_id_of s.names succ_key;
+    let rec_id := quot_id_of s.names rec_key;
+    match trie_get rec_id s.defs with
+      | some (saved (_, recursor (_, _, _, spec (_, _, _, _, _, _, rs)))) -> (match rs with
+        | cons (rule (c0, 0, _), cons (rule (c1, 1, _), nil)) when c0 = zero_id -> (match decide_bool (c1 = succ_id) with
+          | true -> ()
+          | false -> fail invalid)
+        | _ -> fail invalid)
+      | _ -> fail invalid
+  )
+
+let check_str_prelude : ref state_of_file -> u32 -> () / alloc, fail oom, diverge, fail problem :=
+  | s str_id -> (
+    (match trie_get str_id s.defs with
+      | some (saved (nil, rigid (_, nil, universe u))) -> (match levels.equivalent u (levels.fixed 1) with
+        | true -> ()
+        | false -> fail invalid)
+      | _ -> fail invalid);
+    let rec_key := "${str_id}srec";
+    let rec_id := quot_id_of s.names rec_key;
+    match trie_get rec_id s.defs with
+      | some (saved (_, recursor (_, _, _, spec (_, _, _, _, _, _, rs)))) -> (match rs with
+        | cons (rule (c0, 1, _), nil) -> (
+          let mk_key := "${str_id}smk";
+          let ofl_key := "${str_id}sofList";
+          let ok_mk := (match name_get (string.view mk_key) s.names with
+            | some id when id + 1 = c0 -> true
+            | _ -> false);
+          let ok_ofl := (match name_get (string.view ofl_key) s.names with
+            | some id when id + 1 = c0 -> true
+            | _ -> false);
+          match ok_mk with
+            | true -> ()
+            | false -> require_valid_lit ok_ofl
+        )
+        | _ -> fail invalid)
+      | _ -> fail invalid
+  )
+
+let require_valid_lit : bool -> () / fail problem :=
+  | true -> ()
+  | false -> fail invalid
+
 let lit_expand :
   ref state_of_file -> str -> u32 -> ref string -> term / alloc, fail oom, diverge, fail problem :=
   | s name kind val -> (
     let id := (match name_get name s.names with
       | some q -> q + 1
       | none -> fail invalid);
-    require (trie_has id s.defs);
     let ty := rigid (id, nil, universe (fixed 1));
     match kind with
-      | 0 -> lit_nat ("${string.view val}", ty)
-      | 1 -> lit_str ("${string.view val}", ty)
-      | _ -> lit_bytes ("${string.view val}", ty)
+      | 0 -> (check_nat_prelude s id; lit_nat ("${string.view val}", ty))
+      | 1 -> (check_str_prelude s id; lit_str ("${string.view val}", ty))
+      | _ -> (require (trie_has id s.defs); lit_bytes ("${string.view val}", ty))
   )
 
 let expand : u32 -> u32 -> ref state_of_file -> ref (trie stored) -> u32 -> term / alloc, fail oom, diverge, fail problem :=
