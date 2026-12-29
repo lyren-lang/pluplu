@@ -1,0 +1,89 @@
+let env.std.list
+let env.std.list.(list, cons, nil)
+let env.std.num.u32
+
+let {pub} problem := (| invalid | unknown)
+let {pub} level := (
+  | fixed u32
+  | param u32
+  | succ level
+  | join (bool, level, level)
+)
+
+let {pub} copy : ref level -> level / alloc, fail oom :=
+  | (fixed n) -> fixed n
+  | (param i) -> param i
+  | (succ x) -> succ (copy x)
+  | (join (b, x, y)) -> join (b, copy x, copy y)
+
+let {pub} next : ref level -> level / alloc, fail oom :=
+  | (fixed n) -> fixed (n + 1)
+  | x -> succ (copy x)
+
+let maximum : bool -> u32 -> u32 -> u32 :=
+  | true _ 0 -> 0
+  | _ x y -> u32.greatest x y
+
+let {pub} merge : bool -> level -> level -> level / alloc, fail oom :=
+  | b x y -> join (b, x, y)
+
+let index : u32 -> ref (list u32) -> u32 / fail problem :=
+  | _ nil -> fail unknown
+  | i (cons (j, _)) when i = j -> 0
+  | i (cons (_, more)) -> 1 + index i more
+
+let {pub} replace : ref (list u32) -> ref (list level) -> ref level -> level / alloc, fail oom, fail problem :=
+  | _ _ (fixed n) -> fixed n
+  | names args (param i) -> (match list.at (index i names) args with
+    | some x -> copy x
+    | none -> fail unknown)
+  | names args (succ x) -> succ (replace names args x)
+  | names args (join (b, x, y)) -> join (b, replace names args x, replace names args y)
+
+let {pub} contains : u32 -> ref (list u32) -> bool :=
+  | _ nil -> false
+  | i (cons (j, _)) when i = j -> true
+  | i (cons (_, more)) -> contains i more
+
+let collect : list u32 -> ref level -> list u32 / alloc, fail oom :=
+  | xs (fixed _) -> xs
+  | xs (param i) when contains i xs -> xs
+  | xs (param i) -> cons (i, xs)
+  | xs (succ x) -> collect xs x
+  | xs (join (_, x, y)) -> collect (collect xs x) y
+
+// On each zero pattern, max/imax/succ form a maximum of a constant
+// and shifted variables. Compare the minimum and each dominant slope.
+// Export IDs are below 10^6. No successor chain can reach the probe.
+let evaluate : ref (list u32) -> u32 -> u32 -> ref level -> u32 / fail problem :=
+  | _ _ _ (fixed n) -> n
+  | names bits high (param i) -> sample (index i names) bits high
+  | names bits high (succ x) -> 1 + evaluate names bits high x
+  | names bits high (join (b, x, y)) ->
+    maximum b (evaluate names bits high x) (evaluate names bits high y)
+
+let sample : u32 -> u32 -> u32 -> u32 :=
+  | i bits high -> match (bits >> (i & 31)) & 1 with
+    | 0 -> 0
+    | _ when i = high -> 2000000
+    | _ -> 1
+
+let compare : ref level -> ref level -> ref (list u32) -> u32 -> u32 -> u32 -> bool / fail problem, diverge :=
+  | a b names count bits high -> (
+    let x := evaluate names bits high a;
+    let y := evaluate names bits high b;
+    match true with
+      | _ when !(x = y) -> false
+      | _ when 0 < high -> compare a b names count bits (high - 1)
+      | _ when 0 < bits -> compare a b names count (bits - 1) count
+      | _ -> true
+  )
+
+let {pub} equivalent : ref level -> ref level -> bool / alloc, fail oom, fail problem, diverge :=
+  | a b -> (
+    let names := collect (collect nil a) b;
+    let count := list.size names;
+    match count with
+      | n when n ≤ 8 -> compare a b names n ((u32 1 << (n & 31)) - 1) n
+      | _ -> fail unknown
+  )

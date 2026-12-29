@@ -1,5 +1,5 @@
 let env.package.kernel
-let env.package.kernel.(term, local, universe, bound, pi, lam, binding, app, problem, invalid, unknown, copy_term)
+let env.package.kernel.(term, local, universe, bound, pi, lam, binding, app, copy_term)
 let env.std.fs
 let env.std.host.(argument, exit, failure, success)
 let env.std.encoding.json
@@ -7,13 +7,14 @@ let env.std.encoding.json.(json, whole, members, items, flag)
 let env.std.text
 let env.std.list
 let env.std.list.(list, cons, nil)
-let env.std.num.u32
+let env.package.levels
+let env.package.levels.(level, fixed, param, problem, invalid, unknown)
 
 let state_of_file := (
   names : list string,
-  levels : list u32,
+  levels : list level,
   terms : list term,
-  defs : list (u32, term),
+  defs : list (u32, list u32, term),
   started : bool
 )
 
@@ -29,7 +30,7 @@ let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
 
 let verify : str -> () / alloc, fail oom, diverge, fail problem :=
   | source -> (
-    let start := state_of_file (names := nil, levels := cons (0, nil), terms := nil, defs := nil, started := false);
+    let start := state_of_file (names := nil, levels := cons (fixed 0, nil), terms := nil, defs := nil, started := false);
     let end := text.lines row start source;
     within_names 1 (list.size end.defs)
   )
@@ -73,39 +74,75 @@ let lookup : u32 -> ref {r} (list a) -> ref {r} a / fail problem :=
     | none -> fail unknown)
   | _ _ -> fail unknown
 
-let level : u32 -> ref (list u32) -> u32 / fail problem :=
-  | i xs -> 0 + lookup i xs
+let at_level : u32 -> ref (list level) -> level / alloc, fail oom, fail problem :=
+  | i xs -> levels.copy (lookup i xs)
 
-let pair : bool -> ref (list u32) -> ref json -> u32 / fail problem :=
-  | imp ls (items (cons (x, cons (y, nil)))) -> (
-    let a := level (number x) ls;
-    let b := level (number y) ls;
-    match imp with
-      | true when b = 0 -> 0
-      | _ -> u32.greatest a b
-  )
+let pair : bool -> ref (list level) -> ref json -> level / alloc, fail oom, fail problem :=
+  | imp ls (items (cons (x, cons (y, nil)))) ->
+    levels.merge imp (at_level (number x) ls) (at_level (number y) ls)
   | _ _ _ -> fail unknown
 
-let read_level : ref (list u32) -> ref json -> u32 / fail problem :=
-  | ls o when has "succ" o -> 1 + level (num "succ" o) ls
-  | ls o when has "max" o -> pair false ls (field "max" o)
-  | ls o -> pair true ls (field "imax" o)
+let read_level : u32 -> ref (list level) -> ref json -> level / alloc, fail oom, fail problem :=
+  | count _ o when has "param" o -> (
+    let i := num "param" o;
+    within_names 1 i;
+    within_names i count;
+    param i
+  )
+  | _ ls o when has "succ" o -> levels.next (lookup (num "succ" o) ls)
+  | _ ls o when has "max" o -> pair false ls (field "max" o)
+  | _ ls o -> pair true ls (field "imax" o)
 
 let child : str -> ref json -> ref (list term) -> term / alloc, fail oom, diverge, fail problem :=
   | key o ts -> copy_term (lookup (num key o) ts)
 
-let constant : u32 -> ref (list (u32, term)) -> term / alloc, fail oom, diverge, fail problem :=
-  | i (cons ((j, t), _)) when i = j -> copy_term t
-  | i (cons (_, more)) -> constant i more
-  | _ nil -> fail unknown
+let constant : u32 -> ref (list level) -> ref (list (u32, list u32, term)) -> term / alloc, fail oom, diverge, fail problem :=
+  | i args (cons ((j, ps, t), _)) when i = j -> (
+    equal (list.size ps) (list.size args);
+    kernel.instantiate ps args t
+  )
+  | i args (cons (_, more)) -> constant i args more
+  | _ _ nil -> fail unknown
+
+let arguments : ref (list level) -> ref (list json) -> list level / alloc, fail oom, fail problem :=
+  | _ nil -> nil
+  | ls (cons (x, xs)) -> (
+    let u := at_level (number x) ls;
+    let closed := levels.replace nil nil u;
+    cons (closed, arguments ls xs)
+  )
+
+let actuals : ref (list level) -> ref json -> list level / alloc, fail oom, fail problem :=
+  | ls (items xs) -> arguments ls xs
+  | _ _ -> fail unknown
+
+let parameters : u32 -> ref (list json) -> list u32 / alloc, fail oom, fail problem :=
+  | _ nil -> nil
+  | count (cons (x, xs)) -> (
+    let i := number x;
+    within_names 1 i;
+    within_names i count;
+    let more := parameters count xs;
+    match levels.contains i more with
+      | true -> fail invalid
+      | false -> cons (i, more)
+  )
+
+let formal : u32 -> ref json -> list u32 / alloc, fail oom, fail problem :=
+  | count (items xs) -> parameters count xs
+  | _ _ -> fail unknown
+
+let identity : ref (list u32) -> list level / alloc, fail oom :=
+  | nil -> nil
+  | (cons (i, xs)) -> cons (param i, identity xs)
 
 let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fail problem :=
-  | s o when has "sort" o -> universe (level (num "sort" o) s.levels)
+  | s o when has "sort" o -> universe (at_level (num "sort" o) s.levels)
   | _ o when has "bvar" o -> bound (num "bvar" o)
   | s o when has "const" o -> (
     let c := field "const" o;
-    empty (field "us" c);
-    constant (num "name" c) s.defs
+    let args := actuals s.levels (field "us" c);
+    constant (num "name" c) args s.defs
   )
   | s o when has "app" o -> (
     let p := field "app" o;
@@ -124,29 +161,32 @@ let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fai
     binding (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms)
   )
 
-let fresh : u32 -> ref (list (u32, term)) -> () / fail problem :=
+let fresh : u32 -> ref (list (u32, list u32, term)) -> () / fail problem :=
   | _ nil -> ()
-  | i (cons ((j, _), _)) when i = j -> fail invalid
+  | i (cons ((j, _, _), _)) when i = j -> fail invalid
   | i (cons (_, more)) -> fresh i more
 
-let decl : bool -> ref state_of_file -> ref json -> (u32, term) / alloc, fail oom, diverge, fail problem :=
+let decl : bool -> ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | thm s d -> (
-    empty (field "levelParams" d);
+    let ps := formal (list.size s.names) (field "levelParams" d);
+    let us := identity ps;
     let name := num "name" d;
     within_names 1 name;
     within_names name (list.size s.names);
     fresh name s.defs;
-    let a := child "type" d s.terms;
-    let v := child "value" d s.terms;
+    let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
+    let v := kernel.instantiate ps us (lookup (num "value" d) s.terms);
     let u := kernel.is_type a;
     match thm with
-      | true when 0 < u -> fail invalid
+      | true -> (match levels.equivalent u (fixed 0) with
+        | false -> fail invalid
+        | true -> equal (list.size ps) 0)
       | false -> require (equals "safe" (field "safety" d))
-      | _ -> ();
+      ;
     kernel.check 128 a v;
     match thm with
-      | true -> (name, local (name + 512, a))
-      | false -> (name, v)
+      | true -> (name, ps, local (name + 512, a))
+      | false -> (name, ps, v)
   )
 
 let row : state_of_file -> str -> state_of_file / alloc, fail oom, diverge, fail problem :=
@@ -160,12 +200,12 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     let v := field "version" m;
     version v;
     equal (width o) 1;
-    state_of_file (names := nil, levels := cons (0, nil), terms := nil, defs := nil, started := true)
+    state_of_file (names := nil, levels := cons (fixed 0, nil), terms := nil, defs := nil, started := true)
   )
   | s o when has "il" o -> (
     equal (width o) 2;
     equal (num "il" o) (list.size s.levels);
-    let u := read_level s.levels o;
+    let u := read_level (list.size s.names) s.levels o;
     let (names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
     state_of_file (names := ns, levels := cons (u, ls), terms := ts, defs := ds, started := true)
   )
@@ -203,7 +243,7 @@ let unique : ref string -> ref (list string) -> () / fail problem :=
   | x (cons (y, _)) when string.view x = string.view y -> fail unknown
   | x (cons (_, ys)) -> unique x ys
 
-let declaration : ref state_of_file -> ref json -> (u32, term) / alloc, fail oom, diverge, fail problem :=
+let declaration : ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | s o when has "axiom" o -> axiom_decl s (field "axiom" o)
   | s o when has "def" o -> decl false s (field "def" o)
   | s o -> decl true s (field "thm" o)
@@ -223,16 +263,18 @@ let safe : ref json -> () / fail problem :=
   | (flag false) -> ()
   | _ -> fail unknown
 
-let axiom_decl : ref state_of_file -> ref json -> (u32, term) / alloc, fail oom, diverge, fail problem :=
+let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | s d -> (
     equal (width d) 4;
     safe (field "isUnsafe" d);
     empty (field "levelParams" d);
+    let ps := formal (list.size s.names) (field "levelParams" d);
+    let us := identity ps;
     let name := num "name" d;
     within_names 1 name;
     within_names name (list.size s.names);
     fresh name s.defs;
-    let a := child "type" d s.terms;
+    let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
     let _ := kernel.is_type a;
-    (name, local (name + 512, a))
+    (name, ps, local (name + 512, a))
   )
