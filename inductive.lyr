@@ -432,10 +432,16 @@ let is_k_candidate :
           | cons (cinfo (_, _, _, _, _, _, 0, _), nil) -> true
           | _ -> false
 
+let rec_ctx := (| rctx (list u32, list u32, list ind_ctor))
+
+let collect_type_nis : ref (list ind_type) -> list u32 / alloc, fail oom :=
+  | nil -> nil
+  | (cons (tinfo (_, _, _, _, ni, _, _, _, _), rest)) -> cons (ni, collect_type_nis rest)
+
 // Check a single recursor against its validated inductive type and constructors.
-let {pub} check_recursor :
-  ref (list u32) -> ref ind_type -> ref (list ind_ctor) -> ref level -> bool -> ref ind_rec -> () / alloc, fail oom, diverge, fail problem :=
-  | block ty ctors rlevel large_elim rec_info -> (match ty with
+let check_recursor_ctx :
+  ref rec_ctx -> ref ind_type -> ref level -> bool -> ref ind_rec -> () / alloc, fail oom, diverge, fail problem :=
+  | (rctx (block, all_nis, ctors)) ty rlevel large_elim rec_info -> (match ty with
     | tinfo (_, tps, _, np, ni, _, _, _, flags) -> (match rec_info with
       | rinfo (_, rps, rtype, rnp, rni, rnm, rnmin, rk, runsafe, rrules) -> (
         let d_k := has_flag flags 32;
@@ -464,8 +470,8 @@ let {pub} check_recursor :
         let (mins, after_mins) := peel_pis 128 2400 rnmin after_ms nil;
         let (idxs, after_idxs) := peel_pis 128 2600 rni after_mins nil;
         let (majors, ret) := peel_pis 128 2800 1 after_idxs nil;
-        // Check motive sorts equal elim_lvl.
-        check_motives 128 ms rni elim_lvl;
+        // Check motive sorts equal elim_lvl (per-type numIndices for mutual blocks).
+        check_motives 128 ms all_nis elim_lvl;
         // Check return type is applied to a motive local.
         let (rh, _) := collect_apps (head 128 ret) nil;
         (match rh with
@@ -503,14 +509,20 @@ let {pub} check_recursor :
               check_rules 128 tname block ctors rnp rnm rnmin 0 rrules))
       )))
 
-let check_motives :
-  u32 -> ref (list term) -> u32 -> ref level -> () / alloc, fail oom, diverge, fail problem :=
-  | _ nil _ _ -> ()
-  | n (cons (local (_, mt), ms)) ni elim_lvl -> (
-    peel_motive_pis n 3000 (ni + 1) elim_lvl mt;
-    check_motives n ms ni elim_lvl
-  )
+let check_one_motive :
+  u32 -> ref term -> u32 -> ref level -> () / alloc, fail oom, diverge, fail problem :=
+  | n (local (_, mt)) ni elim_lvl -> peel_motive_pis n 3000 (ni + 1) elim_lvl mt
   | _ _ _ _ -> fail invalid
+
+let check_motives :
+  u32 -> ref (list term) -> ref (list u32) -> ref level -> () / alloc, fail oom, diverge, fail problem :=
+  | _ nil nis _ -> (match nis with | nil -> () | _ -> fail invalid)
+  | n (cons (m0, ms)) nis elim_lvl -> (match nis with
+    | cons (ni, more_nis) -> (
+      check_one_motive n m0 ni elim_lvl;
+      check_motives n ms more_nis elim_lvl
+    )
+    | nil -> fail invalid)
 
 let clone_ctor : ref ind_ctor -> ind_ctor / alloc, fail oom, diverge :=
   | (cinfo (n, ps, ty, ind, cidx, np, nf, uns)) ->
@@ -557,37 +569,45 @@ let has_ctor_id : u32 -> ref (list ind_ctor) -> bool :=
     | false -> has_ctor_id rc rest)
 
 let check_block_members :
-  ref (list u32) -> ref (list ind_ctor) -> ref (list ind_type) -> ref (list ind_rec) -> () / alloc, fail oom, diverge, fail problem :=
-  | _ _ nil _ -> ()
-  | block all_cs (cons (t0, ts)) all_rs -> (
-    let (tname, np, tps) := (match t0 with
-      | tinfo (tn, ps, _, n_p, _, _, _, _, _) -> (tn, n_p, kernel.clone_u32s ps));
-    let own_cs := filter_ctors tname all_cs;
-    let (_, _, rlevel, large_elim) := check_single_type_and_ctors block t0 own_cs;
-    let r_opt := (match decide_bool (list.size block = 1) with
-      | true -> match_rec_for_type 0 all_rs
-      | false -> (match large_elim with
-        | true -> find_rec_by_ctors own_cs all_rs
-        | false -> match_rec_for_type 0 all_rs));
-    (match r_opt with
-      | none -> fail invalid
-      | some r0 -> (match ts with
-        | cons (tinfo (_, ps2, _, np2, _, _, _, _, _), _) -> (
-          eq_u32 np np2;
-          require_valid (same_u32_list tps ps2);
-          check_recursor block t0 all_cs rlevel large_elim r0
-        )
-        | nil -> check_recursor block t0 all_cs rlevel large_elim r0));
-    check_block_members block all_cs ts all_rs
-  )
+  ref rec_ctx -> ref (list ind_type) -> ref (list ind_rec) -> () / alloc, fail oom, diverge, fail problem :=
+  | _ nil _ -> ()
+  | ctx (cons (t0, ts)) all_rs -> (match ctx with
+    | rctx (block, _, all_cs) -> (
+      let (tname, np, tps) := (match t0 with
+        | tinfo (tn, ps, _, n_p, _, _, _, _, _) -> (tn, n_p, kernel.clone_u32s ps));
+      let own_cs := filter_ctors tname all_cs;
+      let (_, _, rlevel, large_elim) := check_single_type_and_ctors block t0 own_cs;
+      let r_opt := (match decide_bool (list.size block = 1) with
+        | true -> match_rec_for_type 0 all_rs
+        | false -> (match large_elim with
+          | true -> find_rec_by_ctors own_cs all_rs
+          | false -> match_rec_for_type 0 all_rs));
+      (match r_opt with
+        | none -> fail invalid
+        | some r0 -> (match ts with
+          | cons (tinfo (_, ps2, _, np2, _, _, _, _, _), _) -> (
+            eq_u32 np np2;
+            require_valid (same_u32_list tps ps2);
+            check_recursor_ctx ctx t0 rlevel large_elim r0
+          )
+          | nil -> check_recursor_ctx ctx t0 rlevel large_elim r0));
+      check_block_members ctx ts all_rs
+    ))
 
 let {pub} check_block :
   ref (list ind_type) -> ref (list ind_ctor) -> ref (list ind_rec) -> () / alloc, fail oom, diverge, fail problem :=
   | ts cs rs -> (
     eq_u32 (list.size ts) (list.size rs);
     let block := collect_type_names ts;
-    check_block_members block cs ts rs
+    let all_nis := collect_type_nis ts;
+    let all_cs := clone_ctors cs;
+    let ctx := rctx (block, all_nis, all_cs);
+    check_block_members ctx ts rs
   )
+
+let clone_ctors : ref (list ind_ctor) -> list ind_ctor / alloc, fail oom, diverge :=
+  | nil -> nil
+  | (cons (c, rest)) -> cons (clone_ctor c, clone_ctors rest)
 
 let collect_type_names : ref (list ind_type) -> list u32 / alloc, fail oom :=
   | nil -> nil
