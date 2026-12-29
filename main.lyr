@@ -342,9 +342,7 @@ let kind := (| theorem | definition | opaque_decl)
 
 let check_level_in : ref (list u32) -> ref level -> () / fail problem :=
   | _ (fixed _) -> ()
-  | ps (param i) -> (match levels.contains i ps with
-    | true -> ()
-    | false -> fail invalid)
+  | ps (param i) -> require_valid_lit (levels.contains i ps)
   | ps (levels.succ x) -> check_level_in ps x
   | ps (levels.join (_, x, y)) -> (check_level_in ps x; check_level_in ps y)
 

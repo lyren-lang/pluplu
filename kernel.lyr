@@ -139,19 +139,14 @@ let sub1_chars : ref (slice u8) -> u32 -> bool -> string -> string / alloc, fail
   )
 
 let strip_zeros : str -> u32 -> u32 -> string / alloc, fail oom, diverge :=
-  | s i len when i + 1 = len -> (match str.slice i len s with
-    | ok x -> "${x}"
-    | err _ -> "0")
-  | s i len -> (
+  | s i len when i + 1 < len -> (
     let bs := str.bytes s;
     match i < slice.len bs with
       | true -> (match bs[i] with
         | 48 -> strip_zeros s (i + 1) len
-        | _ -> (match str.slice i len s with
-          | ok x -> "${x}"
-          | err _ -> "0"))
-      | false -> "0"
-  )
+        | _ -> (match str.slice i len s with | ok x -> "${x}" | err _ -> "0"))
+      | false -> "0")
+  | s i len -> match str.slice i len s with | ok x -> "${x}" | err _ -> "0"
 
 let nat_pred_str : str -> option string / alloc, fail oom, diverge :=
   | "0" -> none
@@ -159,8 +154,7 @@ let nat_pred_str : str -> option string / alloc, fail oom, diverge :=
   | s -> (
     let raw := sub1_chars (str.bytes s) (str.len s) true "";
     let v := string.view raw;
-    some (strip_zeros v 0 (str.len v))
-  )
+    some (strip_zeros v 0 (str.len v)))
 
 // Conservative syntactic equality (used for acyclic K-reduction inside `head`).
 // Never returns true unless terms are genuinely identical.
@@ -217,6 +211,25 @@ let try_k_rule :
     )
     | _ -> none)
 
+let try_unit_eta_rec :
+  u32 -> u32 -> u32 -> u32 -> u32 -> ref (list u32) -> ref (list level) -> ref (list rec_rule) -> ref (list term) -> ref term -> option term / alloc, fail oom, diverge, fail problem :=
+  | _ np nm nmin ni ps us rs args major -> match ni with
+    | 0 -> (match rs with
+      | cons (rule (rule_cid, 0, rhs), nil) -> (match major with
+        | local (_, a) -> (
+          let (th, _) := collect_apps a nil;
+          match th with
+            | rigid (_, _, _, has_eta (pspec (cid, _, _, _, _, _))) when cid = rule_cid -> (
+              let major_pos := np + nm + nmin;
+              let prefix := take_terms major_pos args;
+              let extra := drop_terms (major_pos + 1) args;
+              some (apply_list (apply_list (instantiate ps us rhs) prefix) extra)
+            )
+            | _ -> none)
+        | _ -> none)
+      | _ -> none)
+    | _ -> none
+
 let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> option term / alloc, fail oom, diverge, fail problem :=
   | n us (spec (np, nm, nmin, ni, is_k, ps, rs)) args -> (
     let major_pos := np + nm + nmin + ni;
@@ -241,7 +254,9 @@ let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> opt
             let (mh, margs) := collect_apps other nil;
             match mh with
               | rigid (ctor_id, _, _, _) -> (match find_rule ctor_id rs with
-                | none -> try_k_rule n is_k np nm nmin ni ps us rs args
+                | none -> (match try_k_rule n is_k np nm nmin ni ps us rs args with
+                  | some r -> some r
+                  | none -> try_unit_eta_rec n np nm nmin ni ps us rs args other)
                 | some (rule (_, nf, rhs)) -> (match decide_bool (list.size margs = np + nf) with
                   | false -> none
                   | true -> (
@@ -251,7 +266,9 @@ let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> opt
                     let extra := drop_terms (major_pos + 1) args;
                     some (apply_list (apply_list (apply_list inst_rhs prefix) fields) extra)
                   )))
-              | _ -> try_k_rule n is_k np nm nmin ni ps us rs args
+              | _ -> (match try_k_rule n is_k np nm nmin ni ps us rs args with
+                | some r -> some r
+                | none -> try_unit_eta_rec n np nm nmin ni ps us rs args other)
           )
       )
   )
@@ -368,29 +385,54 @@ let proof_irrel : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge
       | _ -> false
   )
 
-let try_struct_eta :
-  u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
-  | 0 _ _ -> false
-  | n x y -> (
-    let (th, targs) := collect_apps (head n (infer_only n x)) nil;
-    match th with
-      | rigid (tn, _, _, has_eta sp) -> (
-        let (pspec (_, np, nf, _, _, _)) := sp;
-        match decide_bool (list.size targs = np) with
-          | false -> false
-          | true -> (
-            let (th2, targs2) := collect_apps (head n (infer_only n y)) nil;
-            match th2 with
-              | rigid (tn2, _, _, _) when tn = tn2 -> (match decide_bool (list.size targs2 = np) with
-                | false -> false
-                | true -> (match nf with
-                  | 0 -> true
-                  | _ -> false))
-              | _ -> false
-          )
-      )
-      | _ -> false
-  )
+let is_ctor_app_n : u32 -> u32 -> u32 -> ref term -> bool / diverge :=
+  | cid target acc (app (f, _)) -> is_ctor_app_n cid target (acc + 1) f
+  | cid target acc (rigid (g, _, _, _)) when g = cid -> decide_bool (target = acc)
+  | _ _ _ _ -> false
+
+let same_proj_fields :
+  u32 -> u32 -> u32 -> u32 -> ref proj_spec -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ _ _ _ _ -> false
+  | n idx nf tn sp x y when idx < nf -> (match same (n - 1) (proj (tn, idx, copy_term x, clone_pspec sp)) (proj (tn, idx, copy_term y, clone_pspec sp)) with
+    | false -> false
+    | true -> same_proj_fields n (idx + 1) nf tn sp x y)
+  | _ _ _ _ _ _ _ -> true
+
+let struct_eta_y :
+  u32 -> u32 -> ref (list level) -> u32 -> u32 -> u32 -> proj_spec -> ref term -> ref term -> option (u32, u32, proj_spec) / alloc, fail oom, diverge, fail problem :=
+  | n tn us1 cid np nf sp x y -> match collect_apps (head n (infer_only n y)) nil with
+    | (rigid (tn2, us2, _, _), targs2) when tn = tn2 -> (
+      match decide_bool (list.size targs2 = np) with
+        | false -> none
+        | true -> match levels.same_args us1 us2 with
+          | false -> none
+          | true -> match nf with
+            | 0 -> some (tn, 0, sp)
+            | _ -> (match is_ctor_app_n cid (np + nf) 0 x with
+              | true -> some (tn, nf, sp)
+              | false -> match is_ctor_app_n cid (np + nf) 0 y with
+                | true -> some (tn, nf, sp)
+                | false -> none)
+    )
+    | _ -> none
+
+let struct_eta_spec_dir :
+  u32 -> ref term -> ref term -> option (u32, u32, proj_spec) / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ -> none
+  | n x y -> match collect_apps (head n (infer_only n x)) nil with
+    | (rigid (tn, us1, _, has_eta sp), targs) -> (
+      match clone_pspec sp with
+        | pspec (cid, np, nf, _, _, _) -> match decide_bool (list.size targs = np) with
+          | false -> none
+          | true -> struct_eta_y n tn us1 cid np nf sp x y
+    )
+    | _ -> none
+
+let struct_eta_spec :
+  u32 -> ref term -> ref term -> option (u32, u32, proj_spec) / alloc, fail oom, diverge, fail problem :=
+  | n x y -> match struct_eta_spec_dir n x y with
+    | some r -> some r
+    | none -> struct_eta_spec_dir n y x
 
 let {pub} same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
   | 0 _ _ -> fail unknown
@@ -416,7 +458,10 @@ let {pub} same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge,
                 | true -> same (n - 1) (app (copy_term other, copy_term v)) (subst v body)
                 | false -> false)
             | _ -> false)
-          | (other1, other2) -> try_struct_eta (n - 1) other1 other2
+          | (other1, other2) -> match struct_eta_spec (n - 1) other1 other2 with
+            | none -> false
+            | some (tn, 0, _) -> true
+            | some (tn, nf, sp) -> same_proj_fields (n - 1) 0 nf tn sp other1 other2
   )
 
 let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
