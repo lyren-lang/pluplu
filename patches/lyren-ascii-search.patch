@@ -1,0 +1,23 @@
+--- a/lyren/std/next/text.lyr
++++ b/lyren/std/next/text.lyr
+@@ -134,8 +134,20 @@
+ // The first offset from at on at which part stands.
+ let seek : u32 -> str -> str -> option u32 :=
+   | _ part text when str.len text < str.len part -> none
++  | at part text when str.len part = 1 -> seek_single at (str.bytes part) (str.bytes text)
+   | at part text -> seek_on at (str.len text - str.len part) part text
+ 
++// A single byte of UTF-8 text is ASCII and cannot match a continuation byte.
++let seek_single : u32 -> ref (slice u8) -> ref (slice u8) -> option u32 :=
++  | at part data when 0 < slice.len part -> seek_byte at part[0] data
++  | _ _ _ -> none
++
++let seek_byte : u32 -> u8 -> ref (slice u8) -> option u32 :=
++  | at wanted data when at < slice.len data -> (match data[at] with
++    | x when x = wanted -> some at
++    | _ -> seek_byte (at + 1) wanted data)
++  | _ _ _ -> none
++
+ let seek_on : u32 -> u32 -> str -> str -> option u32 :=
+   | at stop _ _ when stop < at -> none
+   | at stop part text -> match fits 0 (str.len part) at part text with

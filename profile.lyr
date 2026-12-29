@@ -1,0 +1,32 @@
+// Standalone diagnostic. This program measures input handling only.
+let env.package.json
+let env.package.levels.(problem)
+let env.std.fs
+let env.std.host.(argument, exit, failure, success)
+let env.std.text
+let env.std.list
+
+let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
+  | () -> match argument 0 with
+    | none -> failure 2
+    | some file -> match fs.read_to_string file with
+      | err _ -> failure 2
+      | ok source -> match with (attempt problem) (measure (argument 1) (string.view source)) with
+        | err _ -> failure 2
+        | ok count when 0 < count -> success
+        | _ -> failure 2
+
+let measure : option string -> str -> u32 / alloc, fail oom, diverge, fail problem :=
+  | none source -> str.len source
+  | (some mode) source -> match string.view mode with
+    | "lines" -> text.lines count_line 0 source
+    | "parse" -> text.lines decode 0 source
+    | _ -> 0
+
+let count_line : u32 -> str -> u32 :=
+  | n line -> n + str.len line
+
+let decode : u32 -> str -> u32 / alloc, fail oom, diverge, fail problem :=
+  | n line -> match json.parse line with
+    | json.members xs -> n + list.size xs
+    | _ -> n
