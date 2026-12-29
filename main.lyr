@@ -24,7 +24,7 @@ let node := (
   | call_row (u32, u32)
   | pi_row (u32, u32)
   | lambda_row (u32, u32)
-  | let_row (u32, u32, u32)
+  | let_row (u32, u32, u32, bool)
   | proj_row (u32, u32, u32)
   | nat_row string
   | str_row string
@@ -118,7 +118,7 @@ let charge : ref (trie sized) -> ref node -> u32 / fail problem :=
   | rows (call_row (a, b)) -> 1 + cost rows a + cost rows b
   | rows (pi_row (a, b)) -> 1 + cost rows a + cost rows b
   | rows (lambda_row (a, b)) -> 1 + cost rows a + cost rows b
-  | rows (let_row (a, x, b)) -> 1 + cost rows a + cost rows x + cost rows b
+  | rows (let_row (a, x, b, _)) -> 1 + cost rows a + cost rows x + cost rows b
   | rows (proj_row (_, _, a)) -> 1 + cost rows a
   | _ _ -> 1
 
@@ -222,7 +222,8 @@ let expand : u32 -> u32 -> ref state_of_file -> ref (trie stored) -> u32 -> term
     | (call_row (a, b)) -> app (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
     | (pi_row (a, b)) -> pi (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
     | (lambda_row (a, b)) -> lam (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
-    | (let_row (a, x, b)) -> binding (expand (n - 1) k s extra a, expand (n - 1) k s extra x, expand (n - 1) k s extra b)
+    | (let_row (a, x, b, true)) -> app (lam (expand (n - 1) k s extra a, expand (n - 1) k s extra b), expand (n - 1) k s extra x)
+    | (let_row (a, x, b, false)) -> binding (expand (n - 1) k s extra a, expand (n - 1) k s extra x, expand (n - 1) k s extra b)
     | (proj_row (tn, idx, target)) -> (match find_proj tn s.projs with
       | some sp -> (match sp with
         | pspec (_, _, nf, _, _, _) when idx < nf ->
@@ -334,11 +335,35 @@ let expr : ref state_of_file -> ref json -> node / alloc, fail oom, diverge, fai
     let p := field "letE" o;
     equal (width p) 5;
     within_names (num "name" p) s.count;
-    boolean (field "nondep" p);
-    let_row (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms)
+    let_row (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms, let_nondep p)
   )
 
 let kind := (| theorem | definition | opaque_decl)
+
+let check_level_in : ref (list u32) -> ref level -> () / fail problem :=
+  | _ (fixed _) -> ()
+  | ps (param i) -> (match levels.contains i ps with
+    | true -> ()
+    | false -> fail invalid)
+  | ps (levels.succ x) -> check_level_in ps x
+  | ps (levels.join (_, x, y)) -> (check_level_in ps x; check_level_in ps y)
+
+let check_levels_in : ref (list u32) -> ref (list level) -> () / fail problem :=
+  | _ nil -> ()
+  | ps (cons (x, xs)) -> (check_level_in ps x; check_levels_in ps xs)
+
+let check_term_params : ref (list u32) -> ref term -> () / diverge, fail problem :=
+  | ps (universe u) -> check_level_in ps u
+  | ps (rigid (_, us, a, _)) -> (check_levels_in ps us; check_term_params ps a)
+  | ps (recursor (_, us, a, _)) -> (check_levels_in ps us; check_term_params ps a)
+  | ps (delta (us, a, x)) -> (check_levels_in ps us; check_term_params ps a; check_term_params ps x)
+  | ps (proj (_, _, s, _)) -> check_term_params ps s
+  | ps (pi (a, b)) -> (check_term_params ps a; check_term_params ps b)
+  | ps (lam (a, b)) -> (check_term_params ps a; check_term_params ps b)
+  | ps (app (f, x)) -> (check_term_params ps f; check_term_params ps x)
+  | ps (binding (a, x, b)) -> (check_term_params ps a; check_term_params ps x; check_term_params ps b)
+  | ps (kernel.local (_, a)) -> check_term_params ps a
+  | _ _ -> ()
 
 let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | thm s d -> (
@@ -349,8 +374,12 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     within_names name s.count;
     header thm name d;
     let empty_extra := t_empty;
-    let a := kernel.instantiate ps us (expand 128 name s empty_extra (num "type" d));
-    let v := kernel.instantiate ps us (expand 128 name s empty_extra (num "value" d));
+    let a_raw := expand 128 name s empty_extra (num "type" d);
+    let v_raw := expand 128 name s empty_extra (num "value" d);
+    check_term_params ps a_raw;
+    check_term_params ps v_raw;
+    let a := kernel.instantiate ps us a_raw;
+    let v := kernel.instantiate ps us v_raw;
     match thm with
       | theorem -> ()
       | opaque_decl -> safe (field "isUnsafe" d)
@@ -532,10 +561,11 @@ let register_rec_stubs :
 let parse_inductive :
   ref state_of_file -> ref json -> (list ind_type, list ind_ctor, list ind_rec) / alloc, fail oom, diverge, fail problem :=
   | s ind -> (
+    let type_json := array_items (field "types" ind);
+    let expected_all := parse_ind_type_names s.count type_json;
+    check_ind_all s.count expected_all type_json;
     let empty_extra := t_empty;
-    let ts := (match field "types" ind with
-      | items xs -> parse_ind_types s empty_extra xs
-      | _ -> fail unknown);
+    let ts := parse_ind_types s empty_extra type_json;
     let extra1 := register_ind_types ts empty_extra;
     let cs := (match field "ctors" ind with
       | items xs -> parse_ind_ctors s extra1 xs
@@ -551,6 +581,11 @@ let parse_inductive :
 let flag_val : ref json -> bool / fail problem :=
   | (flag b) -> b
   | _ -> fail unknown
+
+let let_nondep : ref json -> bool / fail problem :=
+  | o -> (match has "nondep" o with
+    | false -> false
+    | true -> flag_val (field "nondep" o))
 
 let name_list : u32 -> ref json -> list u32 / alloc, fail oom, fail problem :=
   | count (items xs) -> name_items count xs
@@ -584,6 +619,29 @@ let bit_if : bool -> u32 -> u32 :=
   | true b -> b
   | false _ -> 0
 
+let same_u32s : ref (list u32) -> ref (list u32) -> bool :=
+  | nil ys -> decide_bool (list.size ys = 0)
+  | (cons (x, xs)) ys -> (match ys with
+    | cons (y, rest) when x = y -> same_u32s xs rest
+    | _ -> false)
+
+let check_ind_all : u32 -> ref (list u32) -> ref (list json) -> () / alloc, fail oom, fail problem :=
+  | _ _ nil -> ()
+  | count expected (cons (o, rest)) -> (
+    let got := name_list count (field "all" o);
+    require_valid_lit (same_u32s expected got);
+    check_ind_all count expected rest
+  )
+
+let parse_ind_type_names : u32 -> ref (list json) -> list u32 / alloc, fail oom, fail problem :=
+  | _ nil -> nil
+  | count (cons (o, rest)) -> (
+    let name := num "name" o;
+    within_names 1 name;
+    within_names name count;
+    cons (name, parse_ind_type_names count rest)
+  )
+
 let parse_ind_type : ref state_of_file -> ref (trie stored) -> ref json -> ind_type / alloc, fail oom, diverge, fail problem :=
   | s ds o -> (
     let name := num "name" o;
@@ -591,7 +649,9 @@ let parse_ind_type : ref state_of_file -> ref (trie stored) -> ref json -> ind_t
     within_names name s.count;
     let ps := formal s.count (field "levelParams" o);
     let us := identity ps;
-    let ty := kernel.instantiate ps us (expand 128 name s ds (num "type" o));
+    let ty_raw := expand 128 name s ds (num "type" o);
+    check_term_params ps ty_raw;
+    let ty := kernel.instantiate ps us ty_raw;
     let np := num "numParams" o;
     let ni := num "numIndices" o;
     let ctors := name_list s.count (field "ctors" o);
@@ -818,10 +878,6 @@ let binder : u32 -> ref json -> () / fail problem :=
       | _ when equals "strictImplicit" info -> ()
       | _ -> require (equals "instImplicit" info)
   )
-
-let boolean : ref json -> () / fail problem :=
-  | (flag _) -> ()
-  | _ -> fail unknown
 
 let header : kind -> u32 -> ref json -> () / fail problem :=
   | k name d -> (

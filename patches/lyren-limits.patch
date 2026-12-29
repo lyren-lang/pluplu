@@ -44,27 +44,8 @@ index cc98878f71..fa98be8c34 100644
  
  // The greatest word, which no element of an array has as its index.
  let most_word := 4294967295
-diff --git a/lyren/generate/aliases.lyr b/lyren/generate/aliases.lyr
-index d742048ee1..351ac1755d 100644
---- a/lyren/generate/aliases.lyr
-+++ b/lyren/generate/aliases.lyr
-@@ -14,12 +14,12 @@
- // in words, so region_record finds the region of a number as that of a variable.
- let alias_first          := 223217
- 
--let generate_alias_base  := 856124
-+let generate_alias_base  := 2428988
- 
- let generate_alias_words := 6144
- 
- // Their regions, at the place that region_record gives for such a number.
--let generate_alias_regions := 905284
-+let generate_alias_regions := 2478148
- 
- let alias_record :=
-   | (number : u32) : u32 -> generate_alias_base + 8 + (number - alias_first) * 8
 diff --git a/lyren/generate/arena.lyr b/lyren/generate/arena.lyr
-index 5bbdcc8082..03a243d0b6 100644
+index 5bbdcc8082..1b3835610f 100644
 --- a/lyren/generate/arena.lyr
 +++ b/lyren/generate/arena.lyr
 @@ -57,19 +57,19 @@ let generate_variable_limit := 58
@@ -91,73 +72,21 @@ index 5bbdcc8082..03a243d0b6 100644
  
  // The registers end here.
  let generate_register_end := 128
-@@ -226,16 +226,16 @@ let generate_output_base := 236404
+@@ -222,7 +222,7 @@ let generate_local_base  := 224116
+ let generate_unwind_base := 232308
+ 
+ // The program, then the functions that places of an arrow hold.
+-let generate_output_base := 236404
++let generate_output_base := 2094200
  
  // How many functions there are, then two words for each, see dispatch.lyr. A search
  // also reads the row after the last one.
--let generate_stored_base  := 760692
-+let generate_stored_base  := 2333556
- 
- let generate_stored_limit := 512
- 
- // The constant tables of the program, see tables.lyr. It holds 256 of them.
--let generate_table_base := 764800
-+let generate_table_base := 2337664
- 
- // The shapes of the unit's function values: how many there are, then 512
- // records and one for the next, see closures.lyr.
--let generate_shape_base  := 767884
-+let generate_shape_base  := 2340748
- 
- let generate_shape_limit := 512
- 
-@@ -243,28 +243,28 @@ let generate_shape_size  := 172
- 
- // The tables with a row for each declaration follow those of late.lyr, as many rows as
- // generate_declaration_limit says. First come the declarations themselves.
--let generate_declaration_base := 934004
-+let generate_declaration_base := 2506868
- 
- // The recursive groups of functions, two words for each.
--let generate_group_base := 962676
-+let generate_group_base := 2535540
- 
- // A byte for each two functions if one calls the other, see recursion.lyr. One that main
- // reaches has that of itself.
--let generate_call_base := 970868
-+let generate_call_base := 2543732
- 
- // How each one may fail, a word and then a byte, see failures.lyr.
--let generate_failed_base := 2019444
-+let generate_failed_base := 3592308
- 
--let generate_reason_base := 2023540
-+let generate_reason_base := 3596404
- 
- // Those that write an input: how many there are, then a word for each, see places.lyr.
--let generate_filler_base := 2024564
-+let generate_filler_base := 3597428
- 
- // What the inputs of each one reach, 64 bytes, see regions.lyr.
--let generate_reach_base := 2028664
-+let generate_reach_base := 3601528
+@@ -264,7 +264,7 @@ let generate_filler_base := 2024564
+ let generate_reach_base := 2028664
  
  // Free: 1,024 from 6,272, 6,164 from 23,040, 8,668 from 40,664 and 1,020 from 58,352.
 -let generate_arena_size := 2094200
-+let generate_arena_size := 3667064
++let generate_arena_size := 4191352
  
  // Verdicts. A rejection names the violated rule. Unsupported input and an exhausted limit
  // are never rejections, so a test cannot pass by reaching a missing feature.
-diff --git a/lyren/generate/late.lyr b/lyren/generate/late.lyr
-index 07fba2e5b2..f902175249 100644
---- a/lyren/generate/late.lyr
-+++ b/lyren/generate/late.lyr
-@@ -27,7 +27,7 @@
- //   40   1 while the numbers go to the next part, which begins with their names
- //   44   how many names there were when the numbers were made. A pass without output
- //        sees by them that something ran
--let generate_late_base := 933956
-+let generate_late_base := 2506820
- 
- let late_word :=
-   | (g : bytes) (register : u32) : u32 -> load_word g (generate_late_base + register)
