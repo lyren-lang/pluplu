@@ -1,0 +1,128 @@
+// NDJSON subset. A cursor is a byte offset into the borrowed UTF-8 line.
+// We decline unsupported strings and numbers rather than changing their values.
+let env.std.list
+let env.std.list.(list, cons, nil)
+let env.std.num.u32
+let env.package.levels.(problem, unknown)
+
+let {pub} json := (
+  | whole u32
+  | flag bool
+  | text string
+  | items (list json)
+  | members (list (string, json))
+)
+
+let {pub} member : str -> ref {r} json -> option (ref {r} json) :=
+  | key (members xs) -> find_key key xs
+  | _ _ -> none
+
+let find_key : str -> ref {r} (list (string, json)) -> option (ref {r} json) :=
+  | _ nil -> none
+  | key (cons ((s, v), _)) when key = string.view s -> some v
+  | key (cons (_, more)) -> find_key key more
+
+let byte : str -> u32 -> u8 :=
+  | s i -> (
+    let xs := str.bytes s;
+    match i with
+      | j when j < slice.len xs -> xs[j]
+      | _ -> 0
+  )
+
+let skip : str -> u32 -> u32 / diverge :=
+  | s i -> match byte s i with
+    | 32 -> skip s (i + 1)
+    | 9 -> skip s (i + 1)
+    | 13 -> skip s (i + 1)
+    | _ -> i
+
+let part : str -> u32 -> u32 -> str / fail problem :=
+  | s i j -> match str.slice i j s with
+    | ok x -> x
+    | err _ -> fail unknown
+
+let quoted : str -> u32 -> u32 -> (string, u32) / diverge, fail problem :=
+  | s start i -> match byte s i with
+    | 34 -> ("${part s start i}", i + 1)
+    | 92 -> fail unknown
+    | c when c < 32 -> fail unknown
+    | _ -> quoted s start (i + 1)
+
+let digits : str -> u32 -> u32 / diverge :=
+  | s i -> match byte s i with
+    | c when 48 ≤ c ∧ c ≤ 57 -> digits s (i + 1)
+    | _ -> i
+
+let natural : str -> u32 -> (json, u32) / alloc, fail oom, diverge, fail problem :=
+  | s i -> (
+    let end := digits s i;
+    match byte s i with
+      | 48 when i + 1 < end -> fail unknown
+      | _ -> match u32.parse (part s i end) with
+        | ok n -> (whole n, end)
+        | err _ -> fail unknown
+  )
+
+let {pub} parse : str -> json / alloc, fail oom, diverge, fail problem :=
+  | s -> (
+    let (obj, end) := value 64 s (skip s 0);
+    let at := skip s end;
+    match at with
+      | j when j = str.len s -> obj
+      | _ -> fail unknown
+  )
+
+let value : u32 -> str -> u32 -> (json, u32) / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ -> fail unknown
+  | n s i -> match byte s i with
+    | 123 -> object (n - 1) s (skip s (i + 1)) nil
+    | 91 -> array_body (n - 1) s (skip s (i + 1)) nil
+    | 34 -> (
+      let (t, end) := quoted s (i + 1) (i + 1);
+      (text t, end)
+    )
+    | 116 -> (match part s i (i + 4) with
+      | "true" -> (flag true, i + 4)
+      | _ -> fail unknown)
+    | 102 -> (match part s i (i + 5) with
+      | "false" -> (flag false, i + 5)
+      | _ -> fail unknown)
+    | c when 48 ≤ c ∧ c ≤ 57 -> natural s i
+    | _ -> fail unknown
+
+let object : u32 -> str -> u32 -> list (string, json) -> (json, u32) / alloc, fail oom, diverge, fail problem :=
+  | n s i xs -> match byte s i with
+    | 125 when list.size xs = 0 -> (members nil, i + 1)
+    | 34 -> (
+      let (key, end) := quoted s (i + 1) (i + 1);
+      let colon := skip s end;
+      check_key key xs (byte s colon);
+      let (x, after) := value n s (skip s (colon + 1));
+      let next := skip s after;
+      let made := cons ((key, x), xs);
+      match byte s next with
+        | 125 -> (members made, next + 1)
+        | 44 -> object n s (skip s (next + 1)) made
+        | _ -> fail unknown
+    )
+    | _ -> fail unknown
+
+let check_key : ref string -> ref (list (string, json)) -> u8 -> () / fail problem :=
+  | key xs 58 -> (match find_key (string.view key) xs with
+    | none -> ()
+    | some _ -> fail unknown)
+  | _ _ _ -> fail unknown
+
+let array_body : u32 -> str -> u32 -> list json -> (json, u32) / alloc, fail oom, diverge, fail problem :=
+  | n s i xs -> match byte s i with
+    | 93 when list.size xs = 0 -> (items nil, i + 1)
+    | _ -> (
+      let (x, end) := value n s i;
+      let next := skip s end;
+      let made := cons (x, xs);
+      match byte s next with
+        | 93 -> (items (list.reverse made), next + 1)
+        | 44 -> array_body n s (skip s (next + 1)) made
+        | _ -> fail unknown
+    )

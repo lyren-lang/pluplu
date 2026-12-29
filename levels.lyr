@@ -87,3 +87,20 @@ let {pub} equivalent : ref level -> ref level -> bool / alloc, fail oom, fail pr
       | n when n ≤ 8 -> compare a b names n ((u32 1 << (n & 31)) - 1) n
       | _ -> fail unknown
   )
+
+let {pub} clone_args : ref (list level) -> list level / alloc, fail oom :=
+  | nil -> nil
+  | (cons (x, xs)) -> cons (copy x, clone_args xs)
+
+let {pub} replace_args :
+  ref (list u32) -> ref (list level) -> ref (list level) -> list level / alloc, fail oom, fail problem :=
+  | _ _ nil -> nil
+  | ps us (cons (x, xs)) -> cons (replace ps us x, replace_args ps us xs)
+
+let {pub} same_args : ref (list level) -> ref (list level) -> bool / alloc, fail oom, fail problem, diverge :=
+  | nil ys -> decide_bool (list.size ys = 0)
+  | (cons (x, xs)) ys -> match ys with
+    | nil -> false
+    | cons (y, rest) -> match equivalent x y with
+      | true -> same_args xs rest
+      | false -> false

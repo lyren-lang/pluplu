@@ -1,9 +1,9 @@
 let env.package.kernel
-let env.package.kernel.(term, local, universe, bound, pi, lam, binding, app, copy_term)
+let env.package.kernel.(term, rigid, delta, universe, bound, pi, lam, binding, app, copy_term)
 let env.std.fs
 let env.std.host.(argument, exit, failure, success)
-let env.std.encoding.json
-let env.std.encoding.json.(json, whole, members, items, flag)
+let env.package.json
+let env.package.json.(json, whole, members, items, flag)
 let env.std.text
 let env.std.list
 let env.std.list.(list, cons, nil)
@@ -61,15 +61,12 @@ let width : ref json -> u32 / fail problem :=
   | _ -> fail unknown
 
 let number : ref json -> u32 / fail problem :=
-  | (whole i) when 0 ≤ i ∧ i < 1000000 -> u32 i
+  | (whole i) when i < 1000000 -> i
   | _ -> fail unknown
 
 let num : str -> ref json -> u32 / fail problem :=
   | key obj -> number (field key obj)
 
-let empty : ref json -> () / fail problem :=
-  | (items nil) -> ()
-  | _ -> fail unknown
 
 let equals : str -> ref json -> bool :=
   | s (json.text t) -> decide_bool (s = string.view t)
@@ -118,8 +115,7 @@ let arguments : ref (list level) -> ref (list json) -> list level / alloc, fail 
   | _ nil -> nil
   | ls (cons (x, xs)) -> (
     let u := at_level (number x) ls;
-    let closed := levels.replace nil nil u;
-    cons (closed, arguments ls xs)
+    cons (u, arguments ls xs)
   )
 
 let actuals : ref (list level) -> ref json -> list level / alloc, fail oom, fail problem :=
@@ -152,7 +148,8 @@ let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fai
   | s o when has "const" o -> (
     let c := field "const" o;
     let args := actuals s.levels (field "us" c);
-    constant (num "name" c) args s.defs
+    let t := constant (num "name" c) args s.defs;
+    delta (args, t)
   )
   | s o when has "app" o -> (
     let p := field "app" o;
@@ -171,7 +168,9 @@ let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fai
     binding (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms)
   )
 
-let decl : bool -> ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
+let kind := (| theorem | definition | opaque_decl)
+
+let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | thm s d -> (
     let ps := formal (s.count) (field "levelParams" d);
     let us := identity ps;
@@ -182,20 +181,19 @@ let decl : bool -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     let v := kernel.instantiate ps us (lookup (num "value" d) s.terms);
     let u := kernel.is_type a;
     match thm with
-      | true -> (match levels.equivalent u (fixed 0) with
+      | theorem -> (match levels.equivalent u (fixed 0) with
         | false -> fail invalid
-        | true -> equal (list.size ps) 0)
-      | false -> require (equals "safe" (field "safety" d));
+        | true -> ())
+      | opaque_decl -> safe (field "isUnsafe" d)
+      | definition -> require (equals "safe" (field "safety" d));
     kernel.check 128 a v;
     match thm with
-      | true -> (name, ps, local (name + 512, a))
-      | false -> (name, ps, v)
+      | definition -> (name, ps, v)
+      | _ -> (name, ps, rigid (name, us, a))
   )
 
 let row : state_of_file -> str -> state_of_file / alloc, fail oom, diverge, fail problem :=
-  | s line -> match with (attempt json.problem) (json.parse line) with
-    | err _ -> fail unknown
-    | ok o -> consume s o
+  | s line -> (let o := json.parse line; consume s o)
 
 let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, diverge, fail problem :=
   | s o when s.started = false -> (
@@ -218,7 +216,8 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     let p := name_part o;
     let pre := num "pre" p;
     within_names pre (s.count);
-    let key := json.encode p;
+    equal (width p) 2;
+    let key := name_key pre p;
     let (count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
     state_of_file (count := n + 1, names := insert_name n key ns, levels := ls, terms := ts, defs := ds, started := true)
   )
@@ -259,8 +258,9 @@ let register :
 
 let declaration : ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | s o when has "axiom" o -> axiom_decl s (field "axiom" o)
-  | s o when has "def" o -> decl false s (field "def" o)
-  | s o -> decl true s (field "thm" o)
+  | s o when has "def" o -> decl definition s (field "def" o)
+  | s o when has "opaque" o -> decl opaque_decl s (field "opaque" o)
+  | s o -> decl theorem s (field "thm" o)
 
 let equal : u32 -> u32 -> () / fail problem :=
   | x y -> require (decide_bool (x = y))
@@ -281,7 +281,6 @@ let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc,
   | s d -> (
     equal (width d) 4;
     safe (field "isUnsafe" d);
-    empty (field "levelParams" d);
     let ps := formal (s.count) (field "levelParams" d);
     let us := identity ps;
     let name := num "name" d;
@@ -289,5 +288,13 @@ let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc,
     within_names name (s.count);
     let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
     let _ := kernel.is_type a;
-    (name, ps, local (name + 512, a))
+    (name, ps, rigid (name, us, a))
   )
+
+let name_key : u32 -> ref json -> string / fail problem :=
+  | parent p when has "str" p -> (match field "str" p with
+    | json.text s -> "${parent}s${s}"
+    | _ -> fail unknown)
+  | parent p -> match field "i" p with
+    | whole i -> "${parent}n${i}"
+    | _ -> fail unknown

@@ -5,6 +5,8 @@ let env.std.list.(list)
 
 let {pub} term := (
   | universe level
+  | rigid (u32, list level, term)
+  | delta (list level, term)
   | bound u32
   | local (u32, term)
   | pi (term, term)
@@ -15,6 +17,8 @@ let {pub} term := (
 
 // Opening and closing at depth d. Local types refer only to older locals.
 let rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, fail oom, diverge :=
+  | _ _ _ _ (rigid (i, us, a)) -> rigid (i, levels.clone_args us, rewrite false 4294967295 0 a a)
+  | _ _ _ _ (delta (us, x)) -> delta (levels.clone_args us, rewrite false 4294967295 0 x x)
   | _ _ _ _ (universe u) -> universe (levels.copy u)
   | b _ d v (bound i) when matches b true d i -> rewrite false 4294967295 0 v v
   | _ _ _ _ (bound i) -> bound i
@@ -34,6 +38,7 @@ let subst : ref term -> ref term -> term / alloc, fail oom, diverge :=
 
 let head : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
   | n _ when n = 0 -> fail unknown
+  | n (delta (_, x)) -> head (n - 1) x
   | n (binding (_, x, z)) -> head (n - 1) (subst x z)
   | n (app (f, x)) -> (match head (n - 1) f with
     | lam (_, z) -> head (n - 1) (subst x z)
@@ -67,6 +72,10 @@ let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diver
     | (app (c, d)) -> both n a b c d
     | _ -> false)
 
+  | _ (rigid (i, us, _)) y -> (match y with
+    | rigid (j, vs, _) when i = j -> levels.same_args us vs
+    | _ -> false)
+  | _ (delta _) _ -> false
   | _ (binding _) _ -> false
 
 let both : u32 -> ref term -> ref term -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
@@ -87,6 +96,8 @@ let {pub} check : u32 -> ref term -> ref term -> () / alloc, fail oom, diverge, 
 let infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
   | n _ when n = 0 -> fail unknown
   | _ (universe u) -> universe (levels.next u)
+  | _ (rigid (_, _, a)) -> copy_term a
+  | n (delta (_, x)) -> infer (n - 1) x
   | _ (bound _) -> fail invalid
   | _ (local (_, a)) -> copy_term a
   | n (pi (a, z)) -> (
@@ -126,6 +137,8 @@ let matches : bool -> bool -> u32 -> u32 -> bool :=
 
 // Universe instantiation is independent of the de Bruijn depth.
 let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term / alloc, fail oom, fail problem :=
+  | ps us (rigid (i, args, a)) -> rigid (i, levels.replace_args ps us args, instantiate ps us a)
+  | ps us (delta (args, x)) -> delta (levels.replace_args ps us args, instantiate ps us x)
   | ps us (universe u) -> universe (levels.replace ps us u)
   | _ _ (bound i) -> bound i
   | ps us (local (i, t)) -> local (i, instantiate ps us t)
