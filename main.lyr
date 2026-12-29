@@ -356,7 +356,7 @@ let check_term_params : ref (list u32) -> ref term -> () / diverge, fail problem
   | ps (universe u) -> check_level_in ps u
   | ps (rigid (_, us, a, _)) -> (check_levels_in ps us; check_term_params ps a)
   | ps (recursor (_, us, a, _)) -> (check_levels_in ps us; check_term_params ps a)
-  | ps (delta (us, a, x)) -> (check_levels_in ps us; check_term_params ps a; check_term_params ps x)
+  | ps (delta (us, a, x, _)) -> (check_levels_in ps us; check_term_params ps a; check_term_params ps x)
   | ps (proj (_, _, s, _)) -> check_term_params ps s
   | ps (pi (a, b)) -> (check_term_params ps a; check_term_params ps b)
   | ps (lam (a, b)) -> (check_term_params ps a; check_term_params ps b)
@@ -364,6 +364,23 @@ let check_term_params : ref (list u32) -> ref term -> () / diverge, fail problem
   | ps (binding (a, x, b)) -> (check_term_params ps a; check_term_params ps x; check_term_params ps b)
   | ps (kernel.local (_, a)) -> check_term_params ps a
   | _ _ -> ()
+
+let nat_op_tag : ref name_map -> u32 -> u32 / alloc, fail oom, diverge :=
+  | ns name -> match name_get "0sNat" ns with
+    | none -> 0
+    | some q -> (
+      let nid := q + 1;
+      let k_add := "${nid}sadd";
+      let k_sub := "${nid}ssub";
+      let k_ble := "${nid}sble";
+      match name_get (string.view k_add) ns with
+        | some id when id + 1 = name -> 1
+        | _ -> (match name_get (string.view k_sub) ns with
+          | some id when id + 1 = name -> 2
+          | _ -> (match name_get (string.view k_ble) ns with
+            | some id when id + 1 = name -> 3
+            | _ -> 0))
+    )
 
 let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | thm s d -> (
@@ -387,7 +404,7 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
         | false -> fail invalid);
     verify_value s.method (is_theorem thm) a v;
     match thm with
-      | definition -> (name, ps, delta (us, a, v))
+      | definition -> (name, ps, delta (us, a, v, nat_op_tag s.names name))
       | _ -> (name, ps, rigid (name, us, a, no_eta))
   )
 

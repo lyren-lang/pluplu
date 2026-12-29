@@ -1,5 +1,6 @@
 let env.package.levels
 let env.package.levels.(level, problem, invalid, unknown)
+let env.package.tables.(nat_add_str, nat_sub_str, nat_cmp_str)
 let env.std.list
 let env.std.list.(list, cons, nil)
 
@@ -34,7 +35,7 @@ let {pub} term := (
   | rigid (u32, list level, term, eta_tag)
   | recursor (u32, list level, term, rec_spec)
   | proj (u32, u32, term, proj_spec)
-  | delta (list level, term, term)
+  | delta (list level, term, term, u32)
   | bound u32
   | local (u32, term)
   | pi (term, term)
@@ -73,7 +74,7 @@ let {pub} rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, 
     recursor (i, levels.clone_args us, rewrite false 4294967295 0 a a, clone_spec sp)
   | b k d v (proj (tn, idx, s, sp)) ->
     proj (tn, idx, rewrite b k d v s, clone_pspec sp)
-  | _ _ _ _ (delta (us, a, x)) -> delta (levels.clone_args us, rewrite false 4294967295 0 a a, rewrite false 4294967295 0 x x)
+  | _ _ _ _ (delta (us, a, x, nt)) -> delta (levels.clone_args us, rewrite false 4294967295 0 a a, rewrite false 4294967295 0 x x, nt)
   | _ _ _ _ (universe u) -> universe (levels.copy u)
   | b _ d v (bound i) when matches b true d i -> rewrite false 4294967295 0 v v
   | _ _ _ _ (bound i) -> bound i
@@ -132,39 +133,10 @@ let find_rule : u32 -> ref {r} (list rec_rule) -> option (ref {r} rec_rule) :=
     | rule (id, _, _) when c = id -> some r
     | _ -> find_rule c more)
 
-let sub1_chars : ref (slice u8) -> u32 -> bool -> string -> string / alloc, fail oom, diverge :=
-  | bs i borrow acc when i = 0 -> acc
-  | bs i borrow acc -> (
-    let idx := i - 1;
-    let c := (match idx < slice.len bs with
-      | true -> u32 bs[idx]
-      | false -> 48);
-    let d := c - 48;
-    let (nd, nb) := (match borrow with
-      | false -> (d, false)
-      | true -> (match d with
-        | 0 -> (9, true)
-        | x -> (x - 1, false)));
-    sub1_chars bs idx nb "${nd}${acc}"
-  )
-
-let strip_zeros : str -> u32 -> u32 -> string / alloc, fail oom, diverge :=
-  | s i len when i + 1 < len -> (
-    let bs := str.bytes s;
-    match i < slice.len bs with
-      | true -> (match bs[i] with
-        | 48 -> strip_zeros s (i + 1) len
-        | _ -> (match str.slice i len s with | ok x -> "${x}" | err _ -> "0"))
-      | false -> "0")
-  | s i len -> match str.slice i len s with | ok x -> "${x}" | err _ -> "0"
-
 let nat_pred_str : str -> option string / alloc, fail oom, diverge :=
   | "0" -> none
   | "" -> none
-  | s -> (
-    let raw := sub1_chars (str.bytes s) (str.len s) true "";
-    let v := string.view raw;
-    some (strip_zeros v 0 (str.len v)))
+  | s -> some (nat_sub_str s "1")
 
 // Conservative syntactic equality (used for acyclic K-reduction inside `head`).
 // Never returns true unless terms are genuinely identical.
@@ -289,9 +261,29 @@ let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> opt
       )
   )
 
+let eval_nat_binop :
+  u32 -> ref term -> ref term -> u32 -> option term / alloc, fail oom, diverge, fail problem :=
+  | n a x nt -> match head (n - 1) a with
+    | lit_nat (sa, ty, zid, sid) -> (match head (n - 1) x with
+      | lit_nat (sx, _, _, _) -> (match nt with
+        | 1 -> some (lit_nat (nat_add_str (string.view sa) (string.view sx), copy_term ty, zid, sid))
+        | _ -> some (lit_nat (nat_sub_str (string.view sa) (string.view sx), copy_term ty, zid, sid)))
+      | _ -> none)
+    | _ -> none
+
+let try_nat_binop :
+  u32 -> ref term -> ref term -> option term / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ -> none
+  | n f x -> match f with
+    | app (d, a) -> (match d with
+      | delta (_, _, _, nt) when nt = 1 -> eval_nat_binop n a x 1
+      | delta (_, _, _, nt) when nt = 2 -> eval_nat_binop n a x 2
+      | _ -> none)
+    | _ -> none
+
 let {pub} head : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
   | n _ when n = 0 -> fail unknown
-  | n (delta (_, _, x)) -> head (n - 1) x
+  | n (delta (_, _, x, _)) -> head (n - 1) x
   | n (binding (_, x, z)) -> head (n - 1) (subst x z)
   | n (proj (tn, idx, s, sp)) -> (match sp with
     | pspec (cid, np, nf, _, _, _) -> (
@@ -304,16 +296,18 @@ let {pub} head : u32 -> ref term -> term / alloc, fail oom, diverge, fail proble
           | false -> proj (tn, idx, copy_term s, clone_pspec sp))
         | _ -> proj (tn, idx, copy_term s, clone_pspec sp)
     ))
-  | n (app (f, x)) -> (match head (n - 1) f with
-    | lam (_, z) -> head (n - 1) (subst x z)
-    | g -> (
-      let (hd, args) := collect_apps g (cons (copy_term x, nil));
-      match hd with
-        | recursor (_, us, _, sp) -> (match try_iota n us sp args with
-          | some reduced -> head (n - 1) reduced
-          | none -> app (g, copy_term x))
-        | _ -> app (g, copy_term x)
-    ))
+  | n (app (f, x)) -> (match try_nat_binop n f x with
+    | some reduced -> reduced
+    | none -> match head (n - 1) f with
+      | lam (_, z) -> head (n - 1) (subst x z)
+      | g -> (
+        let (hd, args) := collect_apps g (cons (copy_term x, nil));
+        match hd with
+          | recursor (_, us, _, sp) -> (match try_iota n us sp args with
+            | some reduced -> head (n - 1) reduced
+            | none -> app (g, copy_term x))
+          | _ -> app (g, copy_term x)
+      ))
   | _ t -> copy_term t
 
 // Fast type inference for already-checked terms (skips redundant checks).
@@ -359,7 +353,7 @@ let {pub} infer_only : u32 -> ref term -> term / alloc, fail oom, diverge, fail 
   | _ (rigid (_, _, a, _)) -> copy_term a
   | _ (recursor (_, _, a, _)) -> copy_term a
   | n (proj (tn, idx, s, sp)) -> infer_proj_type n tn idx s sp (infer_only (n - 1) s)
-  | _ (delta (_, a, _)) -> copy_term a
+  | _ (delta (_, a, _, _)) -> copy_term a
   | _ (lit_nat (_, a, _, _)) -> copy_term a
   | _ (lit_str (_, a)) -> copy_term a
   | _ (lit_bytes (_, a)) -> copy_term a
@@ -603,7 +597,7 @@ let {pub} infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail probl
         | false -> fail invalid)
       | _ -> res)
   )
-  | _ (delta (_, a, _)) -> copy_term a
+  | _ (delta (_, a, _, _)) -> copy_term a
   | _ (lit_nat (_, a, _, _)) -> copy_term a
   | _ (lit_str (_, a)) -> copy_term a
   | _ (lit_bytes (_, a)) -> copy_term a
@@ -651,7 +645,7 @@ let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term /
     recursor (i, levels.replace_args ps us args, instantiate ps us a, clone_spec sp)
   | ps us (proj (tn, idx, s, sp)) ->
     proj (tn, idx, instantiate ps us s, clone_pspec sp)
-  | ps us (delta (args, a, x)) -> delta (levels.replace_args ps us args, instantiate ps us a, instantiate ps us x)
+  | ps us (delta (args, a, x, nt)) -> delta (levels.replace_args ps us args, instantiate ps us a, instantiate ps us x, nt)
   | ps us (universe u) -> universe (levels.replace ps us u)
   | _ _ (bound i) -> bound i
   | ps us (local (i, t)) -> local (i, instantiate ps us t)

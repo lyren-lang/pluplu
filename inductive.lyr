@@ -72,7 +72,7 @@ let same_u32_list : ref (list u32) -> ref (list u32) -> bool :=
 let occurs_any : ref (list u32) -> ref term -> bool / diverge :=
   | ts (rigid (i, _, _, _)) -> levels.contains i ts
   | ts (recursor (i, _, _, _)) -> levels.contains i ts
-  | ts (delta (_, _, x)) -> occurs_any ts x
+  | ts (delta (_, _, x, _)) -> occurs_any ts x
   | ts (pi (a, b)) -> (match occurs_any ts a with
     | true -> true
     | false -> occurs_any ts b)
