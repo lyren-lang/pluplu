@@ -2,7 +2,7 @@ let env.std.list
 let env.std.list.(list, cons, nil)
 let env.std.num.u32
 
-let {pub} problem := (| invalid | unknown)
+let {pub} problem := (| invalid | unknown | mismatch)
 let {pub} level := (
   | fixed u32
   | param u32

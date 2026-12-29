@@ -1,3 +1,4 @@
+let env.package.closure
 let env.package.kernel
 let env.package.kernel.(term, rigid, delta, universe, bound, pi, lam, binding, app, copy_term)
 let env.std.fs
@@ -16,7 +17,10 @@ let env.std.cmp.(ordering, words, texts)
 
 let stored := (| saved (list u32, term))
 
+let mode := (| reference | fast | dual | both)
+
 let state_of_file := (
+  method : mode,
   count : u32,
   names : map string u32,
   levels : list level,
@@ -30,14 +34,15 @@ let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
     | none -> failure 2
     | some file -> match fs.read_to_string file with
       | err _ -> failure 2
-      | ok source -> match with (attempt problem) (verify (string.view source)) with
+      | ok source -> match with (attempt problem) (verify (selected (argument 1)) (string.view source)) with
+        | err levels.mismatch -> failure 3
         | err invalid -> failure 1
         | err unknown -> failure 2
         | ok _ -> success
 
-let verify : str -> () / alloc, fail oom, diverge, fail problem :=
-  | source -> (
-    let start := state_of_file (count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := nil, defs := map.empty (), started := false);
+let verify : mode -> str -> () / alloc, fail oom, diverge, fail problem :=
+  | method source -> (
+    let start := state_of_file (method := method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := nil, defs := map.empty (), started := false);
     let end := text.lines row start source;
     within_names 1 (map.size end.defs)
   )
@@ -179,14 +184,11 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     within_names name (s.count);
     let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
     let v := kernel.instantiate ps us (lookup (num "value" d) s.terms);
-    let u := kernel.is_type a;
     match thm with
-      | theorem -> (match levels.equivalent u (fixed 0) with
-        | false -> fail invalid
-        | true -> ())
+      | theorem -> ()
       | opaque_decl -> safe (field "isUnsafe" d)
       | definition -> require (equals "safe" (field "safety" d));
-    kernel.check 128 a v;
+    verify_value s.method (is_theorem thm) a v;
     match thm with
       | definition -> (name, ps, v)
       | _ -> (name, ps, rigid (name, us, a))
@@ -201,14 +203,14 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     let v := field "version" m;
     version v;
     equal (width o) 1;
-    state_of_file (count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := nil, defs := map.empty (), started := true)
+    state_of_file (method := s.method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := nil, defs := map.empty (), started := true)
   )
   | s o when has "il" o -> (
     equal (width o) 2;
     equal (num "il" o) (list.size s.levels);
     let u := read_level (s.count) s.levels o;
-    let (count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (count := n, names := ns, levels := cons (u, ls), terms := ts, defs := ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
+    state_of_file (method := m, count := n, names := ns, levels := cons (u, ls), terms := ts, defs := ds, started := true)
   )
   | s o when has "in" o -> (
     equal (width o) 2;
@@ -218,21 +220,21 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     within_names pre (s.count);
     equal (width p) 2;
     let key := name_key pre p;
-    let (count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (count := n + 1, names := insert_name n key ns, levels := ls, terms := ts, defs := ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
+    state_of_file (method := m, count := n + 1, names := insert_name n key ns, levels := ls, terms := ts, defs := ds, started := true)
   )
   | s o when has "ie" o -> (
     equal (width o) 2;
     equal (num "ie" o) (list.size s.terms);
     let t := expr s o;
-    let (count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (count := n, names := ns, levels := ls, terms := cons (t, ts), defs := ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
+    state_of_file (method := m, count := n, names := ns, levels := ls, terms := cons (t, ts), defs := ds, started := true)
   )
   | s o -> (
     equal (width o) 1;
     let d := declaration s o;
-    let (count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (count := n, names := ns, levels := ls, terms := ts, defs := register d ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
+    state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := register d ds, started := true)
   )
 
 let name_part : ref {r} json -> ref {r} json / fail problem :=
@@ -298,3 +300,54 @@ let name_key : u32 -> ref json -> string / fail problem :=
   | parent p -> match field "i" p with
     | whole i -> "${parent}n${i}"
     | _ -> fail unknown
+
+let selected : option string -> mode / fail problem :=
+  | none -> reference
+  | some s -> match string.view s with
+    | "--ref" -> reference
+    | "--fast" -> fast
+    | "--dual" -> dual
+    | "--both" -> both
+    | _ -> fail unknown
+
+let is_theorem : kind -> bool :=
+  | theorem -> true
+  | _ -> false
+
+let reference_check : bool -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
+  | thm a v -> (
+    let u := kernel.is_type a;
+    match thm with
+      | true -> (match levels.equivalent u (fixed 0) with
+        | false -> fail invalid
+        | true -> ())
+      | false -> ();
+    kernel.check 128 a v
+  )
+
+let verify_value : mode -> bool -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
+  | reference thm a v -> reference_check thm a v
+  | fast thm a v -> (match with (attempt problem) (closure.verify thm a v) with
+    | ok _ -> ()
+    | err _ -> reference_check thm a v)
+  | method thm a v -> (
+    let r := with (attempt problem) (reference_check thm a v);
+    let f := with (attempt problem) (closure.verify thm a v);
+    reconcile method r f
+  )
+
+let reconcile : mode -> result () problem -> result () problem -> () / fail problem :=
+  | method r f -> match r with
+    | ok _ -> (match f with
+      | err invalid -> fail levels.mismatch
+      | err _ when strict method -> fail unknown
+      | _ -> ())
+    | err invalid -> (match f with
+      | ok _ -> fail levels.mismatch
+      | err unknown when strict method -> fail unknown
+      | _ -> fail invalid)
+    | err _ -> fail unknown
+
+let strict : mode -> bool :=
+  | both -> true
+  | _ -> false

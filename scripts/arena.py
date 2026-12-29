@@ -6,7 +6,7 @@ import subprocess
 import time
 
 root = pathlib.Path(".vendor/arena")
-commands = {"lyren": ["build/check"], "pluplu": [".vendor/pluplu/pluplu", "-j", "1"]}
+commands = {"lyren": ["build/check", "--ref"], "fast": ["build/check", "--fast"], "dual": ["build/check", "--dual"], "both": ["build/check", "--both"], "pluplu": [".vendor/pluplu/pluplu", "-j", "1"]}
 counts = collections.defaultdict(collections.Counter)
 with open("results/arena.tsv", "w") as summary:
     out = csv.writer(summary, delimiter="\t", lineterminator="\n")
@@ -18,7 +18,7 @@ with open("results/arena.tsv", "w") as summary:
             for name, cmd in commands.items():
                 start = time.perf_counter_ns()
                 try:
-                    code = subprocess.run(cmd + [path], timeout=10, capture_output=True).returncode
+                    code = subprocess.run((cmd + [path] if name == "pluplu" else [cmd[0], path, cmd[1]]), timeout=10, capture_output=True).returncode
                 except subprocess.TimeoutExpired:
                     code = "timeout"
                 out.writerow([path.relative_to(root), expected, name, code, time.perf_counter_ns()-start])

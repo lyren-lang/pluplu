@@ -1,0 +1,135 @@
+// Bidirectional checking. Closures retain the lexical environment of a body.
+// The type stack and the evaluation stack are deliberately separate.
+let env.package.kernel.(term, universe, bound, pi, lam, app, binding, delta, rigid, copy_term)
+let env.package.levels
+let env.package.levels.(level, fixed, problem, unknown, invalid)
+let env.std.list
+let env.std.list.(list, cons, nil)
+
+let value := (
+  | sort level
+  | variable u32
+  | symbol (u32, list level)
+  | product (value, term, list value)
+  | function (term, list value)
+  | applied (value, value)
+)
+
+let clone : ref value -> value / alloc, fail oom, diverge :=
+  | (sort u) -> sort (levels.copy u)
+  | (variable i) -> variable i
+  | (symbol (i, us)) -> symbol (i, levels.clone_args us)
+  | (product (a, z, e)) -> product (clone a, copy_term z, frame e)
+  | (function (z, e)) -> function (copy_term z, frame e)
+  | (applied (f, x)) -> applied (clone f, clone x)
+
+let frame : ref (list value) -> list value / alloc, fail oom, diverge :=
+  | nil -> nil
+  | (cons (x, xs)) -> cons (clone x, frame xs)
+
+let get : u32 -> ref (list value) -> value / alloc, fail oom, diverge, fail problem :=
+  | i xs -> match list.at i xs with
+    | some x -> clone x
+    | none -> fail invalid
+
+let eval : u32 -> ref (list value) -> ref term -> value / alloc, fail oom, diverge, fail problem :=
+  | n _ _ when n = 0 -> fail unknown
+  | _ _ (universe u) -> sort (levels.copy u)
+  | _ e (bound i) -> get i e
+  | _ _ (rigid (i, us, _)) -> symbol (i, levels.clone_args us)
+  | n _ (delta (_, x)) -> eval (n - 1) nil x
+  | n e (pi (a, z)) -> product (eval (n - 1) e a, copy_term z, frame e)
+  | _ e (lam (_, z)) -> function (copy_term z, frame e)
+  | n e (binding (_, x, z)) -> eval (n - 1) (cons (eval (n - 1) e x, frame e)) z
+  | n e (app (f, x)) -> apply (n - 1) (eval (n - 1) e f) (eval (n - 1) e x)
+  | _ _ _ -> fail unknown
+
+let apply : u32 -> value -> value -> value / alloc, fail oom, diverge, fail problem :=
+  | n (function (z, e)) x -> eval n (cons (x, e)) z
+  | _ f x -> applied (f, x)
+
+let convert : u32 -> ref value -> ref value -> () / alloc, fail oom, diverge, fail problem :=
+  | n _ _ when n = 0 -> fail unknown
+  | _ (sort a) y -> (match y with
+    | sort b -> equal_level a b
+    | _ -> fail invalid)
+  | _ (variable i) y -> (match y with
+    | variable j when i = j -> ()
+    | _ -> fail unknown)
+  | _ (symbol (i, us)) y -> (match y with
+    | symbol (j, vs) when i = j -> (match levels.same_args us vs with
+      | true -> ()
+      | false -> fail unknown)
+    | _ -> fail unknown)
+  | n (product (a, z, e)) y -> (match y with
+    | product (b, w, h) -> (
+      convert (n - 1) a b;
+      let x := eval n (cons (variable (n + 256), frame e)) z;
+      let t := eval n (cons (variable (n + 256), frame h)) w;
+      convert (n - 1) x t
+    )
+    | _ -> fail unknown)
+  | n (applied (f, x)) y -> (match y with
+    | applied (g, z) -> (
+      convert (n - 1) f g;
+      convert (n - 1) x z
+    )
+    | _ -> fail unknown)
+  | _ _ _ -> fail unknown
+
+let equal_level : ref level -> ref level -> () / alloc, fail oom, diverge, fail problem :=
+  | u v -> match levels.equivalent u v with
+    | true -> ()
+    | false -> fail invalid
+
+let kind : u32 -> ref (list value) -> ref (list value) -> ref term -> level / alloc, fail oom, diverge, fail problem :=
+  | n e types a -> match infer n e types a with
+    | sort u -> u
+    | _ -> fail invalid
+
+let infer : u32 -> ref (list value) -> ref (list value) -> ref term -> value / alloc, fail oom, diverge, fail problem :=
+  | n _ _ _ when n = 0 -> fail unknown
+  | _ _ _ (universe u) -> sort (levels.next u)
+  | _ _ types (bound i) -> get i types
+  | n _ _ (rigid (_, _, a)) -> eval n nil a
+  | n _ _ (delta (_, x)) -> infer (n - 1) nil nil x
+  | n e types (pi (a, z)) -> (
+    let u := kind (n - 1) e types a;
+    let tail := cons (eval n e a, frame types);
+    let v := kind (n - 1) (cons (variable n, frame e)) tail z;
+    sort (levels.merge true u v)
+  )
+  | n e types (app (f, x)) -> (match infer (n - 1) e types f with
+    | product (a, z, h) -> (
+      check (n - 1) e types x a;
+      eval n (cons (eval n e x, h)) z
+    )
+    | _ -> fail invalid)
+  | n e types (binding (a, x, z)) -> (
+    let _ := kind (n - 1) e types a;
+    let t := eval n e a;
+    check (n - 1) e types x t;
+    infer (n - 1) (cons (eval n e x, frame e)) (cons (t, frame types)) z
+  )
+  | _ _ _ _ -> fail unknown
+
+let check : u32 -> ref (list value) -> ref (list value) -> ref term -> ref value -> () / alloc, fail oom, diverge, fail problem :=
+  | n _ _ _ _ when n = 0 -> fail unknown
+  | n e types (lam (a, z)) t -> (match t with
+    | product (b, w, h) -> (
+      let _ := kind (n - 1) e types a;
+      convert n (eval n e a) b;
+      let target := eval n (cons (variable n, frame h)) w;
+      check (n - 1) (cons (variable n, frame e)) (cons (clone b, frame types)) z target
+    )
+    | _ -> fail invalid)
+  | n e types x t -> convert n (infer n e types x) t
+
+let {pub} verify : bool -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
+  | theorem a x -> (
+    let u := kind 128 nil nil a;
+    match theorem with
+      | true -> equal_level u (fixed 0)
+      | false -> ();
+    check 128 nil nil x (eval 128 nil a)
+  )
