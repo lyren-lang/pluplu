@@ -1,6 +1,6 @@
 // Lightweight pure tables replacing std.map / std.tree / std.cmp in main.lyr.
 // Reduces native codegen bloat and keeps lookup/insert balanced without rotations.
-let env.package.levels.(problem, unknown)
+let env.package.levels.(problem, unknown, invalid)
 
 // Binary trie keyed by u32 (LSB-first split, guaranteed depth <= 32).
 let {pub} trie :=
@@ -29,6 +29,12 @@ let {pub} trie_has : u32 -> ref (trie a) -> bool :=
   | k t -> (match trie_get k t with
     | some _ -> true
     | none -> false)
+
+let {pub} trie_insert_unique :
+  u32 -> a -> trie a -> trie a / alloc, fail oom, diverge, fail problem :=
+  | k v t -> (match trie_get k t with
+    | some _ -> fail invalid
+    | none -> trie_put_at k 0 v t)
 
 let {pub} trie_insert_absent :
   u32 -> a -> trie a -> trie a / alloc, fail oom, diverge :=

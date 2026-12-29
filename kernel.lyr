@@ -36,6 +36,9 @@ let {pub} term := (
   | lam (term, term)
   | app (term, term)
   | binding (term, term, term)
+  | lit_nat (string, term)
+  | lit_str (string, term)
+  | lit_bytes (string, term)
 )
 
 let {pub} clone_u32s : ref (list u32) -> list u32 / alloc, fail oom :=
@@ -72,6 +75,9 @@ let {pub} rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, 
   | b k d v (app (f, x)) -> app (rewrite b k d v f, rewrite b k d v x)
   | b k d v (binding (a, x, z)) ->
     binding (rewrite b k d v a, rewrite b k d v x, rewrite b k (d + 1) v z)
+  | _ _ _ _ (lit_nat (s, ty)) -> lit_nat ("${string.view s}", rewrite false 4294967295 0 ty ty)
+  | _ _ _ _ (lit_str (s, ty)) -> lit_str ("${string.view s}", rewrite false 4294967295 0 ty ty)
+  | _ _ _ _ (lit_bytes (s, ty)) -> lit_bytes ("${string.view s}", rewrite false 4294967295 0 ty ty)
 
 let {pub} copy_term : ref term -> term / alloc, fail oom, diverge :=
   | t -> rewrite false 4294967295 0 t t
@@ -201,6 +207,9 @@ let {pub} infer_only : u32 -> ref term -> term / alloc, fail oom, diverge, fail 
   | _ (recursor (_, _, a, _)) -> copy_term a
   | n (proj (tn, idx, s, sp)) -> infer_proj_type n tn idx s sp (infer_only (n - 1) s)
   | _ (delta (_, a, _)) -> copy_term a
+  | _ (lit_nat (_, a)) -> copy_term a
+  | _ (lit_str (_, a)) -> copy_term a
+  | _ (lit_bytes (_, a)) -> copy_term a
   | _ (bound _) -> fail invalid
   | _ (local (_, a)) -> copy_term a
   | n (pi (a, z)) -> (
@@ -302,6 +311,15 @@ let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diver
     | _ -> false)
   | _ (delta _) _ -> false
   | _ (binding _) _ -> false
+  | _ (lit_nat (a, _)) y -> (match y with
+    | lit_nat (b, _) -> decide_bool (string.view a = string.view b)
+    | _ -> false)
+  | _ (lit_str (a, _)) y -> (match y with
+    | lit_str (b, _) -> decide_bool (string.view a = string.view b)
+    | _ -> false)
+  | _ (lit_bytes (a, _)) y -> (match y with
+    | lit_bytes (b, _) -> decide_bool (string.view a = string.view b)
+    | _ -> false)
 
 let both : u32 -> ref term -> ref term -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
   | n a b c d -> match same n a c with
@@ -332,6 +350,9 @@ let {pub} infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail probl
       | _ -> res)
   )
   | _ (delta (_, a, _)) -> copy_term a
+  | _ (lit_nat (_, a)) -> copy_term a
+  | _ (lit_str (_, a)) -> copy_term a
+  | _ (lit_bytes (_, a)) -> copy_term a
   | _ (bound _) -> fail invalid
   | _ (local (_, a)) -> copy_term a
   | n (pi (a, z)) -> (
@@ -384,3 +405,6 @@ let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term /
   | ps us (lam (a, b)) -> lam (instantiate ps us a, instantiate ps us b)
   | ps us (app (a, b)) -> app (instantiate ps us a, instantiate ps us b)
   | ps us (binding (a, x, b)) -> binding (instantiate ps us a, instantiate ps us x, instantiate ps us b)
+  | ps us (lit_nat (s, ty)) -> lit_nat ("${string.view s}", instantiate ps us ty)
+  | ps us (lit_str (s, ty)) -> lit_str ("${string.view s}", instantiate ps us ty)
+  | ps us (lit_bytes (s, ty)) -> lit_bytes ("${string.view s}", instantiate ps us ty)

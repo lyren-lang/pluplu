@@ -2,7 +2,7 @@ let env.package.closure
 let env.package.inductive
 let env.package.inductive.(ind_type, tinfo, ind_ctor, cinfo, ind_rec, rinfo)
 let env.package.kernel
-let env.package.kernel.(term, rigid, recursor, proj, proj_spec, pspec, delta, universe, bound, pi, lam, binding, app, rec_rule, rule, rec_spec, spec)
+let env.package.kernel.(term, rigid, recursor, proj, proj_spec, pspec, delta, universe, bound, pi, lam, binding, app, rec_rule, rule, rec_spec, spec, lit_nat, lit_str, lit_bytes)
 let env.std.fs
 let env.std.host.(argument, exit, failure, success)
 let env.package.json
@@ -14,7 +14,7 @@ let env.package.levels
 let env.package.levels.(level, fixed, param, problem, invalid, unknown)
 
 let env.package.tables
-let env.package.tables.(trie, t_empty, trie_get, trie_has, trie_nonempty, trie_insert_absent, name_map, n_empty, name_get, name_insert)
+let env.package.tables.(trie, t_empty, trie_get, trie_has, trie_nonempty, trie_insert_absent, trie_insert_unique, name_map, n_empty, name_get, name_insert)
 
 // Preserve sharing in the input. Only a declaration root starts a tree walk.
 let node := (
@@ -26,6 +26,9 @@ let node := (
   | lambda_row (u32, u32)
   | let_row (u32, u32, u32)
   | proj_row (u32, u32, u32)
+  | nat_row string
+  | str_row string
+  | bytes_row string
 )
 
 let sized := (| entry (u32, node))
@@ -139,6 +142,20 @@ let find_proj : u32 -> ref {r} (list proj_entry) -> option (ref {r} proj_spec) :
   | tn (cons (pentry (id, sp), _)) when tn = id -> some sp
   | tn (cons (_, more)) -> find_proj tn more
 
+let lit_expand :
+  ref state_of_file -> str -> u32 -> ref string -> term / alloc, fail oom, diverge, fail problem :=
+  | s name kind val -> (
+    let id := (match name_get name s.names with
+      | some q -> q + 1
+      | none -> fail invalid);
+    require (trie_has id s.defs);
+    let ty := rigid (id, nil, universe (fixed 1));
+    match kind with
+      | 0 -> lit_nat ("${string.view val}", ty)
+      | 1 -> lit_str ("${string.view val}", ty)
+      | _ -> lit_bytes ("${string.view val}", ty)
+  )
+
 let expand : u32 -> u32 -> ref state_of_file -> ref (trie stored) -> u32 -> term / alloc, fail oom, diverge, fail problem :=
   | 0 _ _ _ _ -> fail unknown
   | n k s extra i -> match fetch i s.terms with
@@ -158,6 +175,9 @@ let expand : u32 -> u32 -> ref state_of_file -> ref (trie stored) -> u32 -> term
       | none -> (match trie_has tn s.defs with
         | true -> fail invalid
         | false -> fail unknown))
+    | (nat_row val) -> lit_expand s "0sNat" 0 val
+    | (str_row val) -> lit_expand s "0sString" 1 val
+    | (bytes_row val) -> lit_expand s "0sByteArray" 2 val
 
 let constant_overlay :
   u32 -> ref (list level) -> ref (trie stored) -> ref (trie stored) -> term / alloc, fail oom, diverge, fail problem :=
@@ -214,9 +234,16 @@ let identity : ref (list u32) -> list level / alloc, fail oom :=
   | nil -> nil
   | (cons (i, xs)) -> cons (param i, identity xs)
 
+let text_val : ref json -> string / alloc, fail oom, fail problem :=
+  | (json.text s) -> "${string.view s}"
+  | _ -> fail invalid
+
 let expr : ref state_of_file -> ref json -> node / alloc, fail oom, diverge, fail problem :=
   | s o when has "sort" o -> sort_row (child_level s.levels o)
   | _ o when has "bvar" o -> variable_row (num "bvar" o)
+  | _ o when has "natVal" o -> nat_row (text_val (field "natVal" o))
+  | _ o when has "strVal" o -> str_row (text_val (field "strVal" o))
+  | _ o when has "byteArrayVal" o -> bytes_row (text_val (field "byteArrayVal" o))
   | s o when has "const" o -> (
     let c := field "const" o;
     equal (width c) 2;
@@ -352,8 +379,7 @@ let name_part : ref {r} json -> ref {r} json / fail problem :=
 
 let register :
   (u32, list u32, term) -> trie stored -> trie stored / alloc, fail oom, diverge, fail problem :=
-  | (i, _, _) ds when trie_has i ds -> fail invalid
-  | (i, ps, t) ds -> trie_insert_absent i (saved (ps, t)) ds
+  | (i, ps, t) ds -> trie_insert_unique i (saved (ps, t)) ds
 
 let wrap_lams : u32 -> term -> term / alloc, fail oom :=
   | n body when n = 0 -> body
