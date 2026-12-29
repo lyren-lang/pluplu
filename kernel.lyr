@@ -170,6 +170,11 @@ let syntactic_eq : ref term -> ref term -> bool / diverge :=
   | (lit_str (a, _)) y -> (match y with
     | lit_str (b, _) -> decide_bool (string.view a = string.view b)
     | _ -> false)
+  | (delta (_, _, _, nt1)) y -> (match y with
+    | delta (_, _, _, nt2) -> (match nt1 with
+      | 0 -> false
+      | _ -> decide_bool (nt1 = nt2))
+    | _ -> false)
   | (app (f1, x1)) y -> (match y with
     | app (f2, x2) -> (match syntactic_eq f1 f2 with
       | true -> syntactic_eq x1 x2
@@ -265,14 +270,28 @@ let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> opt
       )
   )
 
+let eval_nat_add_open :
+  ref term -> ref term -> ref string -> ref term -> u32 -> u32 -> option term / alloc, fail oom, diverge :=
+  | d ha sx ty zid sid -> match nat_pred_str (string.view sx) with
+    | none -> some (copy_term ha)
+    | some p -> (
+      let s_ty := pi (copy_term ty, copy_term ty);
+      let inner := app (app (copy_term d, copy_term ha), lit_nat (p, copy_term ty, zid, sid));
+      some (app (rigid (sid, nil, s_ty, no_eta), inner))
+    )
+
 let eval_nat_binop :
-  u32 -> ref term -> ref term -> u32 -> option term / alloc, fail oom, diverge, fail problem :=
-  | n a x nt -> match head (n - 1) a with
-    | lit_nat (sa, ty, zid, sid) -> (match head (n - 1) x with
-      | lit_nat (sx, _, _, _) -> (match nt with
+  u32 -> ref term -> ref term -> ref term -> u32 -> option term / alloc, fail oom, diverge, fail problem :=
+  | n d a x nt -> match head (n - 1) x with
+    | lit_nat (sx, ty, zid, sid) -> (match head (n - 1) a with
+      | lit_nat (sa, _, _, _) -> (match nt with
         | 1 -> some (lit_nat (nat_add_str (string.view sa) (string.view sx), copy_term ty, zid, sid))
         | _ -> some (lit_nat (nat_sub_str (string.view sa) (string.view sx), copy_term ty, zid, sid)))
-      | _ -> none)
+      | ha -> (match nt with
+        | 1 -> eval_nat_add_open d ha sx ty zid sid
+        | _ -> (match nat_pred_str (string.view sx) with
+          | none -> some ha
+          | some _ -> none)))
     | _ -> none
 
 let try_nat_binop :
@@ -280,8 +299,8 @@ let try_nat_binop :
   | 0 _ _ -> none
   | n f x -> match f with
     | app (d, a) -> (match d with
-      | delta (_, _, _, nt) when nt = 1 -> eval_nat_binop n a x 1
-      | delta (_, _, _, nt) when nt = 2 -> eval_nat_binop n a x 2
+      | delta (_, _, _, nt) when nt = 1 -> eval_nat_binop n d a x 1
+      | delta (_, _, _, nt) when nt = 2 -> eval_nat_binop n d a x 2
       | _ -> none)
     | _ -> none
 
@@ -486,6 +505,12 @@ let unit_like_pair :
   )
 
 let {pub} same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ -> fail unknown
+  | n x y -> (match syntactic_eq x y with
+    | true -> true
+    | false -> same_core n x y)
+
+let same_core : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
   | 0 _ _ -> fail unknown
   | n x y -> (
     let hx := head n x;
