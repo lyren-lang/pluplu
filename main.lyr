@@ -2,7 +2,7 @@ let env.package.closure
 let env.package.inductive
 let env.package.inductive.(ind_type, tinfo, ind_ctor, cinfo, ind_rec, rinfo)
 let env.package.kernel
-let env.package.kernel.(term, rigid, recursor, delta, universe, bound, pi, lam, binding, app, rec_rule, rule, rec_spec, spec)
+let env.package.kernel.(term, rigid, recursor, proj, proj_spec, pspec, delta, universe, bound, pi, lam, binding, app, rec_rule, rule, rec_spec, spec)
 let env.std.fs
 let env.std.host.(argument, exit, failure, success)
 let env.package.json
@@ -27,6 +27,7 @@ let node := (
   | pi_row (u32, u32)
   | lambda_row (u32, u32)
   | let_row (u32, u32, u32)
+  | proj_row (u32, u32, u32)
 )
 
 let sized := (| entry (u32, node))
@@ -36,6 +37,8 @@ let stored := (| saved (list u32, term))
 
 let mode := (| reference | fast | dual | both)
 
+let proj_entry := (| pentry (u32, proj_spec))
+
 let state_of_file := (
   method : mode,
   count : u32,
@@ -43,6 +46,7 @@ let state_of_file := (
   levels : list level,
   terms : table,
   defs : map u32 stored,
+  projs : list proj_entry,
   started : bool
 )
 
@@ -114,6 +118,7 @@ let charge : ref (map u32 sized) -> ref node -> u32 / fail problem :=
   | rows (pi_row (a, b)) -> 1 + cost rows a + cost rows b
   | rows (lambda_row (a, b)) -> 1 + cost rows a + cost rows b
   | rows (let_row (a, x, b)) -> 1 + cost rows a + cost rows x + cost rows b
+  | rows (proj_row (_, _, a)) -> 1 + cost rows a
   | _ _ -> 1
 
 let append_row : node -> table -> table / alloc, fail oom, fail problem :=
@@ -131,6 +136,11 @@ let child : str -> ref json -> ref table -> u32 / fail problem :=
     i
   )
 
+let find_proj : u32 -> ref {r} (list proj_entry) -> option (ref {r} proj_spec) :=
+  | _ nil -> none
+  | tn (cons (pentry (id, sp), _)) when tn = id -> some sp
+  | tn (cons (_, more)) -> find_proj tn more
+
 let expand : u32 -> u32 -> ref state_of_file -> ref (map u32 stored) -> u32 -> term / alloc, fail oom, diverge, fail problem :=
   | 0 _ _ _ _ -> fail unknown
   | n k s extra i -> match fetch i s.terms with
@@ -142,6 +152,14 @@ let expand : u32 -> u32 -> ref state_of_file -> ref (map u32 stored) -> u32 -> t
     | (pi_row (a, b)) -> pi (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
     | (lambda_row (a, b)) -> lam (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
     | (let_row (a, x, b)) -> binding (expand (n - 1) k s extra a, expand (n - 1) k s extra x, expand (n - 1) k s extra b)
+    | (proj_row (tn, idx, target)) -> (match find_proj tn s.projs with
+      | some sp -> (match sp with
+        | pspec (_, _, nf, _, _, _) when idx < nf ->
+          proj (tn, idx, expand (n - 1) k s extra target, kernel.clone_pspec sp)
+        | _ -> fail invalid)
+      | none -> (match map.contains by_id tn s.defs with
+        | true -> fail invalid
+        | false -> fail unknown))
 
 let constant_overlay :
   u32 -> ref (list level) -> ref (map u32 stored) -> ref (map u32 stored) -> term / alloc, fail oom, diverge, fail problem :=
@@ -222,6 +240,15 @@ let expr : ref state_of_file -> ref json -> node / alloc, fail oom, diverge, fai
     binder s.count p;
     lambda_row (child "type" p s.terms, child "body" p s.terms)
   )
+  | s o when has "proj" o -> (
+    let p := field "proj" o;
+    equal (width p) 3;
+    let tn := num "typeName" p;
+    within_names 1 tn;
+    within_names tn s.count;
+    let idx := num "idx" p;
+    proj_row (tn, idx, child "struct" p s.terms)
+  )
   | s o -> (
     let p := field "letE" o;
     equal (width p) 5;
@@ -256,21 +283,34 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
 let row : state_of_file -> str -> state_of_file / alloc, fail oom, diverge, fail problem :=
   | s line -> (let o := json.parse line; consume s o)
 
+let maybe_add_proj :
+  ref (list ind_type) -> ref (list ind_ctor) -> list proj_entry -> list proj_entry / alloc, fail oom, diverge, fail problem :=
+  | (cons (tinfo (tname, _, tty, np, ni, _, _, _, flags), nil)) cs acc when (flags & 4) = 4 -> (match ni with
+    | 0 -> (match cs with
+      | cons (cinfo (cname, cps, cty, _, _, _, nf, _), nil) -> (
+        let (_, _, rlevel) := inductive.peel_ind_type 128 2048 np ni tty nil nil;
+        let is_p := levels.is_zero rlevel;
+        cons (pentry (tname, pspec (cname, np, nf, is_p, kernel.clone_u32s cps, kernel.copy_term cty)), acc)
+      )
+      | _ -> acc)
+    | _ -> acc)
+  | _ _ acc -> acc
+
 let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, diverge, fail problem :=
   | s o when s.started = false -> (
     let m := field "format" (field "meta" o);
     let v := field "version" m;
     version v;
     equal (width o) 1;
-    state_of_file (method := s.method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := table (size := 0, rows := map.empty ()), defs := map.empty (), started := true)
+    state_of_file (method := s.method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := table (size := 0, rows := map.empty ()), defs := map.empty (), projs := nil, started := true)
   )
   | s o when has "il" o -> (
     equal (width o) 2;
     equal (num "il" o) (list.size s.levels);
     let u := read_level s.count s.levels o;
     within_names (levels.weight u) 8192;
-    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (method := m, count := n, names := ns, levels := cons (u, ls), terms := ts, defs := ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, projs := ps, started := _) := s;
+    state_of_file (method := m, count := n, names := ns, levels := cons (u, ls), terms := ts, defs := ds, projs := ps, started := true)
   )
   | s o when has "in" o -> (
     equal (width o) 2;
@@ -280,15 +320,15 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     within_names pre s.count;
     equal (width p) 2;
     let key := name_key pre p;
-    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (method := m, count := n + 1, names := insert_name n key ns, levels := ls, terms := ts, defs := ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, projs := ps, started := _) := s;
+    state_of_file (method := m, count := n + 1, names := insert_name n key ns, levels := ls, terms := ts, defs := ds, projs := ps, started := true)
   )
   | s o when has "ie" o -> (
     equal (width o) 2;
     equal (num "ie" o) s.terms.size;
     let t := expr s o;
-    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (method := m, count := n, names := ns, levels := ls, terms := append_row t ts, defs := ds, started := true)
+    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, projs := ps, started := _) := s;
+    state_of_file (method := m, count := n, names := ns, levels := ls, terms := append_row t ts, defs := ds, projs := ps, started := true)
   )
   | s o -> (
     equal (width o) 1;
@@ -296,14 +336,15 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
       | true -> (
         let (ts_ind, cs_ind, rs_ind) := parse_inductive s (field "inductive" o);
         inductive.check_block ts_ind cs_ind rs_ind;
-        let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds_out, started := _) := s;
+        let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds_out, projs := ps, started := _) := s;
+        let next_projs := maybe_add_proj ts_ind cs_ind ps;
         let updated := register_ind_recs rs_ind (register_ind_ctors cs_ind (register_ind_types ts_ind ds_out));
-        state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := updated, started := true)
+        state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := updated, projs := next_projs, started := true)
       )
       | false -> (
         let d := declaration s o;
-        let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds_out, started := _) := s;
-        state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := register d ds_out, started := true)
+        let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds_out, projs := ps, started := _) := s;
+        state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := register d ds_out, projs := ps, started := true)
       )
   )
 
@@ -689,7 +730,7 @@ let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
 
 let verify : mode -> str -> () / alloc, fail oom, diverge, fail problem :=
   | method source -> (
-    let start := state_of_file (method := method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := table (size := 0, rows := map.empty ()), defs := map.empty (), started := false);
+    let start := state_of_file (method := method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := table (size := 0, rows := map.empty ()), defs := map.empty (), projs := nil, started := false);
     let end := text.lines row start source;
     within_names 1 (map.size end.defs)
   )

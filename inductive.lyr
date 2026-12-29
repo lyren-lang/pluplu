@@ -146,7 +146,7 @@ let check_positivity :
   )
 
 // Returns (param_locals, index_locals, result_level) for an inductive type.
-let peel_ind_type :
+let {pub} peel_ind_type :
   u32 -> u32 -> u32 -> u32 -> ref term -> list term -> list term -> (list term, list term, level) / alloc, fail oom, diverge, fail problem :=
   | n _ _ _ _ _ _ when n = 0 -> fail unknown
   | n depth np ni t pacc iacc -> (
@@ -243,16 +243,22 @@ let peel_pis :
 
 // Check that a recursor rule RHS has the expected head structure:
 //   λ (params...) (motives...) (minors...) (fields...), minor_c fields ihs...
+// Never trust the exported RHS: every field argument must match the bound field local in order.
 let check_rec_rule_rhs :
   u32 -> u32 -> ref (list u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> ref term -> () / alloc, fail oom, diverge, fail problem :=
   | n depth block np nm nmin nf minor_idx rhs -> (
-    // Validate the RHS is a closed well-typed term by peeling np + nm + nmin + nf lambdas.
+    let _ := block;
     let (lam_args, body) := peel_lams n depth (np + nm + nmin + nf) rhs nil;
     let body_hd := head n body;
-    let (bh, _) := collect_apps body_hd nil;
+    let (bh, bargs) := collect_apps body_hd nil;
     match list.at (np + nm + minor_idx) lam_args with
       | some (local (mid, _)) -> (match bh with
-        | local (bid, _) when mid = bid -> ()
+        | local (bid, _) when mid = bid -> (
+          let fields := drop_terms (np + nm + nmin) lam_args;
+          require_valid (is_leq nf (list.size bargs));
+          let got_fields := take_terms nf bargs;
+          require_valid (same_term_list n fields got_fields)
+        )
         | _ -> fail invalid)
       | _ -> fail invalid
   )

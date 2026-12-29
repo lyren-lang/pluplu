@@ -15,10 +15,20 @@ let {pub} rec_spec := (| spec (
   list rec_rule
 ))
 
+let {pub} proj_spec := (| pspec (
+  u32,        // ctor_id
+  u32,        // numParams
+  u32,        // numFields
+  bool,       // is_prop (inductive lives in Prop)
+  list u32,   // levelParams
+  term        // ctor_type
+))
+
 let {pub} term := (
   | universe level
   | rigid (u32, list level, term)
   | recursor (u32, list level, term, rec_spec)
+  | proj (u32, u32, term, proj_spec)
   | delta (list level, term, term)
   | bound u32
   | local (u32, term)
@@ -36,6 +46,10 @@ let clone_rules : ref (list rec_rule) -> list rec_rule / alloc, fail oom, diverg
   | nil -> nil
   | (cons (rule (c, nf, rhs), rs)) -> cons (rule (c, nf, copy_term rhs), clone_rules rs)
 
+let {pub} clone_pspec : ref proj_spec -> proj_spec / alloc, fail oom, diverge :=
+  | (pspec (cid, np, nf, is_p, ps, cty)) ->
+    pspec (cid, np, nf, is_p, clone_u32s ps, copy_term cty)
+
 let clone_spec : ref rec_spec -> rec_spec / alloc, fail oom, diverge :=
   | (spec (np, nm, nmin, ni, k, ps, rs)) ->
     spec (np, nm, nmin, ni, k, clone_u32s ps, clone_rules rs)
@@ -45,6 +59,8 @@ let {pub} rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, 
   | _ _ _ _ (rigid (i, us, a)) -> rigid (i, levels.clone_args us, rewrite false 4294967295 0 a a)
   | _ _ _ _ (recursor (i, us, a, sp)) ->
     recursor (i, levels.clone_args us, rewrite false 4294967295 0 a a, clone_spec sp)
+  | b k d v (proj (tn, idx, s, sp)) ->
+    proj (tn, idx, rewrite b k d v s, clone_pspec sp)
   | _ _ _ _ (delta (us, a, x)) -> delta (levels.clone_args us, rewrite false 4294967295 0 a a, rewrite false 4294967295 0 x x)
   | _ _ _ _ (universe u) -> universe (levels.copy u)
   | b _ d v (bound i) when matches b true d i -> rewrite false 4294967295 0 v v
@@ -118,6 +134,17 @@ let {pub} head : u32 -> ref term -> term / alloc, fail oom, diverge, fail proble
   | n _ when n = 0 -> fail unknown
   | n (delta (_, _, x)) -> head (n - 1) x
   | n (binding (_, x, z)) -> head (n - 1) (subst x z)
+  | n (proj (tn, idx, s, sp)) -> (match sp with
+    | pspec (cid, np, nf, _, _, _) -> (
+      let (hd, args) := collect_apps (head (n - 1) s) nil;
+      match hd with
+        | rigid (got, _, _) when got = cid -> (match decide_bool (list.size args = np + nf) with
+          | true -> (match list.at (np + idx) args with
+            | some field_val -> head (n - 1) field_val
+            | none -> proj (tn, idx, head (n - 1) s, clone_pspec sp))
+          | false -> proj (tn, idx, copy_term s, clone_pspec sp))
+        | _ -> proj (tn, idx, copy_term s, clone_pspec sp)
+    ))
   | n (app (f, x)) -> (match head (n - 1) f with
     | lam (_, z) -> head (n - 1) (subst x z)
     | g -> (
@@ -132,11 +159,47 @@ let {pub} head : u32 -> ref term -> term / alloc, fail oom, diverge, fail proble
 
 // Fast type inference for already-checked terms (skips redundant checks).
 // Avoids mutual recursion with `same` and matches Lean's inferType(inferOnly=true).
+let peel_proj_params : u32 -> ref (list term) -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+  | _ nil t -> copy_term t
+  | n (cons (arg, rest)) t -> (match head n t with
+    | pi (_, b) -> peel_proj_params (n - 1) rest (subst arg b)
+    | _ -> fail invalid)
+
+let peel_proj_fields :
+  u32 -> u32 -> u32 -> u32 -> ref term -> ref proj_spec -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+  | n _ _ _ _ _ _ when n = 0 -> fail unknown
+  | n cur target _ _ _ t when cur = target -> (match head n t with
+    | pi (a, _) -> a
+    | _ -> fail invalid)
+  | n cur target tn s sp t -> (match head n t with
+    | pi (_, b) -> (
+      let p := proj (tn, cur, copy_term s, clone_pspec sp);
+      peel_proj_fields (n - 1) (cur + 1) target tn s sp (subst p b)
+    )
+    | _ -> fail invalid)
+
+let infer_proj_type :
+  u32 -> u32 -> u32 -> ref term -> ref proj_spec -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+  | n tn idx s sp st -> (match sp with
+    | pspec (_, np, _, _, ps, cty) -> (
+      let (hd, args) := collect_apps (head (n - 1) st) nil;
+      match hd with
+        | rigid (got, us, _) when got = tn -> (match decide_bool (list.size args = np) with
+          | false -> fail invalid
+          | true -> (
+            let inst_cty := instantiate ps us cty;
+            let after_p := peel_proj_params (n - 1) args inst_cty;
+            peel_proj_fields (n - 1) 0 idx tn s sp after_p
+          ))
+        | _ -> fail invalid
+    ))
+
 let {pub} infer_only : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
   | n _ when n = 0 -> fail unknown
   | _ (universe u) -> universe (levels.next u)
   | _ (rigid (_, _, a)) -> copy_term a
   | _ (recursor (_, _, a, _)) -> copy_term a
+  | n (proj (tn, idx, s, sp)) -> infer_proj_type n tn idx s sp (infer_only (n - 1) s)
   | _ (delta (_, a, _)) -> copy_term a
   | _ (bound _) -> fail invalid
   | _ (local (_, a)) -> copy_term a
@@ -232,6 +295,11 @@ let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diver
   | _ (recursor (i, us, _, _)) y -> (match y with
     | recursor (j, vs, _, _) when i = j -> levels.same_args us vs
     | _ -> false)
+  | n (proj (t1, i1, s1, _)) y -> (match y with
+    | proj (t2, i2, s2, _) when t1 = t2 -> (match decide_bool (i1 = i2) with
+      | true -> same n s1 s2
+      | false -> false)
+    | _ -> false)
   | _ (delta _) _ -> false
   | _ (binding _) _ -> false
 
@@ -255,6 +323,14 @@ let {pub} infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail probl
   | _ (universe u) -> universe (levels.next u)
   | _ (rigid (_, _, a)) -> copy_term a
   | _ (recursor (_, _, a, _)) -> copy_term a
+  | n (proj (tn, idx, s, sp)) -> (
+    let res := infer_proj_type n tn idx s sp (infer (n - 1) s);
+    (match sp with
+      | pspec (_, _, _, true, _, _) -> (match levels.is_zero (sort_only (n - 1) res) with
+        | true -> res
+        | false -> fail invalid)
+      | _ -> res)
+  )
   | _ (delta (_, a, _)) -> copy_term a
   | _ (bound _) -> fail invalid
   | _ (local (_, a)) -> copy_term a
@@ -298,6 +374,8 @@ let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term /
   | ps us (rigid (i, args, a)) -> rigid (i, levels.replace_args ps us args, instantiate ps us a)
   | ps us (recursor (i, args, a, sp)) ->
     recursor (i, levels.replace_args ps us args, instantiate ps us a, clone_spec sp)
+  | ps us (proj (tn, idx, s, sp)) ->
+    proj (tn, idx, instantiate ps us s, clone_pspec sp)
   | ps us (delta (args, a, x)) -> delta (levels.replace_args ps us args, instantiate ps us a, instantiate ps us x)
   | ps us (universe u) -> universe (levels.replace ps us u)
   | _ _ (bound i) -> bound i
