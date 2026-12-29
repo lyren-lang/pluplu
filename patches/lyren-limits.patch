@@ -44,6 +44,95 @@ index cc98878f71..fa98be8c34 100644
  
  // The greatest word, which no element of an array has as its index.
  let most_word := 4294967295
+diff --git a/lyren/elaborate/field_lengths.lyr b/lyren/elaborate/field_lengths.lyr
+index 5508d9d247..304756b103 100644
+--- a/lyren/elaborate/field_lengths.lyr
++++ b/lyren/elaborate/field_lengths.lyr
+@@ -10,9 +10,9 @@
+ // sized_floor, as that of a name.
+ 
+ // How many rows are in use, and then the node and the step of each.
+-let field_count := 747936
++let field_count := 1010080
+ 
+-let field_rows  := 747940
++let field_rows  := 1010084
+ 
+ let field_limit := 8
+ 
+diff --git a/lyren/elaborate/settle.lyr b/lyren/elaborate/settle.lyr
+index 56b92f3b6d..e456528c31 100644
+--- a/lyren/elaborate/settle.lyr
++++ b/lyren/elaborate/settle.lyr
+@@ -26,51 +26,51 @@
+ 
+ // Coverage adds records of its own to the types. It gives them back, so
+ // 4,096 of them suffice.
+-let type_end  := 481664
++let type_end  := 743808
+ 
+-let name_base := 481664
++let name_base := 743808
+ 
+-let head_base := 547184
++let head_base := 809328
+ 
+ // The marks of the checker for each node, see marks.lyr. After them come two bytes for
+ // each node, its note: the step of the value that a binder names, or what is known of
+ // a place that needs a proof, see reading.lyr. Then come the number of checks that the
+ // checker left, a word that is nonzero once the prover ran and the checker's verdict.
+-let marks_base      := 551280
++let marks_base      := 813424
+ 
+-let note_base       := 682320
++let note_base       := 944464
+ 
+-let checks_left     := 747840
++let checks_left     := 1009984
+ 
+-let prover_ran      := 747844
++let prover_ran      := 1009988
+ 
+-let checker_verdict := 747848
++let checker_verdict := 1009992
+ 
+ // The step before the first one that tells the length of a vector which may change, and
+ // how often the name of one stood where it may, see sized.lyr.
+-let sized_floor  := 747852
++let sized_floor  := 1009996
+ 
+-let sized_passed := 747856
++let sized_passed := 1010000
+ 
+ // One where a type is spelled for a reader alone, see spelling.lyr.
+-let spelled_loosely := 747860
++let spelled_loosely := 1010004
+ 
+ // How many bytes the pattern of a value has that no arm takes, and then the pattern.
+-let missed_length     := 747864
++let missed_length     := 1010008
+ 
+-let missed_pattern    := 747868
++let missed_pattern    := 1010012
+ 
+ // Nonzero when request P asks the prover to emit confirmed proof frames.
+-let emit_proofs       := 747932
++let emit_proofs       := 1010076
+ 
+-// The lengths of fields that a proof knows, see field_lengths.lyr, lie at 747936..748004.
++// The lengths of fields that a proof knows, see field_lengths.lyr, lie at 1010080..1010148.
+ // Erased input name chains recorded for each declaration, plus one, for request Z.
+-let zero_base         := 748004
++let zero_base         := 1010148
+ 
+ let zero_row :=
+   | (index : u32) : u32 -> zero_base + index * 4
+ 
+-let settle_arena_size := 752100
++let settle_arena_size := 1014244
+ 
+ // A pattern's name that the checker found to name a constructor keeps it,
+ // counted from one, in two bytes for each node. Any other name has zero.
 diff --git a/lyren/generate/arena.lyr b/lyren/generate/arena.lyr
 index 5bbdcc8082..1b3835610f 100644
 --- a/lyren/generate/arena.lyr
