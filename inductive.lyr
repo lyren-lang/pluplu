@@ -344,11 +344,26 @@ let list_local_types_occur : ref (list u32) -> ref (list term) -> bool / diverge
     | false -> list_local_types_occur ts rest)
   | ts (cons (_, rest)) -> list_local_types_occur ts rest
 
+let ctors_block_rec : ref (list u32) -> ref (list ind_ctor) -> bool / alloc, fail oom, diverge, fail problem :=
+  | _ nil -> false
+  | block (cons (cinfo (_, _, cty, _, _, cnp, cnf, _), rest)) -> (
+    match list_occurs_in_ctor block cnp cnf cty with
+      | true -> true
+      | false -> ctors_block_rec block rest
+  )
+
+let list_occurs_in_ctor : ref (list u32) -> u32 -> u32 -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | block np nf t -> (
+    let (_, after_p) := peel_pis 128 3100 np t nil;
+    let (fields, _) := peel_pis 128 3200 nf after_p nil;
+    list_local_types_occur block fields
+  )
+
 // Check a single inductive block with 1 type.
 // Returns (params, indices, rlevel, declared_hasLargeElim).
-let {pub} check_single_type_and_ctors :
-  ref (list u32) -> ref ind_type -> ref (list ind_ctor) -> (list term, list term, level, bool) / alloc, fail oom, diverge, fail problem :=
-  | block ty ctors -> (match ty with
+let check_single_type_and_ctors :
+  ref (list u32) -> ref (list ind_ctor) -> ref ind_type -> ref (list ind_ctor) -> (list term, list term, level, bool) / alloc, fail oom, diverge, fail problem :=
+  | block all_cs ty ctors -> (match ty with
     | tinfo (tname, tps, ttype, np, ni, _, tunsafe, nnested, flags) -> (
       let d_large := has_flag flags 1;
       let d_imp := has_flag flags 2;
@@ -363,7 +378,8 @@ let {pub} check_single_type_and_ctors :
       let (params, indices, rlevel) := peel_ind_type 128 2048 np ni ttype nil nil;
       let is_prop := levels.is_zero rlevel;
       let is_nonzero := levels.is_nonzero rlevel;
-      let (large_ok_fields, actual_rec) := check_ctors_for_type block tname tps np is_prop is_nonzero rlevel params ctors 0 true false;
+      let (large_ok_fields, _) := check_ctors_for_type block tname tps np is_prop is_nonzero rlevel params ctors 0 true false;
+      let actual_rec := ctors_block_rec block all_cs;
       let can_large := (match is_nonzero with
         | true -> true
         | false -> (match decide_bool (list.size block = 1) with
@@ -576,7 +592,7 @@ let check_block_members :
       let (tname, np, tps) := (match t0 with
         | tinfo (tn, ps, _, n_p, _, _, _, _, _) -> (tn, n_p, kernel.clone_u32s ps));
       let own_cs := filter_ctors tname all_cs;
-      let (_, _, rlevel, large_elim) := check_single_type_and_ctors block t0 own_cs;
+      let (_, _, rlevel, large_elim) := check_single_type_and_ctors block all_cs t0 own_cs;
       let r_opt := (match decide_bool (list.size block = 1) with
         | true -> match_rec_for_type 0 all_rs
         | false -> (match large_elim with
