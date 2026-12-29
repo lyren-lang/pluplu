@@ -1,6 +1,8 @@
 let env.package.closure
+let env.package.inductive
+let env.package.inductive.(ind_type, tinfo, ind_ctor, cinfo, ind_rec, rinfo)
 let env.package.kernel
-let env.package.kernel.(term, rigid, delta, universe, bound, pi, lam, binding, app)
+let env.package.kernel.(term, rigid, recursor, delta, universe, bound, pi, lam, binding, app, rec_rule, rule, rec_spec, spec)
 let env.std.fs
 let env.std.host.(argument, exit, failure, success)
 let env.package.json
@@ -129,17 +131,23 @@ let child : str -> ref json -> ref table -> u32 / fail problem :=
     i
   )
 
-let expand : u32 -> u32 -> ref state_of_file -> u32 -> term / alloc, fail oom, diverge, fail problem :=
-  | 0 _ _ _ -> fail unknown
-  | n k s i -> match fetch i s.terms with
+let expand : u32 -> u32 -> ref state_of_file -> ref (map u32 stored) -> u32 -> term / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ _ _ -> fail unknown
+  | n k s extra i -> match fetch i s.terms with
     | (sort_row i) -> universe (at_level i s.levels)
     | (variable_row i) -> bound i
     | (constant_row (i, _)) when k = i -> fail invalid
-    | (constant_row (i, us)) -> constant i us s.defs
-    | (call_row (a, b)) -> app (expand (n - 1) k s a, expand (n - 1) k s b)
-    | (pi_row (a, b)) -> pi (expand (n - 1) k s a, expand (n - 1) k s b)
-    | (lambda_row (a, b)) -> lam (expand (n - 1) k s a, expand (n - 1) k s b)
-    | (let_row (a, x, b)) -> binding (expand (n - 1) k s a, expand (n - 1) k s x, expand (n - 1) k s b)
+    | (constant_row (i, us)) -> constant_overlay i us extra s.defs
+    | (call_row (a, b)) -> app (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
+    | (pi_row (a, b)) -> pi (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
+    | (lambda_row (a, b)) -> lam (expand (n - 1) k s extra a, expand (n - 1) k s extra b)
+    | (let_row (a, x, b)) -> binding (expand (n - 1) k s extra a, expand (n - 1) k s extra x, expand (n - 1) k s extra b)
+
+let constant_overlay :
+  u32 -> ref (list level) -> ref (map u32 stored) -> ref (map u32 stored) -> term / alloc, fail oom, diverge, fail problem :=
+  | i args extra ds -> match map.get by_id i extra with
+    | some stored_value -> unpack args stored_value
+    | none -> constant i args ds
 
 let fetch : u32 -> ref {r} table -> ref {r} node / fail problem :=
   | i ts -> match map.get by_id i ts.rows with
@@ -152,10 +160,11 @@ let constant : u32 -> ref (list level) -> ref (map u32 stored) -> term / alloc, 
     | none -> fail unknown
     | some stored_value -> unpack args stored_value
 
-let unpack : ref (list level) -> ref stored -> term / alloc, fail oom, fail problem :=
+let unpack : ref (list level) -> ref stored -> term / alloc, fail oom, diverge, fail problem :=
   | args (saved (ps, t)) -> (
-    equal (list.size ps) (list.size args);
-    kernel.instantiate ps args t
+    match decide_bool (list.size ps = list.size args) with
+      | true -> kernel.instantiate ps args t
+      | false -> fail invalid
   )
 
 let arguments : ref (list level) -> ref (list json) -> list level / alloc, fail oom, fail problem :=
@@ -231,8 +240,9 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     within_names 1 name;
     within_names name s.count;
     header thm name d;
-    let a := kernel.instantiate ps us (expand 128 name s (num "type" d));
-    let v := kernel.instantiate ps us (expand 128 name s (num "value" d));
+    let empty_extra := map.empty ();
+    let a := kernel.instantiate ps us (expand 128 name s empty_extra (num "type" d));
+    let v := kernel.instantiate ps us (expand 128 name s empty_extra (num "value" d));
     match thm with
       | theorem -> ()
       | opaque_decl -> safe (field "isUnsafe" d)
@@ -282,9 +292,19 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
   )
   | s o -> (
     equal (width o) 1;
-    let d := declaration s o;
-    let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := register d ds, started := true)
+    match has "inductive" o with
+      | true -> (
+        let (ts_ind, cs_ind, rs_ind) := parse_inductive s (field "inductive" o);
+        inductive.check_block ts_ind cs_ind rs_ind;
+        let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds_out, started := _) := s;
+        let updated := register_ind_recs rs_ind (register_ind_ctors cs_ind (register_ind_types ts_ind ds_out));
+        state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := updated, started := true)
+      )
+      | false -> (
+        let d := declaration s o;
+        let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds_out, started := _) := s;
+        state_of_file (method := m, count := n, names := ns, levels := ls, terms := ts, defs := register d ds_out, started := true)
+      )
   )
 
 let name_part : ref {r} json -> ref {r} json / fail problem :=
@@ -324,6 +344,200 @@ let declaration : ref state_of_file -> ref json -> (u32, list u32, term) / alloc
   | s o when has "opaque" o -> decl opaque_decl s (field "opaque" o)
   | s o -> decl theorem s (field "thm" o)
 
+let register_rec_stubs :
+  ref state_of_file -> ref (map u32 stored) -> ref (list json) -> map u32 stored -> map u32 stored / alloc, fail oom, diverge, fail problem :=
+  | _ _ nil acc -> acc
+  | s ds (cons (o, rest)) acc -> (
+    let name := num "name" o;
+    within_names 1 name;
+    within_names name s.count;
+    let ps := formal s.count (field "levelParams" o);
+    let us := identity ps;
+    let ty := kernel.instantiate ps us (expand 128 0 s ds (num "type" o));
+    let np := num "numParams" o;
+    let ni := num "numIndices" o;
+    let nm := num "numMotives" o;
+    let nmin := num "numMinors" o;
+    let k := flag_val (field "k" o);
+    let sp := spec (np, nm, nmin, ni, k, kernel.clone_u32s ps, nil);
+    let next := register (name, ps, recursor (name, us, ty, sp)) acc;
+    register_rec_stubs s ds rest next
+  )
+
+let parse_inductive :
+  ref state_of_file -> ref json -> (list ind_type, list ind_ctor, list ind_rec) / alloc, fail oom, diverge, fail problem :=
+  | s ind -> (
+    let empty_extra := map.empty ();
+    let ts := (match field "types" ind with
+      | items xs -> parse_ind_types s empty_extra xs
+      | _ -> fail unknown);
+    let extra1 := register_ind_types ts empty_extra;
+    let cs := (match field "ctors" ind with
+      | items xs -> parse_ind_ctors s extra1 xs
+      | _ -> fail unknown);
+    let extra2 := register_ind_ctors cs extra1;
+    let rec_json := array_items (field "recs" ind);
+    let extra3 := register_rec_stubs s extra2 rec_json (register_ind_ctors cs (register_ind_types ts (map.empty ())));
+    let rs := parse_ind_recs s extra3 rec_json;
+    check_rec_names s.names ts rs;
+    (ts, cs, rs)
+  )
+
+let flag_val : ref json -> bool / fail problem :=
+  | (flag b) -> b
+  | _ -> fail unknown
+
+let name_list : u32 -> ref json -> list u32 / alloc, fail oom, fail problem :=
+  | count (items xs) -> name_items count xs
+  | _ _ -> fail unknown
+
+let name_items : u32 -> ref (list json) -> list u32 / alloc, fail oom, fail problem :=
+  | _ nil -> nil
+  | count (cons (x, xs)) -> (
+    let i := number x;
+    within_names 1 i;
+    within_names i count;
+    cons (i, name_items count xs)
+  )
+
+let check_rec_names :
+  ref (map string u32) -> ref (list ind_type) -> ref (list ind_rec) -> () / alloc, fail oom, fail problem :=
+  | _ nil rs -> (match rs with
+    | nil -> ()
+    | _ -> fail invalid)
+  | ns (cons (tinfo (tname, _, _, _, _, _, _, _, _), ts)) rs -> (match rs with
+    | cons (rinfo (rname, _, _, _, _, _, _, _, _, _), more) -> (
+      let expected := "${tname}srec";
+      (match map.get by_name expected ns with
+        | some id when id + 1 = rname -> ()
+        | _ -> fail invalid);
+      check_rec_names ns ts more
+    )
+    | nil -> fail invalid)
+
+let bit_if : bool -> u32 -> u32 :=
+  | true b -> b
+  | false _ -> 0
+
+let parse_ind_type : ref state_of_file -> ref (map u32 stored) -> ref json -> ind_type / alloc, fail oom, diverge, fail problem :=
+  | s ds o -> (
+    let name := num "name" o;
+    within_names 1 name;
+    within_names name s.count;
+    let ps := formal s.count (field "levelParams" o);
+    let us := identity ps;
+    let ty := kernel.instantiate ps us (expand 128 name s ds (num "type" o));
+    let np := num "numParams" o;
+    let ni := num "numIndices" o;
+    let ctors := name_list s.count (field "ctors" o);
+    let uns := flag_val (field "isUnsafe" o);
+    let nn := num "numNested" o;
+    let f1 := bit_if (flag_val (field "hasLargeElim" o)) 1;
+    let f2 := bit_if (flag_val (field "isImpredicative" o)) 2;
+    let f3 := bit_if (flag_val (field "hasProjections" o)) 4;
+    let f4 := bit_if (flag_val (field "hasEta" o)) 8;
+    let f5 := bit_if (flag_val (field "isRec" o)) 16;
+    let f6 := bit_if (flag_val (field "isK" o)) 32;
+    tinfo (name, ps, ty, np, ni, ctors, uns, nn, f1 + f2 + f3 + f4 + f5 + f6)
+  )
+
+let parse_ind_types : ref state_of_file -> ref (map u32 stored) -> ref (list json) -> list ind_type / alloc, fail oom, diverge, fail problem :=
+  | _ _ nil -> nil
+  | s ds (cons (x, xs)) -> cons (parse_ind_type s ds x, parse_ind_types s ds xs)
+
+let register_ind_types : ref (list ind_type) -> map u32 stored -> map u32 stored / alloc, fail oom, diverge, fail problem :=
+  | nil ds -> ds
+  | (cons (tinfo (name, ps, ty, _, _, _, _, _, _), rest)) ds -> (
+    let us := identity ps;
+    let next := register (name, kernel.clone_u32s ps, rigid (name, us, kernel.copy_term ty)) ds;
+    register_ind_types rest next
+  )
+
+let parse_ind_ctor : ref state_of_file -> ref (map u32 stored) -> ref json -> ind_ctor / alloc, fail oom, diverge, fail problem :=
+  | s ds o -> (
+    let name := num "name" o;
+    within_names 1 name;
+    within_names name s.count;
+    let ps := formal s.count (field "levelParams" o);
+    let us := identity ps;
+    let ty := kernel.instantiate ps us (expand 128 0 s ds (num "type" o));
+    let ind := num "induct" o;
+    let cidx := num "cidx" o;
+    let np := num "numParams" o;
+    let nf := num "numFields" o;
+    let uns := flag_val (field "isUnsafe" o);
+    cinfo (name, ps, ty, ind, cidx, np, nf, uns)
+  )
+
+let parse_ind_ctors : ref state_of_file -> ref (map u32 stored) -> ref (list json) -> list ind_ctor / alloc, fail oom, diverge, fail problem :=
+  | _ _ nil -> nil
+  | s ds (cons (x, xs)) -> cons (parse_ind_ctor s ds x, parse_ind_ctors s ds xs)
+
+let register_ind_ctors : ref (list ind_ctor) -> map u32 stored -> map u32 stored / alloc, fail oom, diverge, fail problem :=
+  | nil ds -> ds
+  | (cons (cinfo (name, ps, ty, _, _, _, _, _), rest)) ds -> (
+    let us := identity ps;
+    let next := register (name, kernel.clone_u32s ps, rigid (name, us, kernel.copy_term ty)) ds;
+    register_ind_ctors rest next
+  )
+
+let parse_rec_rule : ref state_of_file -> ref (map u32 stored) -> ref (list u32) -> ref json -> rec_rule / alloc, fail oom, diverge, fail problem :=
+  | s ds ps o -> (
+    let ctor := num "ctor" o;
+    let nf := num "nfields" o;
+    let us := identity ps;
+    let rhs := kernel.instantiate ps us (expand 128 0 s ds (num "rhs" o));
+    rule (ctor, nf, rhs)
+  )
+
+let parse_rec_rules : ref state_of_file -> ref (map u32 stored) -> ref (list u32) -> ref (list json) -> list rec_rule / alloc, fail oom, diverge, fail problem :=
+  | _ _ _ nil -> nil
+  | s ds ps (cons (x, xs)) -> cons (parse_rec_rule s ds ps x, parse_rec_rules s ds ps xs)
+
+let array_items : ref {r} json -> ref {r} (list json) / fail problem :=
+  | (items xs) -> xs
+  | _ -> fail unknown
+
+let parse_ind_rec : ref state_of_file -> ref (map u32 stored) -> ref json -> ind_rec / alloc, fail oom, diverge, fail problem :=
+  | s ds o -> (
+    let name := num "name" o;
+    within_names 1 name;
+    within_names name s.count;
+    let ps := formal s.count (field "levelParams" o);
+    let us := identity ps;
+    let ty := kernel.instantiate ps us (expand 128 0 s ds (num "type" o));
+    let rules := parse_rec_rules s ds ps (array_items (field "rules" o));
+    rinfo (
+      name,
+      ps,
+      ty,
+      num "numParams" o,
+      num "numIndices" o,
+      num "numMotives" o,
+      num "numMinors" o,
+      flag_val (field "k" o),
+      flag_val (field "isUnsafe" o),
+      rules
+    )
+  )
+
+let parse_ind_recs : ref state_of_file -> ref (map u32 stored) -> ref (list json) -> list ind_rec / alloc, fail oom, diverge, fail problem :=
+  | _ _ nil -> nil
+  | s ds (cons (x, xs)) -> cons (parse_ind_rec s ds x, parse_ind_recs s ds xs)
+
+let register_ind_recs : ref (list ind_rec) -> map u32 stored -> map u32 stored / alloc, fail oom, diverge, fail problem :=
+  | nil ds -> ds
+  | (cons (rinfo (name, ps, ty, np, ni, nm, nmin, k, _, rs), rest)) ds -> (
+    let us := identity ps;
+    let sp := spec (np, nm, nmin, ni, k, kernel.clone_u32s ps, clone_rec_rules rs);
+    let next := register (name, kernel.clone_u32s ps, recursor (name, us, kernel.copy_term ty, sp)) ds;
+    register_ind_recs rest next
+  )
+
+let clone_rec_rules : ref (list rec_rule) -> list rec_rule / alloc, fail oom, diverge :=
+  | nil -> nil
+  | (cons (rule (c, nf, rhs), rs)) -> cons (rule (c, nf, kernel.copy_term rhs), clone_rec_rules rs)
+
 let equal : u32 -> u32 -> () / fail problem :=
   | x y -> require (decide_bool (x = y))
 
@@ -348,18 +562,20 @@ let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc,
     let name := num "name" d;
     within_names 1 name;
     within_names name s.count;
-    let a := kernel.instantiate ps us (expand 128 name s (num "type" d));
+    let a := kernel.instantiate ps us (expand 128 name s s.defs (num "type" d));
     let _ := kernel.is_type a;
     (name, ps, rigid (name, us, a))
   )
+
+let any_u32 : ref json -> u32 / fail problem :=
+  | (whole i) -> i
+  | _ -> fail unknown
 
 let name_key : u32 -> ref json -> string / fail problem :=
   | parent p when has "str" p -> (match field "str" p with
     | json.text s -> "${parent}s${s}"
     | _ -> fail unknown)
-  | parent p -> match field "i" p with
-    | whole i -> "${parent}n${i}"
-    | _ -> fail unknown
+  | parent p -> "${parent}n${any_u32 (field "i" p)}"
 
 let selected : option string -> mode / fail problem :=
   | none -> reference

@@ -1,11 +1,24 @@
 let env.package.levels
 let env.package.levels.(level, problem, invalid, unknown)
-let env.std.list.(list)
+let env.std.list
+let env.std.list.(list, cons, nil)
 
+let {pub} rec_rule := (| rule (u32, u32, term))
+
+let {pub} rec_spec := (| spec (
+  u32,
+  u32,
+  u32,
+  u32,
+  bool,
+  list u32,
+  list rec_rule
+))
 
 let {pub} term := (
   | universe level
   | rigid (u32, list level, term)
+  | recursor (u32, list level, term, rec_spec)
   | delta (list level, term, term)
   | bound u32
   | local (u32, term)
@@ -15,9 +28,23 @@ let {pub} term := (
   | binding (term, term, term)
 )
 
+let {pub} clone_u32s : ref (list u32) -> list u32 / alloc, fail oom :=
+  | nil -> nil
+  | (cons (x, xs)) -> cons (x, clone_u32s xs)
+
+let clone_rules : ref (list rec_rule) -> list rec_rule / alloc, fail oom, diverge :=
+  | nil -> nil
+  | (cons (rule (c, nf, rhs), rs)) -> cons (rule (c, nf, copy_term rhs), clone_rules rs)
+
+let clone_spec : ref rec_spec -> rec_spec / alloc, fail oom, diverge :=
+  | (spec (np, nm, nmin, ni, k, ps, rs)) ->
+    spec (np, nm, nmin, ni, k, clone_u32s ps, clone_rules rs)
+
 // Opening and closing at depth d. Local types refer only to older locals.
-let rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, fail oom, diverge :=
+let {pub} rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, fail oom, diverge :=
   | _ _ _ _ (rigid (i, us, a)) -> rigid (i, levels.clone_args us, rewrite false 4294967295 0 a a)
+  | _ _ _ _ (recursor (i, us, a, sp)) ->
+    recursor (i, levels.clone_args us, rewrite false 4294967295 0 a a, clone_spec sp)
   | _ _ _ _ (delta (us, a, x)) -> delta (levels.clone_args us, rewrite false 4294967295 0 a a, rewrite false 4294967295 0 x x)
   | _ _ _ _ (universe u) -> universe (levels.copy u)
   | b _ d v (bound i) when matches b true d i -> rewrite false 4294967295 0 v v
@@ -33,21 +60,148 @@ let rewrite : bool -> u32 -> u32 -> ref term -> ref term -> term / alloc, fail o
 let {pub} copy_term : ref term -> term / alloc, fail oom, diverge :=
   | t -> rewrite false 4294967295 0 t t
 
-let subst : ref term -> ref term -> term / alloc, fail oom, diverge :=
+let {pub} subst : ref term -> ref term -> term / alloc, fail oom, diverge :=
   | x t -> rewrite true 0 0 x t
 
-let head : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+let {pub} collect_apps : ref term -> list term -> (term, list term) / alloc, fail oom, diverge :=
+  | (app (f, x)) acc -> collect_apps f (cons (copy_term x, acc))
+  | f acc -> (copy_term f, acc)
+
+let {pub} apply_list : term -> ref (list term) -> term / alloc, fail oom, diverge :=
+  | f nil -> f
+  | f (cons (x, xs)) -> apply_list (app (f, copy_term x)) xs
+
+let {pub} take_terms : u32 -> ref (list term) -> list term / alloc, fail oom, diverge :=
+  | n _ when n = 0 -> nil
+  | _ nil -> nil
+  | n (cons (x, xs)) -> cons (copy_term x, take_terms (n - 1) xs)
+
+let {pub} drop_terms : u32 -> ref (list term) -> list term / alloc, fail oom, diverge :=
+  | n xs when n = 0 -> clone_terms xs
+  | _ nil -> nil
+  | n (cons (_, xs)) -> drop_terms (n - 1) xs
+
+let {pub} clone_terms : ref (list term) -> list term / alloc, fail oom, diverge :=
+  | nil -> nil
+  | (cons (x, xs)) -> cons (copy_term x, clone_terms xs)
+
+let find_rule : u32 -> ref {r} (list rec_rule) -> option (ref {r} rec_rule) :=
+  | _ nil -> none
+  | c (cons (r, more)) -> (match r with
+    | rule (id, _, _) when c = id -> some r
+    | _ -> find_rule c more)
+
+let try_iota : u32 -> ref (list level) -> ref rec_spec -> ref (list term) -> option term / alloc, fail oom, diverge, fail problem :=
+  | n us (spec (np, nm, nmin, ni, _, ps, rs)) args -> (
+    let major_pos := np + nm + nmin + ni;
+    match list.at major_pos args with
+      | none -> none
+      | some major -> (
+        let (mh, margs) := collect_apps (head (n - 1) major) nil;
+        match mh with
+          | rigid (ctor_id, _, _) -> (match find_rule ctor_id rs with
+            | none -> none
+            | some (rule (_, nf, rhs)) -> (match decide_bool (list.size margs = np + nf) with
+              | false -> none
+              | true -> (
+                let inst_rhs := instantiate ps us rhs;
+                let prefix := take_terms (np + nm + nmin) args;
+                let fields := drop_terms np margs;
+                let extra := drop_terms (major_pos + 1) args;
+                some (apply_list (apply_list (apply_list inst_rhs prefix) fields) extra)
+              )))
+          | _ -> none
+      )
+  )
+
+let {pub} head : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
   | n _ when n = 0 -> fail unknown
   | n (delta (_, _, x)) -> head (n - 1) x
   | n (binding (_, x, z)) -> head (n - 1) (subst x z)
   | n (app (f, x)) -> (match head (n - 1) f with
     | lam (_, z) -> head (n - 1) (subst x z)
-    | g -> app (g, copy_term x))
+    | g -> (
+      let (hd, args) := collect_apps g (cons (copy_term x, nil));
+      match hd with
+        | recursor (_, us, _, sp) -> (match try_iota n us sp args with
+          | some reduced -> head (n - 1) reduced
+          | none -> app (g, copy_term x))
+        | _ -> app (g, copy_term x)
+    ))
   | _ t -> copy_term t
 
-let same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+// Fast type inference for already-checked terms (skips redundant checks).
+// Avoids mutual recursion with `same` and matches Lean's inferType(inferOnly=true).
+let {pub} infer_only : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+  | n _ when n = 0 -> fail unknown
+  | _ (universe u) -> universe (levels.next u)
+  | _ (rigid (_, _, a)) -> copy_term a
+  | _ (recursor (_, _, a, _)) -> copy_term a
+  | _ (delta (_, a, _)) -> copy_term a
+  | _ (bound _) -> fail invalid
+  | _ (local (_, a)) -> copy_term a
+  | n (pi (a, z)) -> (
+    let u := sort_only (n - 1) a;
+    let v := sort_only (n - 1) (subst (local (n, copy_term a)) z);
+    universe (levels.merge true u v)
+  )
+  | n (lam (a, z)) -> (
+    let t := infer_only (n - 1) (subst (local (n, copy_term a)) z);
+    pi (copy_term a, rewrite false n 0 a t)
+  )
+  | n (binding (_, x, z)) -> infer_only (n - 1) (subst x z)
+  | n (app (f, x)) -> match head n (infer_only (n - 1) f) with
+    | pi (_, z) -> subst x z
+    | _ -> fail invalid
+
+let sort_only : u32 -> ref term -> level / alloc, fail oom, diverge, fail problem :=
+  | n t -> match head n (infer_only n t) with
+    | universe u -> u
+    | _ -> fail invalid
+
+let proof_irrel : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ -> false
+  | n x y -> (
+    let tx := infer_only n x;
+    match head (n - 1) (infer_only (n - 1) tx) with
+      | universe ux -> (match levels.equivalent ux (levels.fixed 0) with
+        | false -> false
+        | true -> (
+          let ty := infer_only n y;
+          match head (n - 1) (infer_only (n - 1) ty) with
+            | universe uy -> (match levels.equivalent uy (levels.fixed 0) with
+              | false -> false
+              | true -> same (n - 1) tx ty)
+            | _ -> false))
+      | _ -> false
+  )
+
+let {pub} same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
   | 0 _ _ -> fail unknown
-  | n x y -> compare_heads (n - 1) (head n x) (head n y)
+  | n x y -> (
+    let hx := head n x;
+    let hy := head n y;
+    match compare_heads (n - 1) hx hy with
+      | true -> true
+      | false -> match proof_irrel (n - 1) hx hy with
+        | true -> true
+        | false -> match (hx, hy) with
+          | (lam (a, body), other) -> (match head (n - 1) (infer_only n other) with
+            | pi (b, _) -> (
+              let v := local (n + 1024, copy_term a);
+              match same (n - 1) a b with
+                | true -> same (n - 1) (subst v body) (app (copy_term other, copy_term v))
+                | false -> false)
+            | _ -> false)
+          | (other, lam (a, body)) -> (match head (n - 1) (infer_only n other) with
+            | pi (b, _) -> (
+              let v := local (n + 1024, copy_term a);
+              match same (n - 1) a b with
+                | true -> same (n - 1) (app (copy_term other, copy_term v)) (subst v body)
+                | false -> false)
+            | _ -> false)
+          | _ -> false
+  )
 
 let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
   | _ (universe a) y -> (match y with
@@ -75,6 +229,9 @@ let compare_heads : u32 -> ref term -> ref term -> bool / alloc, fail oom, diver
   | _ (rigid (i, us, _)) y -> (match y with
     | rigid (j, vs, _) when i = j -> levels.same_args us vs
     | _ -> false)
+  | _ (recursor (i, us, _, _)) y -> (match y with
+    | recursor (j, vs, _, _) when i = j -> levels.same_args us vs
+    | _ -> false)
   | _ (delta _) _ -> false
   | _ (binding _) _ -> false
 
@@ -83,7 +240,7 @@ let both : u32 -> ref term -> ref term -> ref term -> ref term -> bool / alloc, 
     | true -> same n b d
     | false -> false
 
-let sort_of : u32 -> ref term -> level / alloc, fail oom, diverge, fail problem :=
+let {pub} sort_of : u32 -> ref term -> level / alloc, fail oom, diverge, fail problem :=
   | n t -> match head n (infer n t) with
     | universe u -> u
     | _ -> fail invalid
@@ -91,12 +248,13 @@ let sort_of : u32 -> ref term -> level / alloc, fail oom, diverge, fail problem 
 let {pub} check : u32 -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
   | n a x -> match same n a (infer n x) with
     | true -> ()
-    | false -> fail unknown
+    | false -> fail invalid
 
-let infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
+let {pub} infer : u32 -> ref term -> term / alloc, fail oom, diverge, fail problem :=
   | n _ when n = 0 -> fail unknown
   | _ (universe u) -> universe (levels.next u)
   | _ (rigid (_, _, a)) -> copy_term a
+  | _ (recursor (_, _, a, _)) -> copy_term a
   | _ (delta (_, a, _)) -> copy_term a
   | _ (bound _) -> fail invalid
   | _ (local (_, a)) -> copy_term a
@@ -136,8 +294,10 @@ let matches : bool -> bool -> u32 -> u32 -> bool :=
   | _ _ _ _ -> false
 
 // Universe instantiation is independent of the de Bruijn depth.
-let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term / alloc, fail oom, fail problem :=
+let {pub} instantiate : ref (list u32) -> ref (list level) -> ref term -> term / alloc, fail oom, fail problem, diverge :=
   | ps us (rigid (i, args, a)) -> rigid (i, levels.replace_args ps us args, instantiate ps us a)
+  | ps us (recursor (i, args, a, sp)) ->
+    recursor (i, levels.replace_args ps us args, instantiate ps us a, clone_spec sp)
   | ps us (delta (args, a, x)) -> delta (levels.replace_args ps us args, instantiate ps us a, instantiate ps us x)
   | ps us (universe u) -> universe (levels.replace ps us u)
   | _ _ (bound i) -> bound i

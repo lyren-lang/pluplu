@@ -109,3 +109,21 @@ let {pub} weight : ref level -> u32 :=
   | (succ x) -> 1 + weight x
   | (join (_, x, y)) -> 1 + weight x + weight y
   | _ -> 1
+
+let {pub} is_zero : ref level -> bool / alloc, fail oom, fail problem, diverge :=
+  | u -> equivalent u (fixed 0)
+
+let {pub} is_nonzero : ref level -> bool :=
+  | (fixed n) when 0 < n -> true
+  | (succ _) -> true
+  | (join (false, x, y)) -> (match is_nonzero x with
+    | true -> true
+    | false -> is_nonzero y)
+  | (join (true, _, y)) -> is_nonzero y
+  | _ -> false
+
+let {pub} leq : ref level -> ref level -> bool / alloc, fail oom, fail problem, diverge :=
+  | a b -> (
+    let m := merge false (copy a) (copy b);
+    equivalent m b
+  )
