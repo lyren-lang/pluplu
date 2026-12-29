@@ -79,14 +79,36 @@ let compare : ref level -> ref level -> ref (list u32) -> u32 -> u32 -> u32 -> b
       | _ -> true
   )
 
+let same_join : bool -> ref level -> ref level -> ref level -> bool / diverge :=
+  | ba a1 a2 (join (bb, b1, b2)) -> (match ba with
+    | true -> (match bb with
+      | true -> (match same_level_struct a1 b1 with
+        | true -> same_level_struct a2 b2
+        | false -> false)
+      | false -> false)
+    | false -> (match bb with
+      | false -> (match same_level_struct a1 b1 with
+        | true -> same_level_struct a2 b2
+        | false -> false)
+      | true -> false))
+  | _ _ _ _ -> false
+
+let same_level_struct : ref level -> ref level -> bool / diverge :=
+  | (fixed a) y -> (match y with | fixed b -> decide_bool (a = b) | _ -> false)
+  | (param a) y -> (match y with | param b -> decide_bool (a = b) | _ -> false)
+  | (succ a) y -> (match y with | succ b -> same_level_struct a b | _ -> false)
+  | (join (ba, a1, a2)) y -> same_join ba a1 a2 y
+
 let {pub} equivalent : ref level -> ref level -> bool / alloc, fail oom, fail problem, diverge :=
-  | a b -> (
-    let names := collect (collect nil a) b;
-    let count := list.size names;
-    match count with
-      | n when n ≤ 8 -> compare a b names n ((u32 1 << (n & 31)) - 1) n
-      | _ -> fail unknown
-  )
+  | a b -> (match same_level_struct a b with
+    | true -> true
+    | false -> (
+      let names := collect (collect nil a) b;
+      let count := list.size names;
+      match count with
+        | n when n ≤ 8 -> compare a b names n ((u32 1 << (n & 31)) - 1) n
+        | _ -> fail unknown
+    ))
 
 let {pub} clone_args : ref (list level) -> list level / alloc, fail oom :=
   | nil -> nil
