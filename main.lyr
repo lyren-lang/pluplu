@@ -1,6 +1,6 @@
 let env.package.closure
 let env.package.kernel
-let env.package.kernel.(term, rigid, delta, universe, bound, pi, lam, binding, app, copy_term)
+let env.package.kernel.(term, rigid, delta, universe, bound, pi, lam, binding, app)
 let env.std.fs
 let env.std.host.(argument, exit, failure, success)
 let env.package.json
@@ -15,6 +15,19 @@ let env.std.map
 let env.std.map.(map, added, replaced)
 let env.std.cmp.(ordering, words, texts)
 
+// Preserve sharing in the input. Only a declaration root starts a tree walk.
+let node := (
+  | sort_row u32
+  | variable_row u32
+  | constant_row (u32, list level)
+  | call_row (u32, u32)
+  | pi_row (u32, u32)
+  | lambda_row (u32, u32)
+  | let_row (u32, u32, u32)
+)
+
+let table := (size : u32, rows : map u32 node)
+
 let stored := (| saved (list u32, term))
 
 let mode := (| reference | fast | dual | both)
@@ -24,28 +37,10 @@ let state_of_file := (
   count : u32,
   names : map string u32,
   levels : list level,
-  terms : list term,
+  terms : table,
   defs : map u32 stored,
   started : bool
 )
-
-let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
-  | () -> match argument 0 with
-    | none -> failure 2
-    | some file -> match fs.read_to_string file with
-      | err _ -> failure 2
-      | ok source -> match with (attempt problem) (verify (selected (argument 1)) (string.view source)) with
-        | err levels.mismatch -> failure 3
-        | err invalid -> failure 1
-        | err unknown -> failure 2
-        | ok _ -> success
-
-let verify : mode -> str -> () / alloc, fail oom, diverge, fail problem :=
-  | method source -> (
-    let start := state_of_file (method := method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := nil, defs := map.empty (), started := false);
-    let end := text.lines row start source;
-    within_names 1 (map.size end.defs)
-  )
 
 let require : bool -> () / fail problem :=
   | true -> ()
@@ -102,8 +97,34 @@ let read_level : u32 -> ref (list level) -> ref json -> level / alloc, fail oom,
   | _ ls o when has "max" o -> pair false ls (field "max" o)
   | _ ls o -> pair true ls (field "imax" o)
 
-let child : str -> ref json -> ref (list term) -> term / alloc, fail oom, diverge, fail problem :=
-  | key o ts -> copy_term (lookup (num key o) ts)
+let append_row : node -> table -> table / alloc, fail oom, fail problem :=
+  | x (size := n, rows := rows) -> match map.insert by_id n x rows with
+    | added m -> table (size := n + 1, rows := m)
+    | replaced _ -> fail unknown
+
+let child : str -> ref json -> ref table -> u32 / fail problem :=
+  | key o ts -> (
+    let i := num key o;
+    within_names (i + 1) ts.size;
+    i
+  )
+
+let expand : u32 -> u32 -> ref state_of_file -> u32 -> term / alloc, fail oom, diverge, fail problem :=
+  | 0 _ _ _ -> fail unknown
+  | n k s i -> match fetch i s.terms with
+    | (sort_row i) -> universe (at_level i s.levels)
+    | (variable_row i) -> bound i
+    | (constant_row (i, _)) when k = i -> fail invalid
+    | (constant_row (i, us)) -> constant i us s.defs
+    | (call_row (a, b)) -> app (expand (n - 1) k s a, expand (n - 1) k s b)
+    | (pi_row (a, b)) -> pi (expand (n - 1) k s a, expand (n - 1) k s b)
+    | (lambda_row (a, b)) -> lam (expand (n - 1) k s a, expand (n - 1) k s b)
+    | (let_row (a, x, b)) -> binding (expand (n - 1) k s a, expand (n - 1) k s x, expand (n - 1) k s b)
+
+let fetch : u32 -> ref {r} table -> ref {r} node / fail problem :=
+  | i ts -> match map.get by_id i ts.rows with
+    | none -> fail unknown
+    | some x -> x
 
 let constant : u32 -> ref (list level) -> ref (map u32 stored) -> term / alloc, fail oom, diverge, fail problem :=
   | i args ds -> match map.get by_id i ds with
@@ -147,36 +168,36 @@ let identity : ref (list u32) -> list level / alloc, fail oom :=
   | nil -> nil
   | (cons (i, xs)) -> cons (param i, identity xs)
 
-let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fail problem :=
-  | s o when has "sort" o -> universe (at_level (num "sort" o) s.levels)
-  | _ o when has "bvar" o -> bound (num "bvar" o)
+let expr : ref state_of_file -> ref json -> node / alloc, fail oom, diverge, fail problem :=
+  | s o when has "sort" o -> sort_row (child_level s.levels o)
+  | _ o when has "bvar" o -> variable_row (num "bvar" o)
   | s o when has "const" o -> (
     let c := field "const" o;
     equal (width c) 2;
     let args := actuals s.levels (field "us" c);
-    constant (num "name" c) args s.defs
+    constant_row (num "name" c, args)
   )
   | s o when has "app" o -> (
     let p := field "app" o;
     equal (width p) 2;
-    app (child "fn" p s.terms, child "arg" p s.terms)
+    call_row (child "fn" p s.terms, child "arg" p s.terms)
   )
   | s o when has "forallE" o -> (
     let p := field "forallE" o;
     binder s.count p;
-    pi (child "type" p s.terms, child "body" p s.terms)
+    pi_row (child "type" p s.terms, child "body" p s.terms)
   )
   | s o when has "lam" o -> (
     let p := field "lam" o;
     binder s.count p;
-    lam (child "type" p s.terms, child "body" p s.terms)
+    lambda_row (child "type" p s.terms, child "body" p s.terms)
   )
   | s o -> (
     let p := field "letE" o;
     equal (width p) 5;
     within_names (num "name" p) s.count;
     boolean (field "nondep" p);
-    binding (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms)
+    let_row (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms)
   )
 
 let kind := (| theorem | definition | opaque_decl)
@@ -189,8 +210,8 @@ let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / allo
     within_names 1 name;
     within_names name s.count;
     header thm name d;
-    let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
-    let v := kernel.instantiate ps us (lookup (num "value" d) s.terms);
+    let a := kernel.instantiate ps us (expand 128 name s (num "type" d));
+    let v := kernel.instantiate ps us (expand 128 name s (num "value" d));
     match thm with
       | theorem -> ()
       | opaque_decl -> safe (field "isUnsafe" d)
@@ -210,7 +231,7 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     let v := field "version" m;
     version v;
     equal (width o) 1;
-    state_of_file (method := s.method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := nil, defs := map.empty (), started := true)
+    state_of_file (method := s.method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := table (size := 0, rows := map.empty ()), defs := map.empty (), started := true)
   )
   | s o when has "il" o -> (
     equal (width o) 2;
@@ -232,10 +253,10 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
   )
   | s o when has "ie" o -> (
     equal (width o) 2;
-    equal (num "ie" o) (list.size s.terms);
+    equal (num "ie" o) s.terms.size;
     let t := expr s o;
     let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
-    state_of_file (method := m, count := n, names := ns, levels := ls, terms := cons (t, ts), defs := ds, started := true)
+    state_of_file (method := m, count := n, names := ns, levels := ls, terms := append_row t ts, defs := ds, started := true)
   )
   | s o -> (
     equal (width o) 1;
@@ -295,7 +316,7 @@ let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc,
     let name := num "name" d;
     within_names 1 name;
     within_names name s.count;
-    let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
+    let a := kernel.instantiate ps us (expand 128 name s (num "type" d));
     let _ := kernel.is_type a;
     (name, ps, rigid (name, us, a))
   )
@@ -398,4 +419,29 @@ let hints : ref json -> () / fail problem :=
     equal (width h) 1;
     let _ := num "regular" h;
     ()
+  )
+
+let child_level : ref (list level) -> ref json -> u32 / fail problem :=
+  | ls o -> (
+    let i := num "sort" o;
+    within_names (i + 1) (list.size ls);
+    i
+  )
+
+let main : () -> exit / io, fs.read, alloc, fail oom, diverge :=
+  | () -> match argument 0 with
+    | none -> failure 2
+    | some file -> match fs.read_to_string file with
+      | err _ -> failure 2
+      | ok source -> match with (attempt problem) (verify (selected (argument 1)) (string.view source)) with
+        | err levels.mismatch -> failure 3
+        | err invalid -> failure 1
+        | err unknown -> failure 2
+        | ok _ -> success
+
+let verify : mode -> str -> () / alloc, fail oom, diverge, fail problem :=
+  | method source -> (
+    let start := state_of_file (method := method, count := 0, names := map.empty (), levels := cons (fixed 0, nil), terms := table (size := 0, rows := map.empty ()), defs := map.empty (), started := false);
+    let end := text.lines row start source;
+    within_names 1 (map.size end.defs)
   )
