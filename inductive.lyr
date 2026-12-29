@@ -214,15 +214,16 @@ let occurs_local_id : u32 -> ref (list term) -> bool :=
     | _ -> occurs_local_id i xs)
 
 let fields_allow_large_elim :
-  u32 -> ref (list term) -> ref (list term) -> bool / alloc, fail oom, diverge, fail problem :=
-  | _ nil _ -> true
-  | n (cons (f, fs)) ret_args -> (match f with
+  u32 -> ref level -> ref (list term) -> ref (list term) -> bool / alloc, fail oom, diverge, fail problem :=
+  | _ _ nil _ -> true
+  | n rlevel (cons (f, fs)) ret_args -> (match f with
     | local (id, ft) -> (
       let s := sort_of n ft;
-      match levels.is_zero s with
-        | true -> fields_allow_large_elim n fs ret_args
+      let bound := levels.merge true (levels.fixed 1) (levels.copy rlevel);
+      match levels.leq s bound with
+        | true -> fields_allow_large_elim n rlevel fs ret_args
         | false -> (match occurs_local_id id ret_args with
-          | true -> fields_allow_large_elim n fs ret_args
+          | true -> fields_allow_large_elim n rlevel fs ret_args
           | false -> false)
     )
     | _ -> false)
@@ -325,7 +326,7 @@ let check_ctors_for_type :
     require_valid (same_term_list 128 p_locals got_params);
     let this_large := (match is_nonzero with
       | true -> ok_large
-      | false -> fields_allow_large_elim 128 fields got_indices);
+      | false -> fields_allow_large_elim 128 rlevel fields got_indices);
     let this_rec := (match seen_rec with
       | true -> true
       | false -> list_local_types_occur block fields);
