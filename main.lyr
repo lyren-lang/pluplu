@@ -152,23 +152,30 @@ let expr : ref state_of_file -> ref json -> term / alloc, fail oom, diverge, fai
   | _ o when has "bvar" o -> bound (num "bvar" o)
   | s o when has "const" o -> (
     let c := field "const" o;
+    equal (width c) 2;
     let args := actuals s.levels (field "us" c);
     constant (num "name" c) args s.defs
   )
   | s o when has "app" o -> (
     let p := field "app" o;
+    equal (width p) 2;
     app (child "fn" p s.terms, child "arg" p s.terms)
   )
   | s o when has "forallE" o -> (
     let p := field "forallE" o;
+    binder s.count p;
     pi (child "type" p s.terms, child "body" p s.terms)
   )
   | s o when has "lam" o -> (
     let p := field "lam" o;
+    binder s.count p;
     lam (child "type" p s.terms, child "body" p s.terms)
   )
   | s o -> (
     let p := field "letE" o;
+    equal (width p) 5;
+    within_names (num "name" p) s.count;
+    boolean (field "nondep" p);
     binding (child "type" p s.terms, child "value" p s.terms, child "body" p s.terms)
   )
 
@@ -176,11 +183,12 @@ let kind := (| theorem | definition | opaque_decl)
 
 let decl : kind -> ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | thm s d -> (
-    let ps := formal (s.count) (field "levelParams" d);
+    let ps := formal s.count (field "levelParams" d);
     let us := identity ps;
     let name := num "name" d;
     within_names 1 name;
-    within_names name (s.count);
+    within_names name s.count;
+    header thm name d;
     let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
     let v := kernel.instantiate ps us (lookup (num "value" d) s.terms);
     match thm with
@@ -207,7 +215,7 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
   | s o when has "il" o -> (
     equal (width o) 2;
     equal (num "il" o) (list.size s.levels);
-    let u := read_level (s.count) s.levels o;
+    let u := read_level s.count s.levels o;
     let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
     state_of_file (method := m, count := n, names := ns, levels := cons (u, ls), terms := ts, defs := ds, started := true)
   )
@@ -216,7 +224,7 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     equal (num "in" o) (1 + s.count);
     let p := name_part o;
     let pre := num "pre" p;
-    within_names pre (s.count);
+    within_names pre s.count;
     equal (width p) 2;
     let key := name_key pre p;
     let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
@@ -282,11 +290,11 @@ let axiom_decl : ref state_of_file -> ref json -> (u32, list u32, term) / alloc,
   | s d -> (
     equal (width d) 4;
     safe (field "isUnsafe" d);
-    let ps := formal (s.count) (field "levelParams" d);
+    let ps := formal s.count (field "levelParams" d);
     let us := identity ps;
     let name := num "name" d;
     within_names 1 name;
-    within_names name (s.count);
+    within_names name s.count;
     let a := kernel.instantiate ps us (lookup (num "type" d) s.terms);
     let _ := kernel.is_type a;
     (name, ps, rigid (name, us, a))
@@ -350,3 +358,44 @@ let reconcile : mode -> result () problem -> result () problem -> () / fail prob
 let strict : mode -> bool :=
   | both -> true
   | _ -> false
+
+let binder : u32 -> ref json -> () / fail problem :=
+  | count p -> (
+    equal (width p) 4;
+    within_names (num "name" p) count;
+    let info := field "binderInfo" p;
+    match true with
+      | _ when equals "default" info -> ()
+      | _ when equals "implicit" info -> ()
+      | _ when equals "strictImplicit" info -> ()
+      | _ -> require (equals "instImplicit" info)
+  )
+
+let boolean : ref json -> () / fail problem :=
+  | (flag _) -> ()
+  | _ -> fail unknown
+
+let header : kind -> u32 -> ref json -> () / fail problem :=
+  | k name d -> (
+    single name (field "all" d);
+    match k with
+      | definition -> (
+        equal (width d) 7;
+        hints (field "hints" d)
+      )
+      | theorem -> equal (width d) 5
+      | opaque_decl -> equal (width d) 6
+  )
+
+let single : u32 -> ref json -> () / fail problem :=
+  | name (items (cons (x, nil))) -> equal name (number x)
+  | _ _ -> fail unknown
+
+let hints : ref json -> () / fail problem :=
+  | h when equals "opaque" h -> ()
+  | h when equals "abbrev" h -> ()
+  | h -> (
+    equal (width h) 1;
+    let _ := num "regular" h;
+    ()
+  )

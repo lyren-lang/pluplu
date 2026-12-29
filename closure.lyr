@@ -106,6 +106,14 @@ let infer : u32 -> ref (list value) -> ref (list value) -> ref term -> value / a
     let v := kind (n - 1) (cons (variable n, frame e)) tail z;
     sort (levels.merge true u v)
   )
+  | n e types (app (lam (a, z), x)) -> (
+    let _ := kind (n - 1) e types a;
+    let domain := eval n e a;
+    check (n - 1) e types x domain;
+    let extended := cons (domain, frame types);
+    let _ := infer (n - 1) (cons (variable n, frame e)) extended z;
+    infer (n - 1) (cons (eval n e x, frame e)) extended z
+  )
   | n e types (app (f, x)) -> (match infer (n - 1) e types f with
     | product (a, z, h) -> (
       check (n - 1) e types x a;

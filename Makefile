@@ -3,3 +3,16 @@ LYR ?= $(shell cat $(LYREN)/.work/boot-path)
 build/check: $(wildcard *.lyr) .config.lyr
 	mkdir -p build
 	$(LYR) build --dialect full levels.lyr json.lyr kernel.lyr closure.lyr main.lyr --out build/check
+
+.PHONY: test arena baseline bench
+test: build/check
+	python3 tests/mutations.py
+
+arena: build/check
+	python3 scripts/arena.py --strict
+
+baseline:
+	sh scripts/baseline.sh
+
+bench: build/check
+	python3 scripts/bench.py 1000 local
