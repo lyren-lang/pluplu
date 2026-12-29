@@ -1,0 +1,99 @@
+// Lightweight pure tables replacing std.map / std.tree / std.cmp in main.lyr.
+// Reduces native codegen bloat and keeps lookup/insert balanced without rotations.
+let env.package.levels.(problem, unknown)
+
+// Binary trie keyed by u32 (LSB-first split, guaranteed depth <= 32).
+let {pub} trie :=
+  | a -> (
+    | t_empty
+    | t_leaf (u32, a)
+    | t_fork (trie a, trie a)
+  )
+
+let {pub} trie_get : u32 -> ref {r} (trie a) -> option (ref {r} a) :=
+  | k t -> trie_get_at k 0 t
+
+let trie_get_at : u32 -> u32 -> ref {r} (trie a) -> option (ref {r} a) :=
+  | _ _ t_empty -> none
+  | full _ (t_leaf (k, v)) when full = k -> some v
+  | _ _ (t_leaf _) -> none
+  | full shift (t_fork (lo, hi)) -> (match (full >> (shift & 31)) & 1 with
+    | 0 -> trie_get_at full (shift + 1) lo
+    | _ -> trie_get_at full (shift + 1) hi)
+
+let {pub} trie_nonempty : ref (trie a) -> bool :=
+  | t_empty -> false
+  | _ -> true
+
+let {pub} trie_has : u32 -> ref (trie a) -> bool :=
+  | k t -> (match trie_get k t with
+    | some _ -> true
+    | none -> false)
+
+let {pub} trie_insert_absent :
+  u32 -> a -> trie a -> trie a / alloc, fail oom, diverge :=
+  | k v t -> trie_put_at k 0 v t
+
+let trie_put_at :
+  u32 -> u32 -> a -> trie a -> trie a / alloc, fail oom, diverge :=
+  | full _ v t_empty -> t_leaf (full, v)
+  | full shift v (t_fork (lo, hi)) -> (match (full >> (shift & 31)) & 1 with
+    | 0 -> t_fork (trie_put_at full (shift + 1) v lo, hi)
+    | _ -> t_fork (lo, trie_put_at full (shift + 1) v hi))
+  | full shift v (t_leaf (k2, v2)) -> (
+    let b1 := (full >> (shift & 31)) & 1;
+    let b2 := (k2 >> (shift & 31)) & 1;
+    match b1 with
+      | 0 -> (match b2 with
+        | 0 -> t_fork (trie_put_at full (shift + 1) v (t_leaf (k2, v2)), t_empty)
+        | _ -> t_fork (t_leaf (full, v), t_leaf (k2, v2)))
+      | _ -> (match b2 with
+        | 0 -> t_fork (t_leaf (k2, v2), t_leaf (full, v))
+        | _ -> t_fork (t_empty, trie_put_at full (shift + 1) v (t_leaf (k2, v2))))
+  )
+
+// String -> u32 BST keyed by bytewise comparison.
+let {pub} name_map := (
+  | n_empty
+  | n_node (string, u32, name_map, name_map)
+)
+
+let byte_at : str -> u32 -> u8 :=
+  | s i -> (
+    let bs := str.bytes s;
+    match i with
+      | j when j < slice.len bs -> bs[j]
+      | _ -> 0
+  )
+
+// Returns 0 if a == b, 1 if a < b, 2 if a > b.
+let cmp_str : str -> str -> u32 / diverge :=
+  | a b -> cmp_str_at a b 0 (str.len a) (str.len b)
+
+let cmp_str_at : str -> str -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | _ _ i la lb when i = la -> (match decide_bool (i = lb) with
+    | true -> 0
+    | false -> 1)
+  | _ _ i _ lb when i = lb -> 2
+  | a b i la lb -> (
+    let xa := byte_at a i;
+    let xb := byte_at b i;
+    match xa with
+      | c when c < xb -> 1
+      | c when xb < c -> 2
+      | _ -> cmp_str_at a b (i + 1) la lb
+  )
+
+let {pub} name_get : str -> ref name_map -> option u32 / diverge :=
+  | _ n_empty -> none
+  | key (n_node (k, v, lo, hi)) -> (match cmp_str key (string.view k) with
+    | 0 -> some v
+    | 1 -> name_get key lo
+    | _ -> name_get key hi)
+
+let {pub} name_insert : string -> u32 -> name_map -> name_map / alloc, fail oom, diverge, fail problem :=
+  | key val n_empty -> n_node (key, val, n_empty, n_empty)
+  | key val (n_node (k, v, lo, hi)) -> (match cmp_str (string.view key) (string.view k) with
+    | 0 -> fail unknown
+    | 1 -> n_node (k, v, name_insert key val lo, hi)
+    | _ -> n_node (k, v, lo, name_insert key val hi))

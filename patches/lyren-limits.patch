@@ -1,15 +1,36 @@
 diff --git a/lyren/elaborate/arena.lyr b/lyren/elaborate/arena.lyr
-index cc98878f71..f36881e5d4 100644
+index cc98878f71..fa98be8c34 100644
 --- a/lyren/elaborate/arena.lyr
 +++ b/lyren/elaborate/arena.lyr
-@@ -49,7 +49,7 @@ let elaborate_binding_limit     := 512
+@@ -49,9 +49,9 @@ let elaborate_binding_limit     := 512
  
  let elaborate_snapshot_limit    := 4096
  
 -let elaborate_type_limit        := 16384
 +let elaborate_type_limit        := 32768
  
- let elaborate_step_limit        := 400000
+-let elaborate_step_limit        := 400000
++let elaborate_step_limit        := 2000000
+ 
+ // The frames of all open calls share 64,512 bytes. Every walk asks has_room before
+ // a level, which keeps room for walk_reserve calls of the largest function: between
+@@ -59,7 +59,7 @@ let elaborate_step_limit        := 400000
+ // level_frames for a level unless a walk says how many it takes, and gives a walk
+ // over types alone 48 levels. The checker starts at checker_frames. A binding keeps
+ // the depth of its loan in one byte, see lend_argument, so the depth stays below 254.
+-let elaborate_depth_limit := 240
++let elaborate_depth_limit := 250
+ 
+ let level_frames          := 5
+ 
+@@ -70,7 +70,7 @@ let walk_reserve          := 24
+ // A use of a later declaration checks it on the spot, inside the check
+ // of the user, so the chain of nested checks is bounded too. Such a check
+ // nests declaration_frames beside those of the expression that uses it.
+-let elaborate_nesting_limit  := 16
++let elaborate_nesting_limit  := 32
+ 
+ let declaration_frames       := 5
  
 @@ -231,9 +231,9 @@ let elaborate_scope_floor := 46328
  // The type records stand behind all other tables, and a byte for each last.
@@ -24,10 +45,25 @@ index cc98878f71..f36881e5d4 100644
  // The greatest word, which no element of an array has as its index.
  let most_word := 4294967295
 diff --git a/lyren/generate/arena.lyr b/lyren/generate/arena.lyr
-index 5bbdcc8082..ee6fc8929f 100644
+index 5bbdcc8082..03a243d0b6 100644
 --- a/lyren/generate/arena.lyr
 +++ b/lyren/generate/arena.lyr
-@@ -69,7 +69,7 @@ let generate_nesting_limit := 24
+@@ -57,19 +57,19 @@ let generate_variable_limit := 58
+ // of it, see levels_taken. The rest is for the parentheses within a line.
+ let generate_level_limit := 43
+ 
+-let generate_step_limit  := 800000
++let generate_step_limit  := 3200000
+ 
+ // The frames of all open calls share 64,512 bytes. Both limits count over all functions
+ // that are typed inside their callers. Fifteen forms of an expression, each nested in
+ // itself, still fitted at a depth of 200.
+-let generate_depth_limit   := 64
++let generate_depth_limit   := 128
+ 
+-let generate_nesting_limit := 24
++let generate_nesting_limit := 48
+ 
  // The longest chain of calls that is typed from its first function down.
  let generate_ranked_chain := 8
  

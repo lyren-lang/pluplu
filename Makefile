@@ -1,8 +1,8 @@
 LYREN ?= ../lyren
 LYR ?= $(shell cat $(LYREN)/.work/boot-path)
-build/check: levels.lyr json.lyr kernel.lyr closure.lyr inductive.lyr main.lyr .config.lyr
+build/check: levels.lyr json.lyr tables.lyr kernel.lyr closure.lyr inductive.lyr main.lyr .config.lyr
 	mkdir -p build
-	$(LYR) build --dialect full levels.lyr json.lyr kernel.lyr closure.lyr inductive.lyr main.lyr --out build/check
+	$(LYR) build --dialect full levels.lyr json.lyr tables.lyr kernel.lyr closure.lyr inductive.lyr main.lyr --out build/check
 
 .PHONY: test arena baseline bench
 test: build/check
