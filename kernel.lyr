@@ -401,6 +401,29 @@ let proof_irrel : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge
       | _ -> false
   )
 
+let is_unit_like_head :
+  u32 -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | n t -> match collect_apps (head n t) nil with
+    | (rigid (_, _, _, has_eta sp), _) -> (match sp with
+      | pspec (_, _, 0, _, _, _) -> true
+      | pspec (_, _, _, true, _, _) -> true
+      | _ -> false)
+    | _ -> false
+
+let is_unit_like_type :
+  u32 -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
+  | 0 _ -> false
+  | n t -> match head n t with
+    | pi (a, b) -> (
+      let v := local (n + 5000, copy_term a);
+      is_unit_like_type (n - 1) (subst v b)
+    )
+    | _ -> match head n (infer_only n t) with
+      | universe u -> (match levels.equivalent u (levels.fixed 0) with
+        | true -> true
+        | false -> is_unit_like_head n t)
+      | _ -> false
+
 let is_ctor_app_n : u32 -> u32 -> u32 -> ref term -> bool / diverge :=
   | cid target acc (app (f, _)) -> is_ctor_app_n cid target (acc + 1) f
   | cid target acc (rigid (g, _, _, _)) when g = cid -> decide_bool (target = acc)
@@ -450,6 +473,20 @@ let struct_eta_spec :
     | some r -> some r
     | none -> struct_eta_spec_dir n y x
 
+let unit_like_pair :
+  u32 -> ref term -> ref term -> option (term, term) / alloc, fail oom, diverge, fail problem :=
+  | n other1 other2 -> (
+    let t1 := infer_only n other1;
+    match is_unit_like_type n t1 with
+      | false -> none
+      | true -> (
+        let t2 := infer_only n other2;
+        match is_unit_like_type n t2 with
+          | false -> none
+          | true -> some (t1, t2)
+      )
+  )
+
 let {pub} same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge, fail problem :=
   | 0 _ _ -> fail unknown
   | n x y -> (
@@ -475,7 +512,9 @@ let {pub} same : u32 -> ref term -> ref term -> bool / alloc, fail oom, diverge,
                 | false -> false)
             | _ -> false)
           | (other1, other2) -> match struct_eta_spec (n - 1) other1 other2 with
-            | none -> false
+            | none -> (match unit_like_pair (n - 1) other1 other2 with
+              | none -> false
+              | some (t1, t2) -> same (n - 1) t1 t2)
             | some (tn, 0, _) -> true
             | some (tn, nf, sp) -> same_proj_fields (n - 1) 0 nf tn sp other1 other2
   )
