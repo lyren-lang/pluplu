@@ -1,0 +1,10 @@
+
+ Performance counter stats for '.vendor/pluplu/pluplu -j 1 build/defs-1000.ndjson' (5 runs):
+
+           6699216      instructions:u            #    2.19  insn per cycle           ( +-  0.00% )
+           2822381      cycles:u                                                      ( +-  3.19% )
+             14673      branch-misses:u                                               ( +-  0.20% )
+             21188      cache-misses:u                                                ( +-  3.97% )
+
+         0.0022350 +- 0.0000521 seconds time elapsed  ( +-  2.33% )
+

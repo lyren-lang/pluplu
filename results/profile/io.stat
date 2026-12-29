@@ -1,0 +1,10 @@
+
+ Performance counter stats for 'build/profile build/defs-1000.ndjson' (5 runs):
+
+           1986205      instructions:u            #    4.68  insn per cycle           ( +-  0.00% )
+            412411      cycles:u                                                      ( +-  1.52% )
+               168      branch-misses:u                                               ( +-  4.80% )
+              1134      cache-misses:u                                                ( +-  4.89% )
+
+         0.0006437 +- 0.0000593 seconds time elapsed  ( +-  9.22% )
+

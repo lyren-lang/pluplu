@@ -1,0 +1,10 @@
+
+ Performance counter stats for 'build/profile-stock build/defs-1000.ndjson lines' (5 runs):
+
+         115543277      instructions:u            #    4.11  insn per cycle           ( +-  0.00% )
+          28101072      cycles:u                                                      ( +-  2.64% )
+              2490      branch-misses:u                                               ( +-  1.76% )
+              4523      cache-misses:u                                                ( +- 11.23% )
+
+          0.007585 +- 0.000195 seconds time elapsed  ( +-  2.57% )
+

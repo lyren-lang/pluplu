@@ -1,0 +1,10 @@
+
+ Performance counter stats for 'build/profile-stock build/defs-1000.ndjson parse' (5 runs):
+
+         288536343      instructions:u            #    3.64  insn per cycle           ( +-  0.00% )
+          82223638      cycles:u                                                      ( +-  1.42% )
+             25332      branch-misses:u                                               ( +-  1.52% )
+             18444      cache-misses:u                                                ( +-  8.66% )
+
+          0.020561 +- 0.000265 seconds time elapsed  ( +-  1.29% )
+
