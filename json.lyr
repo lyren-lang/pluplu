@@ -3,7 +3,7 @@
 let env.std.list
 let env.std.list.(list, cons, nil)
 let env.std.num.u32
-let env.package.levels.(problem, unknown)
+let env.package.levels.(problem, unknown, invalid)
 
 let {pub} json := (
   | whole u32
@@ -42,11 +42,115 @@ let part : str -> u32 -> u32 -> str / fail problem :=
     | ok x -> x
     | err _ -> fail unknown
 
-let quoted : str -> u32 -> u32 -> (string, u32) / diverge, fail problem :=
+let hex_val : u8 -> u32 / fail problem :=
+  | c when 48 ≤ c -> hex_from_0 c
+  | _ -> fail invalid
+
+let hex_from_0 : u8 -> u32 / fail problem :=
+  | c when c ≤ 57 -> u32 (c - 48)
+  | c when 65 ≤ c -> hex_from_a c
+  | _ -> fail invalid
+
+let hex_from_a : u8 -> u32 / fail problem :=
+  | c when c ≤ 70 -> u32 (c - 55)
+  | c when 97 ≤ c -> hex_from_lower c
+  | _ -> fail invalid
+
+let hex_from_lower : u8 -> u32 / fail problem :=
+  | c when c ≤ 102 -> u32 (c - 87)
+  | _ -> fail invalid
+
+let hex4 : str -> u32 -> u32 / fail problem :=
+  | s i -> (
+    let h0 := hex_val (byte s i);
+    let h1 := hex_val (byte s (i + 1));
+    let h2 := hex_val (byte s (i + 2));
+    let h3 := hex_val (byte s (i + 3));
+    (h0 << 12) + (h1 << 8) + (h2 << 4) + h3
+  )
+
+let to_str : slice u8 -> string / alloc, fail oom, fail problem :=
+  | xs -> match str.from_utf8 xs with
+    | ok s -> "${s}"
+    | err _ -> fail invalid
+
+let utf8_of : u32 -> string / alloc, fail oom, fail problem :=
+  | cp when cp < 128 -> (
+    let a := [u8 cp];
+    to_str a[0..1]
+  )
+  | cp when cp < 2048 -> (
+    let a := [u8 (192 + (cp >> 6)), u8 (128 + (cp & 63))];
+    to_str a[0..2]
+  )
+  | cp when cp < 65536 -> (
+    let a := [u8 (224 + (cp >> 12)), u8 (128 + ((cp >> 6) & 63)), u8 (128 + (cp & 63))];
+    to_str a[0..3]
+  )
+  | cp when cp < 1114112 -> (
+    let a := [u8 (240 + (cp >> 18)), u8 (128 + ((cp >> 12) & 63)), u8 (128 + ((cp >> 6) & 63)), u8 (128 + (cp & 63))];
+    to_str a[0..4]
+  )
+  | _ -> fail invalid
+
+let decode_low_surrogate : str -> u32 -> u32 -> (string, u32) / alloc, fail oom, fail problem :=
+  | s i hi -> (
+    match byte s (i + 4) with
+      | 92 -> decode_low_u s i hi
+      | _ -> fail invalid
+  )
+
+let decode_low_u : str -> u32 -> u32 -> (string, u32) / alloc, fail oom, fail problem :=
+  | s i hi -> (
+    match byte s (i + 5) with
+      | 117 -> (
+        let lo := hex4 s (i + 6);
+        match lo with
+          | l when l < 56320 -> fail invalid
+          | l when 57343 < l -> fail invalid
+          | l -> (utf8_of (65536 + ((hi - 55296) << 10) + (l - 56320)), i + 10)
+      )
+      | _ -> fail invalid
+  )
+
+let decode_unicode : str -> u32 -> (string, u32) / alloc, fail oom, fail problem :=
+  | s i -> (
+    let hi := hex4 s i;
+    match hi with
+      | c when c < 55296 -> (utf8_of c, i + 4)
+      | c when c ≤ 56319 -> decode_low_surrogate s i c
+      | c when c ≤ 57343 -> fail invalid
+      | c -> (utf8_of c, i + 4)
+  )
+
+let quoted_esc : str -> string -> u32 -> u32 -> (string, u32) / alloc, fail oom, diverge, fail problem :=
+  | s acc start i -> match byte s i with
+    | 34 -> ("${acc}${part s start i}", i + 1)
+    | 92 -> (
+      let chunk := "${acc}${part s start i}";
+      match byte s (i + 1) with
+        | 34 -> quoted_esc s "${chunk}\"" (i + 2) (i + 2)
+        | 92 -> quoted_esc s "${chunk}\\" (i + 2) (i + 2)
+        | 47 -> quoted_esc s "${chunk}/" (i + 2) (i + 2)
+        | 98 -> quoted_esc s "${chunk}${utf8_of 8}" (i + 2) (i + 2)
+        | 102 -> quoted_esc s "${chunk}${utf8_of 12}" (i + 2) (i + 2)
+        | 110 -> quoted_esc s "${chunk}\n" (i + 2) (i + 2)
+        | 114 -> quoted_esc s "${chunk}\r" (i + 2) (i + 2)
+        | 116 -> quoted_esc s "${chunk}\t" (i + 2) (i + 2)
+        | 117 -> (
+          let (u, next) := decode_unicode s (i + 2);
+          quoted_esc s "${chunk}${u}" next next
+        )
+        | _ -> fail invalid
+    )
+    | c when c < 32 -> fail invalid
+    | _ -> quoted_esc s acc start (i + 1)
+
+let quoted : str -> u32 -> u32 -> (string, u32) / alloc, fail oom, diverge, fail problem :=
   | s start i -> match byte s i with
     | 34 -> ("${part s start i}", i + 1)
-    | 92 -> fail unknown
-    | c when c < 32 -> fail unknown
+    | 92 -> quoted_esc s "" start i
+    | c when c < 32 -> fail invalid
     | _ -> quoted s start (i + 1)
 
 let digits : str -> u32 -> u32 / diverge :=
