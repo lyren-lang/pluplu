@@ -26,7 +26,8 @@ let node := (
   | let_row (u32, u32, u32)
 )
 
-let table := (size : u32, rows : map u32 node)
+let sized := (| entry (u32, node))
+let table := (size : u32, rows : map u32 sized)
 
 let stored := (| saved (list u32, term))
 
@@ -97,10 +98,29 @@ let read_level : u32 -> ref (list level) -> ref json -> level / alloc, fail oom,
   | _ ls o when has "max" o -> pair false ls (field "max" o)
   | _ ls o -> pair true ls (field "imax" o)
 
+// Charging both children bounds expansion even when both edges lead
+// to the same node. The row count alone would miss exponential trees.
+let cost : ref (map u32 sized) -> u32 -> u32 / fail problem :=
+  | rows i -> match map.get by_id i rows with
+    | some x -> (match x with
+      | entry (n, _) -> n)
+    | none -> fail unknown
+
+let charge : ref (map u32 sized) -> ref node -> u32 / fail problem :=
+  | rows (call_row (a, b)) -> 1 + cost rows a + cost rows b
+  | rows (pi_row (a, b)) -> 1 + cost rows a + cost rows b
+  | rows (lambda_row (a, b)) -> 1 + cost rows a + cost rows b
+  | rows (let_row (a, x, b)) -> 1 + cost rows a + cost rows x + cost rows b
+  | _ _ -> 1
+
 let append_row : node -> table -> table / alloc, fail oom, fail problem :=
-  | x (size := n, rows := rows) -> match map.insert by_id n x rows with
-    | added m -> table (size := n + 1, rows := m)
-    | replaced _ -> fail unknown
+  | x (size := n, rows := rows) -> (
+    let size := charge rows x;
+    within_names size 65536;
+    match map.insert by_id n (entry (size, x)) rows with
+      | added m -> table (size := n + 1, rows := m)
+      | replaced _ -> fail unknown
+  )
 
 let child : str -> ref json -> ref table -> u32 / fail problem :=
   | key o ts -> (
@@ -124,12 +144,13 @@ let expand : u32 -> u32 -> ref state_of_file -> u32 -> term / alloc, fail oom, d
 let fetch : u32 -> ref {r} table -> ref {r} node / fail problem :=
   | i ts -> match map.get by_id i ts.rows with
     | none -> fail unknown
-    | some x -> x
+    | some x -> match x with
+      | entry (_, t) -> t
 
 let constant : u32 -> ref (list level) -> ref (map u32 stored) -> term / alloc, fail oom, diverge, fail problem :=
   | i args ds -> match map.get by_id i ds with
     | none -> fail unknown
-    | some entry -> unpack args entry
+    | some stored_value -> unpack args stored_value
 
 let unpack : ref (list level) -> ref stored -> term / alloc, fail oom, fail problem :=
   | args (saved (ps, t)) -> (
@@ -237,6 +258,7 @@ let consume : state_of_file -> ref json -> state_of_file / alloc, fail oom, dive
     equal (width o) 2;
     equal (num "il" o) (list.size s.levels);
     let u := read_level s.count s.levels o;
+    within_names (levels.weight u) 8192;
     let (method := m, count := n, names := ns, levels := ls, terms := ts, defs := ds, started := _) := s;
     state_of_file (method := m, count := n, names := ns, levels := cons (u, ls), terms := ts, defs := ds, started := true)
   )

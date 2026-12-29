@@ -104,3 +104,8 @@ let {pub} same_args : ref (list level) -> ref (list level) -> bool / alloc, fail
     | cons (y, rest) -> match equivalent x y with
       | true -> same_args xs rest
       | false -> false
+
+let {pub} weight : ref level -> u32 :=
+  | (succ x) -> 1 + weight x
+  | (join (_, x, y)) -> 1 + weight x + weight y
+  | _ -> 1

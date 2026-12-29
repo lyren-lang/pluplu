@@ -52,3 +52,6 @@ run("duplicate declaration",start+[declare(1),declare(1)],1)
 run("out of range expression",start+[declare(999)],2,False)
 run("ambiguous row",start+[{"ie":2,"sort":0,"bvar":0},declare(2)],2,False)
 run("unknown format",start+[declare(1),{"unknown":{}}],2,False)
+run("self reference",start+[{"ie":2,"const":{"name":1,"us":[]}},declare(2)],1)
+shared = [{"ie":i,"app":{"fn":i-1,"arg":i-1}} for i in range(2,50)]
+run("exponential DAG budget",start+shared+[declare(49)],2,False)
