@@ -12,7 +12,8 @@ let env.package.levels
 let env.package.levels.(level, fixed, param, problem, invalid, unknown)
 
 let env.std.map
-let env.std.map.(map, added, replaced)
+let env.std.map.(map, entries, under)
+let env.std.tree
 let env.std.cmp.(ordering, words, texts)
 
 // Preserve sharing in the input. Only a declaration root starts a tree walk.
@@ -117,9 +118,8 @@ let append_row : node -> table -> table / alloc, fail oom, fail problem :=
   | x (size := n, rows := rows) -> (
     let size := charge rows x;
     within_names size 65536;
-    match map.insert by_id n (entry (size, x)) rows with
-      | added m -> table (size := n + 1, rows := m)
-      | replaced _ -> fail unknown
+    let m := insert_absent by_id n (entry (size, x)) rows;
+    table (size := n + 1, rows := m)
   )
 
 let child : str -> ref json -> ref table -> u32 / fail problem :=
@@ -297,16 +297,26 @@ let by_name : ref string -> ref string -> ordering :=
 let by_id : ref u32 -> ref u32 -> ordering :=
   | x y -> words (u32 x) (u32 y)
 
+// Rows are dense. Other keys must be checked before insertion.
+// A borrowed lookup avoids rebuilding a path to remove a missing key.
+let insert_absent :
+  (ref k -> ref k -> ordering) -> k -> v -> map k v -> map k v / alloc, fail oom :=
+  | order key value (entries t) -> (
+    let by_key := | (x y : ref (map.entry k v)) -> order (key_of x) (key_of y);
+    entries (tree.insert by_key (under (key, value)) t)
+  )
+
+let key_of : ref {r} (map.entry k v) -> ref {r} k :=
+  | (under (key, _)) -> key
+
 let insert_name : u32 -> string -> map string u32 -> map string u32 / alloc, fail oom, fail problem :=
-  | i name names -> match map.insert by_name name i names with
-    | added m -> m
-    | replaced _ -> fail unknown
+  | i name names when map.contains by_name name names -> fail unknown
+  | i name names -> insert_absent by_name name i names
 
 let register :
   (u32, list u32, term) -> map u32 stored -> map u32 stored / alloc, fail oom, fail problem :=
-  | (i, ps, t) ds -> match map.insert by_id i (saved (ps, t)) ds with
-    | added m -> m
-    | replaced _ -> fail invalid
+  | (i, _, _) ds when map.contains by_id i ds -> fail invalid
+  | (i, ps, t) ds -> insert_absent by_id i (saved (ps, t)) ds
 
 let declaration : ref state_of_file -> ref json -> (u32, list u32, term) / alloc, fail oom, diverge, fail problem :=
   | s o when has "axiom" o -> axiom_decl s (field "axiom" o)
