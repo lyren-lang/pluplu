@@ -362,39 +362,58 @@ let {pub} check_single_type_and_ctors :
       let (large_ok_fields, actual_rec) := check_ctors_for_type block tname tps np is_prop is_nonzero rlevel params ctors 0 true false;
       let can_large := (match is_nonzero with
         | true -> true
-        | false -> (match list.size ctors with
-          | 0 -> true
-          | 1 -> large_ok_fields
-          | _ -> false));
-      // Large elim may only be claimed when permitted.
+        | false -> (match actual_rec with
+          | true -> false
+          | false -> (match list.size ctors with
+            | 0 -> true
+            | 1 -> large_ok_fields
+            | _ -> false)));
+      // Large elim may only be claimed when permitted (may be omitted on small-elim inductives).
       (match d_large with
         | true -> require_valid can_large
         | false -> ());
-      // Impredicative flag is only valid on Prop inductives without large elimination.
+      // Impredicative flag: required when Prop inductive cannot large-elim; forbidden otherwise.
+      let must_imp := (match is_prop with
+        | true -> not_bool can_large
+        | false -> false);
       (match d_imp with
         | true -> (
           require_valid is_prop;
           require_valid (not_bool d_large)
         )
-        | false -> ());
-      // Projections require exactly 1 ctor and 0 indices.
+        | false -> require_valid (not_bool must_imp));
+      // Projections require exactly 1 ctor, 0 indices, and not impredicative.
       let can_proj := (match list.size ctors with
-        | 1 -> decide_bool (ni = 0)
+        | 1 -> (match ni with
+          | 0 -> not_bool d_imp
+          | _ -> false)
         | _ -> false);
       (match d_proj with
         | true -> require_valid can_proj
         | false -> ());
-      // Structure eta requires projections and non-recursive.
-      (match d_eta with
-        | true -> (
-          require_valid d_proj;
-          require_valid (not_bool actual_rec)
-        )
-        | false -> ());
+      // Structure eta must match (hasProjections && !isRec && !isImpredicative).
+      let actual_eta := (match d_proj with
+        | true -> (match actual_rec with
+          | false -> not_bool d_imp
+          | true -> false)
+        | false -> false);
+      require_valid (decide_bool (d_eta = actual_eta));
       // isRec flag must match whether any constructor field mentions the block.
       require_valid (decide_bool (d_rec = actual_rec));
       (params, indices, rlevel, d_large)
     ))
+
+let is_k_candidate :
+  ref (list u32) -> ref (list ind_ctor) -> ref level -> u32 -> bool -> bool / alloc, fail oom, diverge, fail problem :=
+  | block ctors rlevel _ actual_rec -> match levels.is_zero rlevel with
+    | false -> false
+    | true -> match actual_rec with
+      | true -> false
+      | false -> match decide_bool (list.size block = 1) with
+        | false -> false
+        | true -> match ctors with
+          | cons (cinfo (_, _, _, _, _, _, 0, _), nil) -> true
+          | _ -> false
 
 // Check a single recursor against its validated inductive type and constructors.
 let {pub} check_recursor :
@@ -439,9 +458,12 @@ let {pub} check_recursor :
         let _ := mins;
         let _ := idxs;
         let _ := majors;
-        // Validate K flag: only legal on Prop, single ctor, 0 fields.
+        // Validate K flag: matches Lean's K-like inductive rule (Prop, 1 type, 1 ctor, 0 fields, non-rec).
+        let can_k := is_k_candidate block ctors rlevel ni (has_flag flags 16);
         (match rk with
-          | false -> ()
+          | false -> (match can_k with
+            | true -> fail invalid
+            | false -> ())
           | true -> (
             require_valid (levels.is_zero rlevel);
             eq_u32 (list.size block) 1;
