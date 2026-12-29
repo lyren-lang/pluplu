@@ -70,7 +70,7 @@ let same_u32_list : ref (list u32) -> ref (list u32) -> bool :=
 
 // Check whether any constant name in `targets` occurs anywhere in `t`.
 let occurs_any : ref (list u32) -> ref term -> bool / diverge :=
-  | ts (rigid (i, _, _)) -> levels.contains i ts
+  | ts (rigid (i, _, _, _)) -> levels.contains i ts
   | ts (recursor (i, _, _, _)) -> levels.contains i ts
   | ts (delta (_, _, x)) -> occurs_any ts x
   | ts (pi (a, b)) -> (match occurs_any ts a with
@@ -96,7 +96,7 @@ let is_valid_rec_target :
   | n block params t -> (
     let (hd, args) := collect_apps (head n t) nil;
     match hd with
-      | rigid (i, _, _) when levels.contains i block -> (
+      | rigid (i, _, _, _) when levels.contains i block -> (
         let np := list.size params;
         match is_leq np (list.size args) with
           | false -> false
@@ -318,7 +318,7 @@ let check_ctors_for_type :
     let (fields, ret) := check_ctor_fields 128 3200 cnf block p_locals rlevel is_prop after_params nil;
     let (rh, rargs) := collect_apps (head 128 ret) nil;
     (match rh with
-      | rigid (rid, _, _) -> eq_u32 rid tname
+      | rigid (rid, _, _, _) -> eq_u32 rid tname
       | _ -> fail invalid);
     require_valid (is_leq np (list.size rargs));
     let got_params := take_terms np rargs;
