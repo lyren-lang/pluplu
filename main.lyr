@@ -615,20 +615,22 @@ let name_items : u32 -> ref (list json) -> list u32 / alloc, fail oom, fail prob
     cons (i, name_items count xs)
   )
 
+let has_rec_name : u32 -> ref (list ind_rec) -> bool :=
+  | _ nil -> false
+  | target (cons (rinfo (rname, _, _, _, _, _, _, _, _, _), rest)) -> (match decide_bool (rname = target) with
+    | true -> true
+    | false -> has_rec_name target rest)
+
 let check_rec_names :
   ref name_map -> ref (list ind_type) -> ref (list ind_rec) -> () / alloc, fail oom, diverge, fail problem :=
-  | _ nil rs -> (match rs with
-    | nil -> ()
-    | _ -> fail invalid)
-  | ns (cons (tinfo (tname, _, _, _, _, _, _, _, _), ts)) rs -> (match rs with
-    | cons (rinfo (rname, _, _, _, _, _, _, _, _, _), more) -> (
-      let expected := "${tname}srec";
-      (match name_get (string.view expected) ns with
-        | some id when id + 1 = rname -> ()
-        | _ -> fail invalid);
-      check_rec_names ns ts more
-    )
-    | nil -> fail invalid)
+  | _ nil _ -> ()
+  | ns (cons (tinfo (tname, _, _, _, _, _, _, _, _), ts)) rs -> (
+    let expected := "${tname}srec";
+    (match name_get (string.view expected) ns with
+      | some id -> require_valid_lit (has_rec_name (id + 1) rs)
+      | none -> fail invalid);
+    check_rec_names ns ts rs
+  )
 
 let bit_if : bool -> u32 -> u32 :=
   | true b -> b

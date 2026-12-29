@@ -291,18 +291,22 @@ let peel_motive_pis :
 
 // Check that a single rule matches the constructor's arity and its RHS matches the recursor binder structure.
 let check_rules :
-  u32 -> ref (list u32) -> ref (list ind_ctor) -> u32 -> u32 -> u32 -> u32 -> ref (list rec_rule) -> () / alloc, fail oom, diverge, fail problem :=
-  | _ _ nil _ _ _ _ rs -> (match rs with
+  u32 -> u32 -> ref (list u32) -> ref (list ind_ctor) -> u32 -> u32 -> u32 -> u32 -> ref (list rec_rule) -> () / alloc, fail oom, diverge, fail problem :=
+  | _ _ _ nil _ _ _ _ rs -> (match rs with
     | nil -> ()
     | _ -> fail invalid)
-  | n block (cons (cinfo (cname, _, _, _, _, _, nf, _), cs)) np nm nmin idx rs -> (match rs with
-    | cons (rule (rc, rnf, rhs), rest) -> (
-      eq_u32 cname rc;
-      eq_u32 nf rnf;
-      check_rec_rule_rhs n 4096 block np nm nmin nf idx rhs;
-      check_rules n block cs np nm nmin (idx + 1) rest
-    )
-    | nil -> fail invalid)
+  | n tname block (cons (cinfo (cname, _, _, cind, _, _, nf, _), cs)) np nm nmin idx rs -> (
+    match decide_bool (cind = tname) with
+      | false -> check_rules n tname block cs np nm nmin (idx + 1) rs
+      | true -> (match rs with
+        | cons (rule (rc, rnf, rhs), rest) -> (
+          eq_u32 cname rc;
+          eq_u32 nf rnf;
+          check_rec_rule_rhs n 4096 block np nm nmin nf idx rhs;
+          check_rules n tname block cs np nm nmin (idx + 1) rest
+        )
+        | nil -> fail invalid)
+  )
 
 let check_ctors_for_type :
   ref (list u32) -> u32 -> ref (list u32) -> u32 -> bool -> bool -> ref level -> ref (list term) -> ref (list ind_ctor) -> u32 -> bool -> bool -> (bool, bool) / alloc, fail oom, diverge, fail problem :=
@@ -362,12 +366,14 @@ let {pub} check_single_type_and_ctors :
       let (large_ok_fields, actual_rec) := check_ctors_for_type block tname tps np is_prop is_nonzero rlevel params ctors 0 true false;
       let can_large := (match is_nonzero with
         | true -> true
-        | false -> (match actual_rec with
-          | true -> false
-          | false -> (match list.size ctors with
-            | 0 -> true
-            | 1 -> large_ok_fields
-            | _ -> false)));
+        | false -> (match decide_bool (list.size block = 1) with
+          | false -> false
+          | true -> (match actual_rec with
+            | true -> false
+            | false -> (match list.size ctors with
+              | 0 -> true
+              | 1 -> large_ok_fields
+              | _ -> false))));
       // Large elim may only be claimed when permitted (may be omitted on small-elim inductives).
       (match d_large with
         | true -> require_valid can_large
@@ -492,7 +498,9 @@ let {pub} check_recursor :
           | false -> (match rrules with
             | nil -> ()
             | _ -> fail invalid)
-          | true -> check_rules 128 block ctors rnp rnm rnmin 0 rrules)
+          | true -> (match ty with
+            | tinfo (tname, _, _, _, _, _, _, _, _) ->
+              check_rules 128 tname block ctors rnp rnm rnmin 0 rrules))
       )))
 
 let check_motives :
@@ -504,18 +512,81 @@ let check_motives :
   )
   | _ _ _ _ -> fail invalid
 
+let clone_ctor : ref ind_ctor -> ind_ctor / alloc, fail oom, diverge :=
+  | (cinfo (n, ps, ty, ind, cidx, np, nf, uns)) ->
+    cinfo (n, kernel.clone_u32s ps, copy_term ty, ind, cidx, np, nf, uns)
+
+let filter_ctors : u32 -> ref (list ind_ctor) -> list ind_ctor / alloc, fail oom, diverge :=
+  | _ nil -> nil
+  | tname (cons (c, rest)) -> (match c with
+    | cinfo (_, _, _, cind, _, _, _, _) when cind = tname ->
+      cons (clone_ctor c, filter_ctors tname rest)
+    | _ -> filter_ctors tname rest)
+
+let clone_rec : ref ind_rec -> ind_rec / alloc, fail oom, diverge :=
+  | (rinfo (n, ps, ty, np, ni, nm, nmin, k, uns, rs)) ->
+    rinfo (n, kernel.clone_u32s ps, copy_term ty, np, ni, nm, nmin, k, uns, clone_rules rs)
+
+let clone_rules : ref (list rec_rule) -> list rec_rule / alloc, fail oom, diverge :=
+  | nil -> nil
+  | (cons (rule (c, nf, rhs), rest)) -> cons (rule (c, nf, copy_term rhs), clone_rules rest)
+
+let match_rec_for_type :
+  u32 -> ref (list ind_rec) -> option ind_rec / alloc, fail oom, diverge :=
+  | _ nil -> none
+  | target_n (cons (r, rest)) -> (match r with
+    | rinfo (_, _, _, _, _, _, _, _, _, rs) -> (match rs with
+      | _ -> some (clone_rec r)))
+
+let find_rec_by_ctors :
+  ref (list ind_ctor) -> ref (list ind_rec) -> option ind_rec / alloc, fail oom, diverge :=
+  | own_cs (cons (r, rest)) -> (match r with
+    | rinfo (_, _, _, _, _, _, _, _, _, rs) -> (match rs with
+      | cons (rule (rc, _, _), _) -> (match has_ctor_id rc own_cs with
+        | true -> some (clone_rec r)
+        | false -> find_rec_by_ctors own_cs rest)
+      | nil -> (match own_cs with
+        | nil -> some (clone_rec r)
+        | _ -> find_rec_by_ctors own_cs rest)))
+  | _ nil -> none
+
+let has_ctor_id : u32 -> ref (list ind_ctor) -> bool :=
+  | _ nil -> false
+  | rc (cons (cinfo (cname, _, _, _, _, _, _, _), rest)) -> (match decide_bool (rc = cname) with
+    | true -> true
+    | false -> has_ctor_id rc rest)
+
+let check_block_members :
+  ref (list u32) -> ref (list ind_ctor) -> ref (list ind_type) -> ref (list ind_rec) -> () / alloc, fail oom, diverge, fail problem :=
+  | _ _ nil _ -> ()
+  | block all_cs (cons (t0, ts)) all_rs -> (
+    let (tname, np, tps) := (match t0 with
+      | tinfo (tn, ps, _, n_p, _, _, _, _, _) -> (tn, n_p, kernel.clone_u32s ps));
+    let own_cs := filter_ctors tname all_cs;
+    let (_, _, rlevel, large_elim) := check_single_type_and_ctors block t0 own_cs;
+    let r_opt := (match decide_bool (list.size block = 1) with
+      | true -> match_rec_for_type 0 all_rs
+      | false -> (match large_elim with
+        | true -> find_rec_by_ctors own_cs all_rs
+        | false -> match_rec_for_type 0 all_rs));
+    (match r_opt with
+      | none -> fail invalid
+      | some r0 -> (match ts with
+        | cons (tinfo (_, ps2, _, np2, _, _, _, _, _), _) -> (
+          eq_u32 np np2;
+          require_valid (same_u32_list tps ps2);
+          check_recursor block t0 all_cs rlevel large_elim r0
+        )
+        | nil -> check_recursor block t0 all_cs rlevel large_elim r0));
+    check_block_members block all_cs ts all_rs
+  )
+
 let {pub} check_block :
   ref (list ind_type) -> ref (list ind_ctor) -> ref (list ind_rec) -> () / alloc, fail oom, diverge, fail problem :=
   | ts cs rs -> (
+    eq_u32 (list.size ts) (list.size rs);
     let block := collect_type_names ts;
-    (match ts with
-      | cons (t0, nil) -> (
-        let (_, _, rlevel, large_elim) := check_single_type_and_ctors block t0 cs;
-        (match rs with
-          | cons (r0, nil) -> check_recursor block t0 cs rlevel large_elim r0
-          | _ -> fail invalid)
-      )
-      | _ -> fail unknown)
+    check_block_members block cs ts rs
   )
 
 let collect_type_names : ref (list ind_type) -> list u32 / alloc, fail oom :=
