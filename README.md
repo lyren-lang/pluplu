@@ -17,10 +17,16 @@ Linux で [Lyren](https://github.com/ubugeeei-prod/lyren) の `lyr` を用意し
 |`./tasks test-stock`|level を除く 6 種類を検証|
 |`./tasks test-level` または `./tasks test-isolated`|level のペア比較のみ検証|
 |`./tasks tools`|下記の比較・計測用プログラムをビルド|
+|`./tasks test-profile`|関数別集計の境界、末尾ジャンプ、不正な入力を検証|
+|`./tasks hot`|grind 上位 10 関数の計測用プログラムをビルド|
 
 level のテストではコンパイラの制限を避けるため、必要なモジュールを `build/level-src` にコピーし、グローバルな名前検索を[呼び出すと失敗するテスト用モジュール](tests/level_reader.lyr)に置き換える。本体では実際のリーダーを使う。
 
 各コマンドの末尾にコンパイラの絶対パスも指定できる。例えば `./tasks test /opt/lyren/lyr`。テストは失敗時に非ゼロで終了する。options の 4 設定と base、bignum、sha256、level は、旧参照プログラムの標準出力から採取した SHA-256 と `sha256sum` で照合する。参照実行ファイルは単体テストに不要。出力仕様を変える場合は参照側の期待値を独立に確認する。
+
+### 関数別プロファイル
+
+`./tasks tools` で関数別計測のツールも作る。`build/symbols` で通常版と機械語が一致するシンボル付き ELF を作り、`build/sample 入力 新規出力先` で C++ と Lyr の差を集計する。事前に boot と同じ版の Lyren ソース、perf、Valgrind が必要。[再現手順・指標の読み方・3 入力の計測結果](notes/function-profile.md) を参照。
 
 ### 比較と計測
 

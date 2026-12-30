@@ -1,0 +1,320 @@
+// Join uncompressed Callgrind instruction positions with perf report periods.
+// Keep incoming edge costs separate. Recursive edges can count work repeatedly.
+let env.core.(
+  arith.(div, mod), array.(vec), bool.(bool, decide_bool, false, true),
+  effect.(diverge, fail, state), failure.(oom), mem.(alloc, arena, mut, ref),
+  num.(u32, u64), option.(none, some), result.(err, ok), text.(str, string),
+)
+let env.std.(fs, hash, hash_map, hash_map.(hash_map), parse, text, vec)
+let env.std.cmp.(equal, greater, less, ordering)
+let env.std.num.(hexadecimal)
+let env.std.host.(argument, exit, failure, print, success, warn)
+
+let room := arena 268435456
+let counts := (own : u64, calls : u64, incl : u64, cycles : u64, branch : u64, cache : u64)
+let spot := (pc : u64, id : u32)
+let data := (names : vec spot, ids : hash_map string u32, rows : vec row)
+let row := (name : string, cpp : counts, lyr : counts)
+let cursor := (owner : string, target : string, edge : bool, sum : u64,
+  total : u64, event : u32, seen : u32, invalid : bool)
+
+let empty : () -> counts :=
+  | () -> counts (own := 0, calls := 0, incl := 0, cycles := 0, branch := 0, cache := 0)
+
+let hashed : ref string -> u64 :=
+  | key -> hash.text (string.view key) hash.start
+
+let same : ref string -> ref string -> bool :=
+  | a b -> decide_bool (string.view a = string.view b)
+
+let number : str -> u64 :=
+  | s -> match parse.natural 0xffffffffffffffff (text.trim s) with
+    | ok n -> n
+    | err _ -> 0
+
+let left : str -> str -> str :=
+  | sep s -> match text.cut sep s with
+    | some (head, _) -> head
+    | _ -> s
+
+let right : str -> str -> str :=
+  | sep s -> match text.cut sep s with
+    | some (_, tail) -> tail
+    | _ -> ""
+
+let lyr_name : str -> string :=
+  | raw -> match text.starts "p" raw with
+    | true -> "${right "_" (right "_" raw)}"
+    | false -> match text.cut "_fn_" raw with
+      | some (_, rest) when text.has "_" rest -> "${right "_" rest}"
+      | _ -> "${raw}"
+
+let cpp_name : str -> string :=
+  | "(below main)" -> "(below main)"
+  | raw -> match text.drop_start "(anonymous namespace)::" raw with
+    | some rest -> (match text.drop_start "Machine::" rest with
+      | some method -> "cm_${left "(" method}"
+      | _ -> "anon::${left "(" rest}")
+    | _ -> (
+      let name := left "(" raw;
+      match text.drop_start "FK::" name with
+        | some method -> "fk_${method}"
+        | _ -> match text.drop_start "RK::" name with
+          | some method -> "rk_${method}"
+          | _ -> "${name}"
+    )
+
+let address : str -> u64 :=
+  | hex -> match parse.based hexadecimal 0xffffffffffffffff hex with
+    | ok n -> n
+    | err _ -> 0
+
+let index_for : u64 -> ref data -> u32 / diverge :=
+  | pc d -> (
+    let limit := vec.bound (| (s : ref spot) -> s.pc ≤ pc) d.names;
+    match limit with
+      | 0 -> 0
+      | _ when limit - 1 < vec.len d.names -> limit - 1
+      | _ -> 0
+  )
+
+let symbol : u32 -> ref data -> string :=
+  | i d when i < vec.len d.names -> (
+    let id := d.names[i].id;
+    match true with
+      | _ when id < vec.len d.rows -> "${d.rows[id].name}"
+      | _ -> "unknown"
+  )
+  | _ _ -> "unknown"
+
+let resolve : bool -> str -> ref data -> string / diverge :=
+  | port full d -> (
+    let raw := left "'" full;
+    match port with
+      | false -> cpp_name raw
+      | true -> match text.drop_start "0x" raw with
+        | none -> lyr_name raw
+        | some addr -> symbol (index_for (address addr) d) d
+  )
+
+let add : u32 -> u64 -> mut counts -> () / state :=
+  | 0 n c -> (c.own := c.own + n;)
+  | 1 n c -> (c.calls := c.calls + n;)
+  | 2 n c -> (c.incl := c.incl + n;)
+  | 3 n c -> (c.cycles := c.cycles + n;)
+  | 4 n c -> (c.branch := c.branch + n;)
+  | _ n c -> (c.cache := c.cache + n;)
+
+let record : bool -> u32 -> u64 -> ref string -> mut data ->
+  () / alloc, state, fail oom, diverge :=
+  | port kind n key d -> (
+    let i := locate key d;
+    match true with
+      | _ when i < vec.len d.rows -> (match port with
+        | true -> add kind n d.rows[i].lyr
+        | false -> add kind n d.rows[i].cpp)
+      | _ -> ()
+  )
+
+let callgrind : bool -> str -> mut cursor -> mut data ->
+  () / alloc, state, fail oom, diverge :=
+  | port line c d -> match true with
+    | _ when text.starts "fn=" line -> (c.owner := resolve port (right "=" line) d;)
+    | _ when text.starts "cfn=" line -> (c.target := resolve port (right "=" line) d;)
+    | _ when text.starts "calls=" line -> (
+      c.edge := true;
+      match port with
+        | true -> ()
+        | false -> record port 1 (number (left " " (right "=" line))) c.target d
+    )
+    | _ when text.starts "totals: " line -> (c.total := number (right " " line);)
+    | _ when line = "events: Ir" -> (c.seen := c.seen | 1;)
+    | _ when line = "positions: instr line" -> (c.seen := c.seen | 2;)
+    | _ when text.starts "0x" line -> charge port line c d
+    | _ -> ()
+
+let charge : bool -> str -> mut cursor -> mut data ->
+  () / alloc, state, fail oom, diverge :=
+  | port line c d -> (
+    let cost := number (right " " (right " " line));
+    match c.edge with
+      | true -> (c.edge := false; record port 2 cost c.target d)
+      | false -> (
+        c.sum := c.sum + cost;
+        match port with
+          | false -> record false 0 cost c.owner d
+          | true -> (
+            let pc := address (right "0x" (left " " line));
+            charge_pc (index_for pc d) pc cost d
+          )
+      )
+  )
+
+// Callgrind assigns tail jumps to the caller on the sectionless runtime.
+// Charge each instruction to its actual range. Count the entry PC itself.
+let charge_pc : u32 -> u64 -> u64 -> mut data -> () / state :=
+  | i pc cost d when i < vec.len d.names -> (
+    let id := d.names[i].id;
+    let first := d.names[i].pc;
+    match true with
+      | _ when id < vec.len d.rows -> (
+        add 0 cost d.rows[id].lyr;
+        match decide_bool (pc = first) with
+          | true -> add 1 cost d.rows[id].lyr
+          | false -> ()
+      )
+      | _ -> ()
+  )
+  | _ _ _ _ -> ()
+
+let pmu : bool -> str -> mut cursor -> mut data ->
+  () / alloc, state, fail oom, diverge :=
+  | port line c d -> match text.starts "# Samples:" line with
+    | true -> (
+      let kind := match true with
+        | _ when text.has "'cycles/" line -> 3
+        | _ when text.has "'branch-misses/" line -> 4
+        | _ when text.has "'cache-misses/" line -> 5
+        | _ -> 0;
+      c.event := kind;
+    )
+    | false -> match text.cut "|" line with
+      | some (pct, more) when (0 < c.event) ∧ text.has "%" pct -> (
+        let n := number (left "|" more);
+        let raw := text.trim (left "|" (right "|" more));
+        let name := match text.starts "[.]" raw with
+          | true -> resolve port (right "] " raw) d
+          | false -> "${raw}";
+        c.seen := c.seen | (match c.event with | 3 -> 8 | 4 -> 16 | _ -> 32);
+        record port c.event n name d
+      )
+      | _ -> ()
+
+let lines : u32 -> bool -> str -> mut cursor -> mut data ->
+  () / alloc, state, fail oom, diverge :=
+  | kind port body c d -> match text.cut "\n" body with
+    | none -> ()
+    | some (line, rest) -> (
+      (match kind with
+        | 0 -> (match text.cut " t " line with
+          | some (addr, name) -> (
+            let pc := address addr;
+            let id := locate (lyr_name name) d;
+            (match true with
+              | _ when (pc ≤ c.total) ∨ (text.byte_len name = 0) -> (c.invalid := true;)
+              | _ -> (c.total := pc;));
+            vec.push (spot (pc := pc, id := id)) d.names;
+            ()
+          )
+          | none -> ())
+        | 1 -> callgrind port line c d
+        | _ -> pmu port line c d);
+      lines kind port rest c d
+    )
+
+let read : string -> u32 -> bool -> mut data ->
+  bool / fs.read, state, alloc, fail oom, diverge, io :=
+  | file kind port d -> match fs.read_to_string file with
+    | err _ -> (warn "cannot read ${file}"; false)
+    | ok body -> (
+      let c := mut (cursor (owner := "", target := "", edge := false,
+        sum := 0, total := 0, event := 0, seen := 0, invalid := false));
+      lines kind port (string.view body) c d;
+      let valid := match kind with
+        | 0 -> decide_bool ((0 < c.total) ∧ (c.invalid = false))
+        | 1 -> decide_bool ((c.sum = c.total) ∧ (0 < c.sum) ∧ (c.seen = 3) ∧ (c.edge = false))
+        | _ -> decide_bool (c.seen = 56);
+      match valid with
+        | true -> true
+        | false -> (warn "invalid ${file}, self sum ${c.sum}, total ${c.total}"; false)
+    )
+
+let per : ref counts -> string :=
+  | c when 0 < c.calls -> (
+    let scaled := div (10 * c.own) c.calls;
+    "${div scaled 10}.${mod scaled 10}"
+  )
+  | _ -> "-"
+
+let fields : ref counts -> string :=
+  | c when c.own = 0 -> "-\t-\t-\t-\t${c.cycles}\t${c.branch}\t${c.cache}"
+  | c -> "${c.own}\t${c.calls}\t${per c}\t${c.incl}\t${c.cycles}\t${c.branch}\t${c.cache}"
+
+let category : ref row -> u32 :=
+  | x when x.cpp.own = 0 -> 1
+  | x when x.lyr.own = 0 -> 2
+  | _ -> 0
+
+let rank : ref row -> ref row -> ordering :=
+  | a b when category a < category b -> less
+  | a b when category b < category a -> greater
+  | a b when category a = 2 -> compare b.cpp.own a.cpp.own
+  | a b -> compare (b.lyr.own + a.cpp.own) (a.lyr.own + b.cpp.own)
+
+let compare : u64 -> u64 -> ordering :=
+  | a b when a < b -> less
+  | a b when b < a -> greater
+  | _ _ -> equal
+
+let locate : ref string -> mut data -> u32 / alloc, state, fail oom, diverge :=
+  | key d -> match hash_map.get hashed same key d.ids with
+    | some i -> u32 i
+    | none -> (
+      let i := vec.len d.rows;
+      let _ := hash_map.insert hashed same "${key}" i d.ids;
+      vec.push (row (name := "${key}", cpp := empty (), lyr := empty ())) d.rows;
+      i
+    )
+
+let show : u32 -> ref (vec row) -> exit / io, diverge :=
+  | i rows when (i < vec.len rows) ∧ quiet rows[i].cpp ∧ quiet rows[i].lyr -> show (i + 1) rows
+  | i rows when i < vec.len rows -> (
+    match print_row rows[i] with
+      | err _ -> failure 1
+      | ok _ -> show (i + 1) rows
+  )
+  | _ _ -> success
+
+let quiet : ref counts -> bool :=
+  | c -> decide_bool ((c.own | c.cycles | c.branch | c.cache) = 0)
+
+let difference : u64 -> u64 -> string :=
+  | a b when a < b -> "-${b - a}"
+  | a b -> "${a - b}"
+
+let print_row :=
+  | (x : ref row) -> (
+    let delta := match category x with
+      | _ when (x.cpp.own = 0) ∧ (x.lyr.own = 0) -> "pmu-only"
+      | 1 -> "lyr-only"
+      | 2 -> "cpp-only"
+      | _ -> difference x.lyr.own x.cpp.own;
+    let cycles := match category x with
+      | 0 -> difference x.lyr.cycles x.cpp.cycles
+      | _ -> "-";
+    print "${x.name}\t${delta}\t${cycles}\t${fields x.cpp}\t${fields x.lyr}\n"
+  )
+
+let columns : str -> string :=
+  | p -> "${p}_Ir\t${p}_entries\t${p}_Ir/entry\t${p}_edge_Ir\t${p}_cycles\t${p}_branch_misses\t${p}_cache_misses"
+
+let report : mut data -> exit / io, alloc, state, fail oom, diverge :=
+  | d -> (
+    vec.sort rank d.rows;
+    match print "symbol\tdelta_Ir\tdelta_cycles\t${columns "cpp"}\t${columns "lyr"}\n" with
+      | err _ -> failure 1
+      | ok _ -> show 0 d.rows
+  )
+
+let main : () -> exit / io, fs.read, alloc, state, fail oom, diverge :=
+  | () -> match (argument 0, argument 1, argument 2) with
+    | (some names, some cpp, some lyr) -> (
+      let d := mut (data (names := vec.empty_in room (), ids := hash_map.empty_in room, rows := vec.empty_in room ()));
+      let startup := locate "[startup]" d;
+      vec.push (spot (pc := 0, id := startup)) d.names;
+      match read names 0 true d ∧ read "${cpp}.pc" 1 false d ∧ read "${lyr}.pc" 1 true d
+        ∧ read "${cpp}.pmu" 2 false d ∧ read "${lyr}.pmu" 2 true d with
+        | true -> report d
+        | false -> failure 1
+    )
+    | _ -> (warn "expected NM CPP_PREFIX LYR_PREFIX"; failure 2)

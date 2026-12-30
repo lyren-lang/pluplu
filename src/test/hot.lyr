@@ -1,0 +1,119 @@
+// One process per kernel. Use the production entry points, including for
+// private cache and intern helpers. Check the result outside the timed loop.
+let env.core.(
+  array.(array), bool.(false, true), effect.(attempt, diverge, fail, log, state),
+  io.(println), mem.(alloc, mut), num.(u32, u64), option.(none, some),
+  result.(err, ok), text.(string),
+)
+let env.package.const_store_h.(t_bvar, t_mdata)
+let env.package.fast_eval.(fk_value_miss)
+let env.package.fast_h.(fk_eval)
+let env.package.fk_cache.(fkc_loose_finish_val, fkc_loose_lookup_val, fkc_set_places)
+let env.package.fk_frame.(fkf_alloc, fkf_set)
+let env.package.fk_intern.(fk_nl_get_id, fk_nl_put, fk_nl_set_n)
+let env.package.fk_val.(val_get_u32, val_init_tiers, val_set_u32)
+let env.package.machine.(bug, ctz64, escape, ld32, ld64, ram, ram_new, st64, xmalloc)
+let env.std.(host.(argument, exit, failure, now, success), vec)
+
+let rounds : u32 := 1000000
+
+let kind : string -> u32 :=
+  | "ld32" -> 0
+  | "fk_eval" -> 1
+  | "fk_value_miss" -> 2
+  | "take_pair_fr" -> 3
+  | "val_get_u32" -> 4
+  | "st64" -> 5
+  | "nl_vec_put" -> 6
+  | "ld64" -> 7
+  | "loose_write_key" -> 8
+  | "ctz64" -> 9
+  | _ -> 10
+
+let setup : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let p := xmalloc m 8192;
+    fill m p 0;
+    val_init_tiers m;
+    val_set_u32 m 2 0 17;
+    let top := fkf_alloc m 12;
+    fkf_set m top 0 17;
+    let rows : array u32 8 := [0, 0, t_bvar, 0, t_mdata, 1, 0, 0];
+    (match vec.append rows[0..8] m.nodes with
+      | err _ -> fail (bug "cannot allocate rows")
+      | ok _ -> ());
+    let _ := fkc_set_places m 60 54 60 60 60 60;
+    let (_, slot) := fkc_loose_lookup_val m 4095 12 1 0;
+    fkc_loose_finish_val m slot 17;
+    p
+  )
+
+let fill : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m p i when i < 1024 -> (
+    st64 m (p + u64 i * 8) 17;
+    fill m p (i + 1)
+  )
+  | _ _ _ -> ()
+
+let work : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ _ _ 0 sum -> sum
+  | m p k i sum -> (
+    let a := p + u64 (i & 1023) * 8;
+    let v := match k with
+      | 0 -> u64 (ld32 m a)
+      | 1 -> u64 (fk_eval m 0 1 12 0)
+      | 2 -> u64 (fk_value_miss m 0 2 12 0 0)
+      | 3 -> (
+        let (value, _) := fkc_loose_lookup_val m 4095 12 1 0;
+        u64 value
+      )
+      | 4 -> u64 (val_get_u32 m 2 0)
+      | 5 -> (st64 m a (u64 i); u64 0)
+      | 6 -> (
+        fk_nl_set_n m false false 0 0;
+        fk_nl_put m false false 0 0 i;
+        u64 0
+      )
+      | 7 -> ld64 m a
+      | 8 -> (
+        let (value, _) := fkc_loose_lookup_val m 1 12 (i + 1) 0;
+        u64 value
+      )
+      | _ -> u64 (ctz64 ((u64 1 + (u64 i << 1)) << 17));
+    work m p k (i - 1) (sum + v)
+  )
+
+let run : mut ram -> u32 -> exit / alloc, state, clock, log, diverge, fail escape :=
+  | m k -> (
+    let p := setup m;
+    let t := now ();
+    let sum := work m p k rounds 0;
+    let elapsed := now () - t;
+    let check := match k with
+      | 5 -> ld64 m (p + 8)
+      | 6 -> u64 (fk_nl_get_id m false false 0 0)
+      | _ -> sum;
+    let want := match k with
+      | 5 -> u64 1
+      | 6 -> u64 1
+      | 8 -> u64 0
+      | _ -> u64 rounds * 17;
+    println "iterations=${rounds} ns=${elapsed} check=${check}";
+    match true with
+      | _ when check = want -> success
+      | _ -> failure 1
+  )
+
+let main : () -> exit / alloc, io, clock, state, diverge, log :=
+  | () -> match argument 0 with
+    | none -> failure 2
+    | some name -> match kind name with
+      | 10 -> failure 2
+      | k -> match with attempt (ram_new ()) with
+        | err _ -> failure 1
+        | ok fresh -> (
+          let m := mut fresh;
+          match with attempt (run m k) with
+            | ok status -> status
+            | err _ -> failure 1
+        )

@@ -1,0 +1,81 @@
+// A pair of successful runs on one input. Alternate AB and BA after warmup.
+let env.core.(
+  arith.(div), array.(vec), bool.(true), effect.(diverge, fail, log, state),
+  failure.(oom), io.(println), mem.(alloc, arena, mut, ref), num.(u32, u64),
+  option.(none, some), result.(err, ok), task.(async), text.(string),
+)
+let env.std.(parse, process, vec)
+let env.std.cmp.(equal, greater, less, ordering)
+let env.std.host.(argument, command, exit, failure, now, success, tool, with_argument)
+
+let storage := arena 4096
+let config := (a : string, b : string, input : string, workers : string)
+
+let invoke : ref config -> u32 -> command :=
+  | c side -> (
+    let cmd := match side with | 0 -> tool c.a | _ -> tool c.b;
+    cmd |> with_argument "-j" |> with_argument c.workers |> with_argument c.input
+  )
+
+let measure : command -> u64 / async, process, clock :=
+  | cmd -> (
+    let t := now ();
+    match process.run cmd with
+      | ok 0 -> now () - t
+      | _ -> 0
+  )
+
+let order : ref u64 -> ref u64 -> ordering :=
+  | x y when x < y -> less
+  | x y when y < x -> greater
+  | _ _ -> equal
+
+let summary : ref string -> mut (vec u64) -> exit / state, alloc, fail oom, log, diverge :=
+  | name xs -> (
+    vec.sort order xs;
+    match true with
+      | _ when (0 < vec.len xs) ∧ (4 < vec.len xs) ∧ (5 < vec.len xs) ∧ (9 < vec.len xs) -> (
+        let lo := xs[0];
+        let hi := xs[9];
+        let median := div (xs[4] + xs[5]) 2;
+        println "${name} min_ns=${lo} median_ns=${median} max_ns=${hi}";
+        success
+      )
+      | _ -> failure 1
+  )
+
+let pairs : ref config -> u32 -> mut (vec u64) -> mut (vec u64) ->
+  exit / async, process, clock, state, alloc, log, fail oom, diverge :=
+  | c 11 a b -> (match summary c.a a with
+    | success -> summary c.b b
+    | other -> other)
+  | c i a b -> (
+    let first := (i + 1) & 1;
+    let x := measure (invoke c first);
+    let y := measure (invoke c (1 - first));
+    match (x, y) with
+      | (0, _) -> failure 1
+      | (_, 0) -> failure 1
+      | _ when i = 0 -> pairs c 1 a b
+      | _ -> (
+        let (ta, tb) := match first with | 0 -> (x, y) | _ -> (y, x);
+        println "${i}\t${ta}\t${tb}";
+        vec.push ta a;
+        vec.push tb b;
+        pairs c (i + 1) a b
+      )
+  )
+
+let main : () -> exit / async, process, io, clock, state, alloc, log, fail oom, diverge :=
+  | () -> match (argument 0, argument 1, argument 2, argument 3) with
+    | (some a, some b, some input, some workers) -> (
+      let left : vec u64 := mut (vec.empty_in storage ());
+      let right : vec u64 := mut (vec.empty_in storage ());
+      match parse.natural 1024 (string.view workers) with
+        | ok n when 0 < n -> (
+          println "trial\tA_ns\tB_ns";
+          pairs (config (a := a, b := b, input := input, workers := workers)) 0 left right
+        )
+        | _ -> failure 2
+    )
+    | _ -> (println "expected A B INPUT WORKERS"; failure 2)

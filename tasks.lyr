@@ -1,7 +1,7 @@
 let env.core.(
   effect.(diverge, log),
   io.(println),
-  mem.(alloc),
+  mem.(alloc, ref),
   num.(u8, u32),
   option.(none, some),
   result.(err, ok),
@@ -147,30 +147,48 @@ let helper : u32 -> string :=
   | 2 -> "bench"
   | 3 -> "counters"
   | 4 -> "baseline"
+  | 5 -> "symbols"
+  | 6 -> "costs"
+  | 7 -> "sample"
+  | 8 -> "wall"
   | _ -> "lyren"
 
-let compile_helper : string -> command / io, fs.read, alloc :=
-  | name -> tool (compiler ()) |> with_argument "build" |> with_argument "--dialect"
+let compile_helper_as : ref string -> ref string -> command / io, fs.read, alloc :=
+  | name out -> tool (compiler ()) |> with_argument "build" |> with_argument "--dialect"
     |> with_argument "full" |> with_argument "${name}.lyr"
-    |> with_argument "--out" |> with_argument "build/${name}"
+    |> with_argument "--out" |> with_argument "build/${out}"
+
+let compile_helper : string -> command / io, fs.read, alloc :=
+  | name -> compile_helper_as name name
 
 let tools : u32 -> u8 / async, process, io, fs.read, log, alloc, diverge :=
-  | 6 -> 0
+  | 10 -> 0
   | i -> (
     match passed (compile_helper (helper i)) with
       | 0 -> tools (i + 1)
       | _ -> 1
   )
 
+let profile_test : () -> u8 / async, process, io, fs.read, log, alloc :=
+  | () -> match passed (compile_helper "costs") with
+    | 0 -> (
+      match passed (compile_helper_as "tests/costs_test" "costs_test") with
+        | 0 -> passed (program "./build/costs_test")
+        | _ -> 1
+    )
+    | _ -> 1
+
 let dispatch :=
   | () -> match arg 0 "test" with
     | "tools" -> tools 0
+    | "hot" -> passed (build "test/hot.lyr" "hot")
+    | "test-profile" -> profile_test ()
     | "test" -> tests 0 7
     | "test-stock" -> tests 0 6
     | "test-isolated" -> tests 6 7
     | "test-level" -> tests 6 7
     | "all" -> passed (build "entry.lyr" "pluplu")
-    | _ -> (println "expected all, tools, test, test-stock, test-isolated or test-level"; 2)
+    | _ -> (println "expected all, tools, hot, test, test-profile, test-stock, test-isolated or test-level"; 2)
 
 let main :=
   | () -> match fs.create_dir_all "build" with
