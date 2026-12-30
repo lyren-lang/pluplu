@@ -44,13 +44,14 @@ let env.package.fast_h.(
 )
 let env.package.fast_tc.(fk_close_locals, fk_def_eq, fk_is_proof, fk_open_local)
 let env.package.fk_frame.(fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_push, fkf_push3, fkf_set)
+let env.package.fk_map.(fkm_open_len)
 let env.package.fk_val.(val_get_u32, val_set_u32)
 let env.package.globals.(gv_g, gv_p, gv_wk)
 let env.package.lay_base_h.(arenamark_sizeof, str_len, str_s, vec_n)
 let env.package.lay_bignum_h.(bn_n)
 let env.package.lay_fast_h.(
   fk_arena, fk_bigs, fk_c_major, fk_field_rows_used, fk_format, fk_l, fk_left_out, fk_list_size,
-  fk_lp, fk_open_ty, fk_quot_init, fk_sized_list, fk_stk, fkfieldfn_arity, fkfieldfn_d, fkfieldfn_idx,
+  fk_lp, fk_quot_init, fk_sized_list, fk_stk, fkfieldfn_arity, fkfieldfn_d, fkfieldfn_idx,
   fkfieldfn_sname, fkfieldrow_arity, fkfieldrow_d, fkfieldrow_idx, fkfieldrow_lets, fkfieldrow_row,
   fkfieldrow_sname,
 )
@@ -656,7 +657,7 @@ let nat_translation_run : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / a
   | m self f a depth out_ -> (
     let top := stack_top m;
     let term := stack_alloc m 4;
-    let saved := vec_len m (self + fk_open_ty);
+    let saved := fkm_open_len m;
     let nat_ := fast_whnf_wkv m self wki_nat wellknown_nat;
     let x := fk_open_local m self nat_;
     let t0 := fk_inst m self f x;

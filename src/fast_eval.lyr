@@ -43,6 +43,7 @@ let env.package.fk_frame.(
   fkf_alloc, fkf_collect_to_ram, fkf_collect_to_ram_raw, fkf_copy_cells, fkf_get, fkf_need,
   fkf_push, fkf_push1, fkf_push2, fkf_push3, fkf_set, fkf_spread_val,
 )
+let env.package.fk_map.(fkm_clear, fkm_open_clear)
 let env.package.fk_intern.(
   fk_bk_alloc, fk_hash_1, fk_hash_2, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_find_2, fk_nl_get_id,
   fk_nl_get_n, fk_nl_put, fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get,
@@ -3175,12 +3176,12 @@ let {pub} fk_reset_open : mut ram -> u64 -> () / alloc, state, diverge, fail esc
     st64 m (st + faststats_units) (units + u64 used);
     fk_clear_tier m self t;
     fk_clear_open_caches m self;
-    genmap_clear m (self + fk_eq_yes + genmap_sizeof);
+    fkm_clear m 1;
     genmap_clear m (self + fk_unit_like + genmap_sizeof);
-    genmap_clear m (self + fk_eq_no);
-    genmap_clear m (self + fk_eq_out);
-    vec_clear m (self + fk_open_ty);
-    genmap_clear m (self + fk_lcount)
+    fkm_clear m 2;
+    fkm_clear m 3;
+    fkm_open_clear m;
+    fkm_clear m 4
   )
 
 // FK::FIELD_ROWS and FK::field_rows share a generated name (fast.h:744).
@@ -3233,7 +3234,7 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     vec_clear m (self + fk_strs);
     htab_clear m (self + fk_bigt);
     htab_clear m (self + fk_strt);
-    genmap_clear m (self + fk_eq_yes);
+    fkm_clear m 0;
     genmap_clear m (self + fk_unit_like);
     genmap_clear m (self + fk_c_major);
     vec_clear m (self + fk_stk);

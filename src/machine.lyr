@@ -84,6 +84,11 @@ let {pub} ram := (
   fk_lout_v : u64,      // native FK::left_out
   fk_frame : vec u32,   // native upward-growing FK frame stack (bvar a = fk_frame[top - 1 - a])
   fk_fsp_v : u32,       // current FK frame stack pointer (index of next free slot)
+  fk_gm_c : vec u64,    // native FK eq_yes[0]
+  fk_gm_o : vec u64,    // native FK eq_yes[1]
+  fk_gm_d : vec u64,    // native FK eq_no / eq_out / lcount (tagged in bits 28..29)
+  fk_gm_meta : vec u32, // 3 x [mask, gen, count, grow_at]
+  fk_open_ty_v : vec u32, // native FK open_ty stack
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -176,6 +181,11 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_lout_v := 0,
       fk_frame := vec.empty (),
       fk_fsp_v := 0,
+      fk_gm_c := vec.empty (),
+      fk_gm_o := vec.empty (),
+      fk_gm_d := vec.empty (),
+      fk_gm_meta := vec.empty (),
+      fk_open_ty_v := vec.empty (),
     ));
     grown m;
     set_brk m globals_end;

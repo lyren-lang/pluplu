@@ -1,0 +1,330 @@
+// Native generational hash maps for FK hot tables + native fk_open_ty stack:
+//   id 0: eq_yes[0] (m.fk_gm_c, cleared on reset_session)
+//   id 1: eq_yes[1] (m.fk_gm_o, cleared on reset_open)
+//   id 2: eq_no     (m.fk_gm_d, tag 0 << 28, cleared on check_decl / reset_open)
+//   id 3: eq_out    (m.fk_gm_d, tag 1 << 28, cleared on check_decl / reset_open)
+//   id 4: lcount    (m.fk_gm_d, tag 2 << 28, cleared on check_decl / reset_open)
+// Each map stores interleaved [key : u64, (gen << 32) | val : u64] in a vec u64.
+// Metadata in m.fk_gm_meta[slot * 4 + 0..3] = [mask, gen, count, grow_at] (slot in 0..2).
+let env.package.machine.(declined, escape, ram)
+let env.core.array.(vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u32, u64)
+let env.core.option.(none, some)
+let env.core.result.(err, ok)
+let env.std.(vec)
+
+let gm_hash : u64 -> u32 -> u32 :=
+  | key mask -> u32 ((((key ^ (key >> 33)) * 0xff51afd7ed558ccd) >> 32) & 0xffffffff) & mask
+
+let push_zeros32 : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> match vec.push 0 xs with
+      | ok _ -> push_zeros32 xs want
+      | err _ -> fail (declined "out of memory")
+
+let push_zeros64 : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> match vec.push 0 xs with
+      | ok _ -> push_zeros64 xs want
+      | err _ -> fail (declined "out of memory")
+
+let meta_get : ref (vec u32) -> u32 -> u32 / diverge :=
+  | meta idx when idx < vec.len meta -> meta[idx]
+  | _ _ -> 0
+
+let meta_set : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
+  | meta idx v when idx < vec.len meta -> (meta[idx] := v;)
+  | _ _ _ -> ()
+
+let zero_vec64 : mut (vec u64) -> u32 -> () / state, diverge :=
+  | xs i when i < vec.len xs -> (xs[i] := 0; zero_vec64 xs (i + 1))
+  | _ _ -> ()
+
+let reinsert_entry : mut (vec u64) -> u32 -> u64 -> u64 -> u32 -> () / state, diverge :=
+  | tbl mask2 key vg p when (p < vec.len tbl) ∧ (p < 0xffffffff) ∧ (p + 1 < vec.len tbl) -> (
+    match tbl[p + 1] with
+      | 0 -> (tbl[p] := key; tbl[p + 1] := vg;)
+      | _ -> reinsert_entry tbl mask2 key vg ((p + 2) & mask2)
+  )
+  | _ _ _ _ _ -> ()
+
+let append_u64_slice : ref (vec u64) -> u32 -> u32 -> mut (vec u64) -> () / alloc, state, diverge, fail escape :=
+  | src i end_ dst when (i < end_) ∧ (i < vec.len src) -> (
+    match vec.push src[i] dst with
+      | ok _ -> append_u64_slice src (i + 1) end_ dst
+      | err _ -> fail (declined "out of memory")
+  )
+  | _ _ _ _ -> ()
+
+let append_u32_slice : ref (vec u32) -> u32 -> u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+  | src i end_ dst when (i < end_) ∧ (i < vec.len src) -> (
+    match vec.push src[i] dst with
+      | ok _ -> append_u32_slice src (i + 1) end_ dst
+      | err _ -> fail (declined "out of memory")
+  )
+  | _ _ _ _ -> ()
+
+let rehash_loop : ref (vec u64) -> mut (vec u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | old tbl new_mask gen i when (i < vec.len old) ∧ (i < 0xffffffff) ∧ (i + 1 < vec.len old) -> (
+    let vg := old[i + 1];
+    (match decide_bool (u32 (vg >> 32) = gen) with
+      | false -> ()
+      | true -> (
+        let k := old[i];
+        reinsert_entry tbl ((new_mask << 1) | 1) k ((u64 1 << 32) | (vg & 0xffffffff)) (gm_hash k new_mask << 1)
+      ));
+    rehash_loop old tbl new_mask gen (i + 2)
+  )
+  | _ _ _ _ _ -> ()
+
+let grow_tbl : mut (vec u64) -> mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | tbl meta base -> (
+    let old_mask := meta_get meta base;
+    match old_mask with
+      | 0 -> (
+        vec.truncate 0 tbl;
+        push_zeros64 tbl 128;
+        meta_set meta base 63;
+        meta_set meta (base + 1) 1;
+        meta_set meta (base + 2) 0;
+        meta_set meta (base + 3) 40
+      )
+      | _ -> (
+        let gen := meta_get meta (base + 1);
+        let cnt := meta_get meta (base + 2);
+        let new_cap := (old_mask + 1) << 1;
+        let new_mask := new_cap - 1;
+        let old := mut (vec.empty ());
+        append_u64_slice tbl 0 (vec.len tbl) old;
+        vec.truncate 0 tbl;
+        push_zeros64 tbl (new_cap * 2);
+        rehash_loop old tbl new_mask gen 0;
+        meta_set meta base new_mask;
+        meta_set meta (base + 1) 1;
+        meta_set meta (base + 2) cnt;
+        meta_set meta (base + 3) ((new_cap * 5) >> 3)
+      )
+  )
+
+let tbl_get_loop : ref (vec u64) -> u32 -> u32 -> u64 -> u32 -> (bool, u32) / diverge :=
+  | tbl mask2 gen key p when (p < vec.len tbl) ∧ (p < 0xffffffff) ∧ (p + 1 < vec.len tbl) -> (
+    let vg := tbl[p + 1];
+    let tk := tbl[p];
+    match u32 (vg >> 32) ^ gen with
+      | 0 -> (
+        match tk ^ key with
+          | 0 -> (true, u32 (vg & 0xffffffff))
+          | _ -> tbl_get_loop tbl mask2 gen key ((p + 2) & mask2)
+      )
+      | _ -> (false, 0)
+  )
+  | _ _ _ _ _ -> (false, 0)
+
+let tbl_get : ref (vec u64) -> ref (vec u32) -> u32 -> u64 -> (bool, u32) / diverge :=
+  | tbl meta base key -> match meta_get meta (base + 2) with
+    | 0 -> (false, 0)
+    | _ -> (
+      let mask := meta_get meta base;
+      let gen := meta_get meta (base + 1);
+      tbl_get_loop tbl ((mask << 1) | 1) gen key (gm_hash key mask << 1)
+    )
+
+// op: 0 = put(val_), 1 = inc (returns old), 2 = dec
+let tbl_mut_loop : mut (vec u64) -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> (bool, u32) / state, diverge :=
+  | tbl mask2 gen key val_ op p when (p < vec.len tbl) ∧ (p < 0xffffffff) ∧ (p + 1 < vec.len tbl) -> (
+    let vg := tbl[p + 1];
+    let tk := tbl[p];
+    match decide_bool (u32 (vg >> 32) = gen) with
+      | false -> (match op with
+        | 2 -> (false, 0)
+        | _ -> (
+          tbl[p] := key;
+          let nv := match op with | 1 -> u32 1 | _ -> val_;
+          tbl[p + 1] := (u64 gen << 32) | u64 nv;
+          (true, 0)
+        ))
+      | true -> (match tk ^ key with
+        | 0 -> (
+          let old := u32 (vg & 0xffffffff);
+          let nv := match op with
+            | 0 -> val_
+            | 1 -> old + 1
+            | _ -> old - 1;
+          tbl[p + 1] := (u64 gen << 32) | u64 nv;
+          (false, old)
+        )
+        | _ -> tbl_mut_loop tbl mask2 gen key val_ op ((p + 2) & mask2))
+  )
+  | _ _ _ _ _ _ _ -> (false, 0)
+
+let tbl_mut : mut (vec u64) -> mut (vec u32) -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | tbl meta base key val_ op -> (
+    (match op with
+      | 2 -> ()
+      | _ -> (
+        let mask0 := meta_get meta base;
+        let cnt0 := meta_get meta (base + 2);
+        let grow_at := meta_get meta (base + 3);
+        match decide_bool (mask0 = 0) ∨ (grow_at ≤ cnt0) with
+          | true -> grow_tbl tbl meta base
+          | false -> ()
+      ));
+    let mask := meta_get meta base;
+    match mask with
+      | 0 -> 0
+      | _ -> (
+        let gen := meta_get meta (base + 1);
+        let (added, old) := tbl_mut_loop tbl ((mask << 1) | 1) gen key val_ op (gm_hash key mask << 1);
+        (match added with
+          | false -> ()
+          | true -> meta_set meta (base + 2) (meta_get meta (base + 2) + 1));
+        old
+      )
+  )
+
+let tbl_clear : mut (vec u64) -> mut (vec u32) -> u32 -> () / state, diverge :=
+  | tbl meta base -> match meta_get meta base with
+    | 0 -> ()
+    | _ -> (
+      let g := meta_get meta (base + 1) + 1;
+      let g2 := match g with
+        | 0 -> (zero_vec64 tbl 0; u32 1)
+        | _ -> g;
+      meta_set meta (base + 1) g2;
+      meta_set meta (base + 2) 0
+    )
+
+let tag_key : u32 -> u64 -> u64 :=
+  | id key -> match id with
+    | 3 -> (key | (u64 1 << 28))
+    | 4 -> (key | (u64 2 << 28))
+    | _ -> key
+
+let {pub} fkm_clear : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id -> (
+    push_zeros32 m.fk_gm_meta 12;
+    match id with
+      | 0 -> tbl_clear m.fk_gm_c m.fk_gm_meta 0
+      | 1 -> tbl_clear m.fk_gm_o m.fk_gm_meta 4
+      | _ -> tbl_clear m.fk_gm_d m.fk_gm_meta 8
+  )
+
+let {pub} fkm_has : mut ram -> u32 -> u64 -> bool / diverge :=
+  | m id key -> (
+    let tk := tag_key id key;
+    let (ok_, _) := match id with
+      | 0 -> tbl_get m.fk_gm_c m.fk_gm_meta 0 tk
+      | 1 -> tbl_get m.fk_gm_o m.fk_gm_meta 4 tk
+      | _ -> tbl_get m.fk_gm_d m.fk_gm_meta 8 tk;
+    ok_
+  )
+
+let {pub} fkm_get : mut ram -> u32 -> u64 -> (bool, u32) / diverge :=
+  | m id key -> (
+    let tk := tag_key id key;
+    match id with
+      | 0 -> tbl_get m.fk_gm_c m.fk_gm_meta 0 tk
+      | 1 -> tbl_get m.fk_gm_o m.fk_gm_meta 4 tk
+      | _ -> tbl_get m.fk_gm_d m.fk_gm_meta 8 tk
+  )
+
+let {pub} fkm_put : mut ram -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id key val_ -> (
+    push_zeros32 m.fk_gm_meta 12;
+    let tk := tag_key id key;
+    let _ := match id with
+      | 0 -> tbl_mut m.fk_gm_c m.fk_gm_meta 0 tk val_ 0
+      | 1 -> tbl_mut m.fk_gm_o m.fk_gm_meta 4 tk val_ 0
+      | _ -> tbl_mut m.fk_gm_d m.fk_gm_meta 8 tk val_ 0;
+    ()
+  )
+
+let {pub} fkm_lcount_inc : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m d -> (
+    push_zeros32 m.fk_gm_meta 12;
+    tbl_mut m.fk_gm_d m.fk_gm_meta 8 (u64 d | (u64 2 << 28)) 0 1
+  )
+
+let {pub} fkm_open_len : mut ram -> u32 :=
+  | m -> vec.len m.fk_open_ty_v
+
+let {pub} fkm_open_push : mut ram -> u32 -> () / alloc, state, fail escape :=
+  | m d -> match vec.push d m.fk_open_ty_v with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory")
+
+let {pub} fkm_open_clear : mut ram -> () / state :=
+  | m -> (vec.truncate 0 m.fk_open_ty_v;)
+
+let {pub} fkm_close_locals : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m left_ -> match left_ < vec.len m.fk_open_ty_v with
+    | false -> ()
+    | true -> (
+      (match vec.pop m.fk_open_ty_v with
+        | some d -> (
+          let _ := tbl_mut m.fk_gm_d m.fk_gm_meta 8 (u64 d | (u64 2 << 28)) 0 2;
+          ()
+        )
+        | none -> ());
+      fkm_close_locals m left_
+    )
+
+let push_u64 : mut (vec u64) -> u64 -> () / alloc, state, fail escape :=
+  | dst v -> match vec.push v dst with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory")
+
+let push_u32 : mut (vec u32) -> u32 -> () / alloc, state, fail escape :=
+  | dst v -> match vec.push v dst with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory")
+
+let get_u64 : ref (vec u64) -> u32 -> u64 :=
+  | xs i when i < vec.len xs -> xs[i]
+  | _ _ -> 0
+
+let get_u32 : ref (vec u32) -> u32 -> u32 :=
+  | xs i when i < vec.len xs -> xs[i]
+  | _ _ -> 0
+
+let {pub} fkm_save : mut ram -> (vec u64, vec u32) / alloc, state, diverge, fail escape :=
+  | m -> (
+    let out64 := mut (vec.empty ());
+    push_u64 out64 (u64 (vec.len m.fk_gm_c));
+    push_u64 out64 (u64 (vec.len m.fk_gm_o));
+    push_u64 out64 (u64 (vec.len m.fk_gm_d));
+    append_u64_slice m.fk_gm_c 0 (vec.len m.fk_gm_c) out64;
+    append_u64_slice m.fk_gm_o 0 (vec.len m.fk_gm_o) out64;
+    append_u64_slice m.fk_gm_d 0 (vec.len m.fk_gm_d) out64;
+    let out32 := mut (vec.empty ());
+    push_u32 out32 (vec.len m.fk_gm_meta);
+    append_u32_slice m.fk_gm_meta 0 (vec.len m.fk_gm_meta) out32;
+    append_u32_slice m.fk_open_ty_v 0 (vec.len m.fk_open_ty_v) out32;
+    (out64, out32)
+  )
+
+let {pub} fkm_restore : mut ram -> (vec u64, vec u32) -> () / alloc, state, diverge, fail escape :=
+  | m (src64, src32) -> (
+    let nc := u32 (get_u64 src64 0 & 0xffffffff);
+    let no := u32 (get_u64 src64 1 & 0xffffffff);
+    let nd := u32 (get_u64 src64 2 & 0xffffffff);
+    let oc := u32 3;
+    let oo := oc + nc;
+    let od := oo + no;
+    vec.truncate 0 m.fk_gm_c;
+    vec.truncate 0 m.fk_gm_o;
+    vec.truncate 0 m.fk_gm_d;
+    append_u64_slice src64 oc oo m.fk_gm_c;
+    append_u64_slice src64 oo od m.fk_gm_o;
+    append_u64_slice src64 od (od + nd) m.fk_gm_d;
+    let nm := get_u32 src32 0;
+    vec.truncate 0 m.fk_gm_meta;
+    vec.truncate 0 m.fk_open_ty_v;
+    append_u32_slice src32 1 (1 + nm) m.fk_gm_meta;
+    append_u32_slice src32 (1 + nm) (vec.len src32) m.fk_open_ty_v;
+  )
