@@ -30,7 +30,7 @@ let env.package.lay_store_h.(
   decl_type, levelent_a, levelent_b, levelent_kind, levelent_sizeof, node_a, node_b, node_c, node_sizeof,
   node_w, row_a, row_b, row_c, row_hi, row_rep, row_sizeof, row_w, store_bare_blocks, store_decl_of_name,
   store_decls, store_format, store_level_cap, store_level_flags, store_levels, store_ndecls, store_nlevels,
-  store_nnames, store_nnodes, store_node_cap, store_nodes, store_ntasks, store_tasks, task_first, task_kind,
+  store_nnames, store_nnodes, store_node_cap, store_ntasks, store_tasks, task_first, task_kind,
   task_nctors, task_nrecs, task_ntypes, task_sizeof,
 )
 let env.package.level_h.(levels_has_param)
@@ -44,7 +44,7 @@ let env.package.reader_2.(find_name_str)
 let env.package.ref_decl.(rk_check_task)
 let env.package.ref_h.(overlay_find, rk_ctor, rk_dtor, rstore_const_lvls)
 let env.package.ref_tc_1.(rk_init)
-let env.package.store_h.(node_sup, node_tag, row_at, rows_at)
+let env.package.store_h.(node_sup, node_tag, row_at, row_get_hi, row_get_w, row_set_all)
 let env.core.result.(err, ok)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
@@ -193,18 +193,16 @@ let {pub} exportrec_level : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge
 // u64 ExportRec::reads(u32 id)  (implicit.cpp:50)
 let {pub} exportrec_reads : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m id -> (
-    let r := rows_at m (gv_g + store_nodes) (u64 id);
-    let hi := ld32 m (r + row_hi);
+    let hi := row_get_hi m id;
     (match decide_bool ((hi & hi_more) = 0) with
       | true -> ()
       | false -> (
         let e := decline m "wide recursor";
         fail e
       ));
-    let w := ld32 m (r + row_w);
+    let w := row_get_w m id;
     let sup := node_sup m w;
-    let hi2 := ld32 m (r + row_hi);
-    u64 (sup & (sup_ovf - 1)) | (u64 hi2 << (sup_bits & 63))
+    u64 (sup & (sup_ovf - 1)) | (u64 hi << (sup_bits & 63))
   )
 
 // r.field = row(child)
@@ -364,8 +362,13 @@ let exportrec_row_add : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, stat
     st32 m (r + row_w) (w | ((low | ovf) << (sup_shift & 31)));
     st32 m (self + exportrec_nnodes) (nnodes + 1);
     let at := row_at m nnodes;
-    let dst := rows_at m (gv_g + store_nodes) (u64 at);
-    memcpy m dst r row_sizeof;
+    let rw := ld32 m (r + row_w);
+    let ra := ld32 m (r + row_a);
+    let rb := ld32 m (r + row_b);
+    let rc := ld32 m (r + row_c);
+    let rhi := ld32 m (r + row_hi);
+    let rrep := ld32 m (r + row_rep);
+    row_set_all m at rw ra rb rc rhi rrep;
     vec_set32 m (self + exportrec_rows) e (at + 1);
     at
   )

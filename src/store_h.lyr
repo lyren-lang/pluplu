@@ -8,12 +8,245 @@ let env.package.lay_store_h.(
   row_c, row_rep, row_w, rows_p, store_decl_of_name, store_nodes, task_begun, task_careful, task_early,
   task_large,
 )
-let env.package.machine.(escape, ld32, ld64, ld8, ram, st32, st8)
+let env.package.machine.(declined, escape, ld32, ld64, ld8, ram, st32, st8)
 let env.core.arith.(div)
-let env.core.bool.(decide_bool, false, true)
+let env.core.array.(array, vec)
+let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u32, u64)
+let env.core.result.(err, ok)
+let env.std.(vec)
+
+// ---- Native Store.nodes (m.nodes : vec u32, 6 u32s per node; row = number * 3, base = row * 2)
+
+let nodes_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (
+      let tile : array u32 64 := [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ];
+      match vec.append tile[0..64] xs with
+        | ok _ -> nodes_zero_grow xs want
+        | err _ -> fail (declined "out of memory")
+    )
+
+let {pub} rows_reset_native : mut ram -> () / state :=
+  | m -> vec.truncate 0 m.nodes
+
+let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m _ -> vec.truncate 0 m.nodes
+
+let {pub} row_get_w : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := row << 1;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_a : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := (row << 1) + 1;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_b : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := (row << 1) + 2;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_c : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := (row << 1) + 3;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_hi : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := (row << 1) + 4;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_rep : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := (row << 1) + 5;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
+  | m row off -> (
+    let i := (row << 1) + off;
+    match true with
+      | _ when i < vec.len m.nodes -> m.nodes[i]
+      | _ -> 0
+  )
+
+let {pub} row_get_wa : mut ram -> u32 -> (u32, u32) :=
+  | m row -> (
+    let i := row << 1;
+    let i1 := i + 1;
+    match true with
+      | _ when (i < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) -> (m.nodes[i], m.nodes[i1])
+      | _ -> (0, 0)
+  )
+
+let {pub} row_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
+  | m row -> (
+    let i := row << 1;
+    let i1 := i + 1;
+    let i2 := i + 2;
+    match true with
+      | _ when (i < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes) ->
+        (m.nodes[i], m.nodes[i1], m.nodes[i2])
+      | _ -> (0, 0, 0)
+  )
+
+let {pub} row_get_wabc : mut ram -> u32 -> (u32, u32, u32, u32) :=
+  | m row -> (
+    let i := row << 1;
+    let i1 := i + 1;
+    let i2 := i + 2;
+    let i3 := i + 3;
+    match true with
+      | _ when (i < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes) ∧ (i3 < vec.len m.nodes) ->
+        (m.nodes[i], m.nodes[i1], m.nodes[i2], m.nodes[i3])
+      | _ -> (0, 0, 0, 0)
+  )
+
+let {pub} row_get_u64 : mut ram -> u32 -> u64 :=
+  | m row -> (
+    let i1 := (row << 1) + 1;
+    let i2 := i1 + 1;
+    match true with
+      | _ when (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes) ->
+        (u64 m.nodes[i1] | (u64 m.nodes[i2] << 32))
+      | _ -> 0
+  )
+
+let {pub} row_get_const_levels : mut ram -> u32 -> u64 :=
+  | m row -> (
+    let i2 := (row << 1) + 2;
+    let i3 := i2 + 1;
+    match true with
+      | _ when (i2 < vec.len m.nodes) ∧ (i3 < vec.len m.nodes) ->
+        (u64 m.nodes[i2] | (u64 m.nodes[i3] << 32))
+      | _ -> 0
+  )
+
+let {pub} row_first_copy : mut ram -> u32 -> u32 :=
+  | m row -> (
+    let i := row << 1;
+    let ir := i + 5;
+    match true with
+      | _ when (i < vec.len m.nodes) ∧ (ir < vec.len m.nodes) -> (
+        let w := m.nodes[i];
+        match w & f_copy with
+          | 0 -> row
+          | _ -> m.nodes[ir]
+      )
+      | _ -> row
+  )
+
+let {pub} row_set_field : mut ram -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m row off v -> (
+    let base := row << 1;
+    let idx := base + off;
+    (match idx < vec.len m.nodes with
+      | true -> ()
+      | false -> nodes_zero_grow m.nodes (base + 6));
+    match true with
+      | _ when idx < vec.len m.nodes -> (m.nodes[idx] := v;)
+      | _ -> ()
+  )
+
+let {pub} row_set_field_cas : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> () / state :=
+  | m late row off was v -> (
+    let idx := (row << 1) + off;
+    match late with
+      | false -> (
+        match true with
+          | _ when idx < vec.len m.nodes -> (m.nodes[idx] := v;)
+          | _ -> ()
+      )
+      | true -> (
+        match true with
+          | _ when idx < vec.len m.nodes -> (
+            let had := m.nodes[idx];
+            match decide_bool (had = was) with
+              | true -> (
+                match true with
+                  | _ when idx < vec.len m.nodes -> (m.nodes[idx] := v;)
+                  | _ -> ()
+              )
+              | false -> ()
+          )
+          | _ -> ()
+      )
+  )
+
+let {pub} row_set_wabc : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m row w a b c -> (
+    let i0 := row << 1;
+    let i5 := i0 + 5;
+    (match i5 < vec.len m.nodes with
+      | true -> ()
+      | false -> nodes_zero_grow m.nodes (i0 + 6));
+    let i1 := i0 + 1;
+    let i2 := i0 + 2;
+    let i3 := i0 + 3;
+    let i4 := i0 + 4;
+    match true with
+      | _ when (i0 < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes)
+          ∧ (i3 < vec.len m.nodes) ∧ (i4 < vec.len m.nodes) ∧ (i5 < vec.len m.nodes) -> (
+        m.nodes[i0] := w;
+        m.nodes[i1] := a;
+        m.nodes[i2] := b;
+        m.nodes[i3] := c;
+        m.nodes[i4] := 0;
+        m.nodes[i5] := 0;
+      )
+      | _ -> ()
+  )
+
+let {pub} row_set_all : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m row w a b c hi rep -> (
+    let i0 := row << 1;
+    let i5 := i0 + 5;
+    (match i5 < vec.len m.nodes with
+      | true -> ()
+      | false -> nodes_zero_grow m.nodes (i0 + 6));
+    let i1 := i0 + 1;
+    let i2 := i0 + 2;
+    let i3 := i0 + 3;
+    let i4 := i0 + 4;
+    match true with
+      | _ when (i0 < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes)
+          ∧ (i3 < vec.len m.nodes) ∧ (i4 < vec.len m.nodes) ∧ (i5 < vec.len m.nodes) -> (
+        m.nodes[i0] := w;
+        m.nodes[i1] := a;
+        m.nodes[i2] := b;
+        m.nodes[i3] := c;
+        m.nodes[i4] := hi;
+        m.nodes[i5] := rep;
+      )
+      | _ -> ()
+  )
 
 // Node Row::operator Node()  (store.h:65)
 // ret is where the result goes, a Node
@@ -134,8 +367,8 @@ let {pub} row_number : mut ram -> u32 -> u32 :=
   | _ row -> div row 3
 
 // Row* Rows::operator[](size_t row)  (store.h:188)
-let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / diverge :=
-  | m _ row -> m.cached_nodes_p + 8 * row
+let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self row -> ld64 m (self + rows_p) + 8 * row
 
 // void Rows::fetch(size_t row)  (store.h:193)
 let {pub} rows_fetch : mut ram -> u64 -> u64 -> () :=
@@ -167,10 +400,7 @@ let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, f
 
 // u32 first_copy(u32 row)  (store.h:294)
 let {pub} first_copy_1 : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m row -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 row);
-    first_copy_2 m row n
-  )
+  | m row -> row_first_copy m row
 
 // Called once by main before anything else of store.h is used: the constructors of its
 // global objects, and the first values of its variables that do not start as zero.

@@ -55,20 +55,24 @@ let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_height, decl_hint, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4,
   decl_name, decl_nlp, decl_safety, decl_sizeof, decl_type, decl_value, levelent_a, levelent_b,
   levelent_kind, levelent_sizeof, nameent_len_kind, nameent_num, nameent_pre, nameent_sizeof, nameent_str,
-  row_a, row_b, row_c, row_hi, row_rep, row_w, rows_p, store_bare_blocks, store_crefs, store_decl_cap,
+  rows_p, store_bare_blocks, store_crefs, store_decl_cap,
   store_decl_of_name, store_decls, store_dup_names, store_file_size, store_format, store_has_quot,
   store_lets, store_level_cap, store_level_flags, store_levels, store_name_cap, store_name_index,
   store_name_index_mask, store_names, store_ncrefs, store_ndecls, store_nlets, store_nlevels, store_nlines,
   store_nnames, store_nnodes, store_node_cap, store_nodes, store_ntasks, store_tasks, times_ready_at_first,
 )
 let env.package.machine.(
-  bug, ctz64, decline, escape, file_size, i32_of_u32, i64_of_u64, ld32, ld64, ld8, ldb, lit, memchr, memcmp,
-  memcpy, memset, parse_error, ram, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strlen,
-  u32_of_i32,
+  bug, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64, ld8,
+  ldb, lit, memchr, memcmp, memcpy, memset, parse_error, ram, st32, st64, st8, stack_alloc, stack_release,
+  stack_top, stb, strlen, u32_of_i32,
 )
 let env.package.reader_2.(settle_row, worker_emit_single, worker_ind_rec)
 let env.package.reader_3.(worker_claim)
-let env.package.store_h.(if_flag, name_kind, name_len, node_sup, node_tag, row_at, rows_at)
+let env.package.store_h.(
+  if_flag, name_kind, name_len, node_sup, node_tag, row_at, row_get_a, row_get_b, row_get_c,
+  row_get_field, row_get_hi, row_get_rep, row_get_w, row_get_wab, row_get_wabc, row_set_field,
+  row_set_field_cas, row_set_wabc, rows_reset_native,
+)
 
 // void bad()  (reader.cpp:40)
 let {pub} bad : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -436,10 +440,7 @@ let {pub} stall_chunk : mut ram -> u64 -> () / alloc, state, diverge, fail escap
 
 // u32 row_word(u32 id)  (reader.cpp:271)
 let {pub} row_word : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m id -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 id);
-    ld32 m (n + row_w)
-  )
+  | m id -> row_get_w m id
 
 // Row q, which another row is to be a copy of. It can be found from the moment
 // when it is in a link or in the table, and that is a few instructions before
@@ -477,8 +478,7 @@ let {pub} class_of : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail 
     let variable := match w & 15 with
       | 0 -> variable_class
       | _ -> u32 0;
-    let n := rows_at m (gv_g + store_nodes) (u64 id);
-    let rep := ld32 m (n + row_rep);
+    let rep := row_get_rep m id;
     let x := if_flag m w f_copy (id ^ rep);
     (id ^ x) | variable
   )
@@ -495,16 +495,14 @@ let {pub} is_class : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail
 let {pub} mask_of_2 : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m id w -> (
     let sup := node_sup m w;
-    let n := rows_at m (gv_g + store_nodes) (u64 id);
-    let hi := ld32 m (n + row_hi);
+    let hi := row_get_hi m id;
     u64 (sup & (sup_ovf - 1)) | (u64 hi << 22)    // SUP_BITS
   )
 
 // u64 mask_of(u32 id)  (reader.cpp:300)
 let {pub} mask_of : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m id -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 id);
-    let w := ld32 m (n + row_w);
+    let w := row_get_w m id;
     mask_of_2 m id w
   )
 
@@ -563,19 +561,16 @@ let same_order_run : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 ->
   )
 
 // if (TAG == T_PROJ) return r.a == p.ca && r.b == p.cb && is_class(r.c, p.cc);
-let same_row_proj : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m r p -> (
-    let a := ld32 m (r + row_a);
+let same_row_proj : mut ram -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a b c p -> (
     let ca := ld32 m (p + parts_ca);
     match decide_bool (a = ca) with
       | false -> false
       | true -> (
-        let b := ld32 m (r + row_b);
         let cb := ld32 m (p + parts_cb);
         match decide_bool (b = cb) with
           | false -> false
           | true -> (
-            let c := ld32 m (r + row_c);
             let cc := ld32 m (p + parts_cc);
             is_class m c cc
           )
@@ -591,16 +586,14 @@ let same_row_binder : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diver
       | true -> same_row_order m p ox (oy >> 1) 0
   )
 
-let same_row_let : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m r p ox oy -> (
-    let c := ld32 m (r + row_c);
+let same_row_let : mut ram -> u32 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m c p ox oy -> (
     let cc := ld32 m (p + parts_cc);
     let ok_c := is_class m c cc;
     match ok_c with
       | false -> false
       | true -> (
-        let c2 := ld32 m (r + row_c);
-        let oz := mask_of m c2;
+        let oz := mask_of m c;
         let inner := ld32 m (p + parts_inner);
         match decide_bool ((oz & 1) = u64 inner) with
           | false -> false
@@ -618,23 +611,20 @@ let same_row_order : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state,
   )
 
 // Parts o (reader.cpp:336); of it only x, y and z are ever set and read.
-let same_row_vars : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m tag r p -> (
-    let a := ld32 m (r + row_a);
+let same_row_vars : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m tag a b c p -> (
     let ox := mask_of m a;
-    let b := ld32 m (r + row_b);
     let oy := mask_of m b;
     match true with
       | _ when (tag = t_lam) ∨ (tag = t_pi) -> same_row_binder m p ox oy
       | _ -> match decide_bool (tag = t_let) with
-        | true -> same_row_let m r p ox oy
+        | true -> same_row_let m c p ox oy
         | false -> same_row_order m p ox oy 0
   )
 
 // the parts after the tag test
-let same_row_parts : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m tag r p -> (
-    let a := ld32 m (r + row_a);
+let same_row_parts : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m tag a b c p -> (
     let ca := ld32 m (p + parts_ca);
     let ok_a := is_class m a ca;
     match ok_a with
@@ -642,12 +632,11 @@ let same_row_parts : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverg
       | true -> match decide_bool (tag = t_mdata) with
         | true -> true
         | false -> (
-          let b := ld32 m (r + row_b);
           let cb := ld32 m (p + parts_cb);
           let ok_b := is_class m b cb;
           match ok_b with
             | false -> false
-            | true -> same_row_vars m tag r p
+            | true -> same_row_vars m tag a b c p
         )
   )
 
@@ -655,14 +644,13 @@ let same_row_parts : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverg
 // Is row q of this kind and made of these parts?
 let {pub} same_row_k : mut ram -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m tag q p -> (
-    let r := rows_at m (gv_g + store_nodes) (u64 q);
-    let w := ld32 m (r + row_w);
+    let (w, a, b, c) := row_get_wabc m q;
     let t := node_tag m w;
     match decide_bool (t = tag) with
       | false -> false
       | true -> match decide_bool (tag = t_proj) with
-        | true -> same_row_proj m r p
-        | false -> same_row_parts m tag r p
+        | true -> same_row_proj m a b c p
+        | false -> same_row_parts m tag a b c p
   )
 
 // bool same_row<11>(u32 q, const Parts* p)  (reader.cpp:330)
@@ -779,20 +767,17 @@ let {pub} copy_in_table : mut ram -> u32 -> u32 -> u64 -> u32 / alloc, state, di
   | m id hang p -> copy_in_table_k m t_mdata id hang p
 
 // The loop of copy_of over the two links of the row hang (reader.cpp:403);
-// second: link is &G.nodes[hang].c, else &G.nodes[hang].rep.
+// second: field is 3 (c), else 5 (rep).
 let copy_of_link : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m tag id hang p mine second -> (
-    let h := rows_at m (gv_g + store_nodes) (u64 hang);
-    let link := match second with
-      | true -> h + row_c
-      | false -> h + row_rep;
-    let q := ld32 m link;
+    let foff : u32 := match second with | true -> 3 | false -> 5;
+    let q := row_get_field m hang foff;
     let free := match q with
       | 0 -> in_reach m hang id
       | _ -> false;
     match free with
       | true -> (
-        st32 m link mine;
+        row_set_field m hang foff mine;
         id
       )
       | false -> copy_of_taken m tag id hang p mine second q
@@ -825,8 +810,7 @@ let copy_of_go_on : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / 
     match second with
       | true -> copy_in_table_k m tag id hang p
       | false -> (
-        let h := rows_at m (gv_g + store_nodes) (u64 hang);
-        let w := ld32 m (h + row_w);
+        let w := row_get_w m hang;
         let t := node_tag m w;
         match decide_bool (t = t_app) with
           | false -> copy_in_table_k m tag id hang p
@@ -891,28 +875,28 @@ let {pub} set_field_k : mut ram -> bool -> u64 -> u32 -> u32 -> () / alloc, stat
 let {pub} set_field : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m dst was v -> set_field_k m true dst was v
 
-// The lambda done of finish_row (reader.cpp:453): n is the row, w and hi are
+// The lambda done of finish_row (reader.cpp:453): id is the row, w and hi are
 // what it captures.
-let finish_row_done : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n w hi word -> (
+let finish_row_done : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w hi word -> (
     (match hi with
       | 0 -> ()
-      | _ -> set_field_k m late (n + row_hi) 0 hi);
-    set_field_k m late (n + row_w) w (w | word | f_ready);
+      | _ -> row_set_field_cas m late id 4 0 hi);
+    row_set_field_cas m late id 0 w (w | word | f_ready);
     true
   )
 
 // The lambda done_as (reader.cpp:459).  r: the first copy.
-let finish_row_done_as : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w hi word r -> (
+let finish_row_done_as : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w hi word r -> (
     match decide_bool (r = id) with
       | false -> (
-        set_field_k m late (n + row_rep) 0 r;
-        finish_row_done m late n w hi (word | f_copy)
+        row_set_field_cas m late id 5 0 r;
+        finish_row_done m late id w hi (word | f_copy)
       )
       | true -> (
         stall m false;
-        finish_row_done m late n w hi word
+        finish_row_done m late id w hi word
       )
   )
 
@@ -929,25 +913,25 @@ let parts_put : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 
   )
 
 // case T_BVAR  (reader.cpp:468)
-let finish_row_bvar : mut ram -> bool -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n w a -> (
+let finish_row_bvar : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a -> (
     match a < sup_bits with
       | true -> (
         let one : u32 := 1;
-        finish_row_done m late n w 0 (one << ((sup_shift + a) & 31))
+        finish_row_done m late id w 0 (one << ((sup_shift + a) & 31))
       )
       | false -> (
         let one : u32 := 1;
         let hi := match a < sup_known with
           | true -> one << ((a - sup_bits) & 31)
           | false -> hi_more;
-        finish_row_done m late n w hi 0x80000000    // SUP_OVF << SUP_SHIFT
+        finish_row_done m late id w hi 0x80000000    // SUP_OVF << SUP_SHIFT
       )
   )
 
 // case T_SORT
-let finish_row_sort : mut ram -> bool -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n w a -> (
+let finish_row_sort : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a -> (
     let flags := ld64 m (gv_g + store_level_flags);
     let f := get_field m (flags + u64 a);
     match decide_bool ((f & lv_ready) = 0) with
@@ -956,7 +940,7 @@ let finish_row_sort : mut ram -> bool -> u64 -> u32 -> u32 -> bool / alloc, stat
         let word := match decide_bool ((f & lv_param) = 0) with
           | true -> u32 0
           | false -> f_lparam;
-        finish_row_done m late n w 0 word
+        finish_row_done m late id w 0 word
       )
   )
 
@@ -975,8 +959,8 @@ let finish_row_levels : mut ram -> u64 -> u32 -> u8 -> u8 -> (u8, u8) / alloc, s
   )
 
 // case T_CONST
-let finish_row_const : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n w b c -> (
+let finish_row_const : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w b c -> (
     let us := u64 b | (u64 c << 32);
     let (all_, any_) := finish_row_levels m us 1 lv_ready 0;
     match all_ with
@@ -985,13 +969,13 @@ let finish_row_const : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> bool / all
         let word := match decide_bool ((any_ & lv_param) = 0) with
           | true -> u32 0
           | false -> f_lparam;
-        finish_row_done m late n w 0 word
+        finish_row_done m late id w 0 word
       )
   )
 
 // case T_APP, the parts and the first copy
-let finish_row_app_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b x y hi at -> (
+let finish_row_app_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b x y hi at -> (
     let ca := class_of m a x;
     let cb := class_of m b y;
     let mx := mask_of_2 m a x;
@@ -1002,30 +986,28 @@ let finish_row_app_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> 
     let hang := newest m ca cb;
     let r := copy_of_k m t_app id hang p;
     stack_release m top;
-    finish_row_done_as m late n id w hi at r
+    finish_row_done_as m late id w hi at r
   )
 
 // if (UNLIKELY(at >> 31)) of case T_APP
-let finish_row_app_far : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b x y -> (
+let finish_row_app_far : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b x y -> (
     let at := (x | y) & (f_lparam | 0xFFFFFE00);    // F_LPARAM | MASK
     match at >> 31 with
-      | 0 -> finish_row_app_copy m late n id w a b x y 0 at
+      | 0 -> finish_row_app_copy m late id w a b x y 0 at
       | _ -> (
-        let na := rows_at m (gv_g + store_nodes) (u64 a);
-        let ha := ld32 m (na + row_hi);
-        let nb := rows_at m (gv_g + store_nodes) (u64 b);
-        let hb := ld32 m (nb + row_hi);
+        let ha := row_get_hi m a;
+        let hb := row_get_hi m b;
         let hi := ha | hb;
         match decide_bool ((hi & hi_more) = 0) with
-          | false -> finish_row_done m late n w hi at
-          | true -> finish_row_app_copy m late n id w a b x y hi at
+          | false -> finish_row_done m late id w hi at
+          | true -> finish_row_app_copy m late id w a b x y hi at
       )
   )
 
 // case T_APP
-let finish_row_app : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b -> (
+let finish_row_app : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b -> (
     let x := row_word m a;
     let y := row_word m b;
     match decide_bool ((x & y & f_ready) = 0) with
@@ -1033,14 +1015,14 @@ let finish_row_app : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> bool 
       | false -> (
         let at := (x | y) & (f_lparam | 0xFFFFFE00);
         match at < 512 with    // 1u << SUP_SHIFT
-          | true -> finish_row_done m late n w 0 at
-          | false -> finish_row_app_far m late n id w a b x y
+          | true -> finish_row_done m late id w 0 at
+          | false -> finish_row_app_far m late id w a b x y
       )
   )
 
 // case T_LAM, T_PI with a part that reads beyond the known variables, or not
-let finish_row_binder_vars : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b x y mx my -> (
+let finish_row_binder_vars : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b x y mx my -> (
     let flags := (x | y) & f_lparam;
     let more : u64 := 0x20000000000000;    // (u64)HI_MORE << SUP_BITS
     match decide_bool (((mx | my) & more) = 0) with
@@ -1049,17 +1031,17 @@ let finish_row_binder_vars : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 
         let mm := mx | ((my & ~more) >> 1) | more | ((my & more) >> 1);
         let hi := u32 ((mm >> 22) & 0xffffffff);
         let low := u32 (mm & 4194303);    // SUP_OVF - 1
-        finish_row_done m late n w hi (flags | ((low | sup_ovf) << 9))
+        finish_row_done m late id w hi (flags | ((low | sup_ovf) << 9))
       )
-      | true -> finish_row_binder_near m late n id w a b x y mx my
+      | true -> finish_row_binder_near m late id w a b x y mx my
   )
 
-let finish_row_binder_near : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b x y mx my -> (
+let finish_row_binder_near : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b x y mx my -> (
     let flags := (x | y) & f_lparam;
     let mm := mx | (my >> 1);
     match mm with
-      | 0 -> finish_row_done m late n w 0 flags
+      | 0 -> finish_row_done m late id w 0 flags
       | _ -> (
         let hi := u32 ((mm >> 22) & 0xffffffff);
         let low := u32 (mm & 4194303);
@@ -1067,12 +1049,12 @@ let finish_row_binder_near : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 
           | 0 -> u32 0
           | _ -> sup_ovf;
         let at := flags | ((low | ovf) << 9);
-        finish_row_binder_copy m late n id w a b x y mx my hi at
+        finish_row_binder_copy m late id w a b x y mx my hi at
       )
   )
 
-let finish_row_binder_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b x y mx my hi at -> (
+let finish_row_binder_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b x y mx my hi at -> (
     let ca := class_of m a x;
     let cb := class_of m b y;
     let top := stack_top m;
@@ -1085,12 +1067,12 @@ let finish_row_binder_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 
       | false -> t_pi;
     let r := copy_of_k m kind id hang p;
     stack_release m top;
-    finish_row_done_as m late n id w hi at r
+    finish_row_done_as m late id w hi at r
   )
 
 // case T_LAM: case T_PI
-let finish_row_binder : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b -> (
+let finish_row_binder : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b -> (
     let x := row_word m a;
     let y := row_word m b;
     match decide_bool ((x & y & f_ready) = 0) with
@@ -1098,13 +1080,13 @@ let finish_row_binder : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> bo
       | false -> (
         let mx := mask_of_2 m a x;
         let my := mask_of_2 m b y;
-        finish_row_binder_vars m late n id w a b x y mx my
+        finish_row_binder_vars m late id w a b x y mx my
       )
   )
 
 // case T_LET, the first copy
-let finish_row_let_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b mx my mz c hi at -> (
+let finish_row_let_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b mx my mz c hi at -> (
     let x := row_word m a;
     let y := row_word m b;
     let z := row_word m c;
@@ -1118,23 +1100,23 @@ let finish_row_let_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> 
     let hang := newest m ab cc;
     let r := copy_of_k m t_let id hang p;
     stack_release m top;
-    finish_row_done_as m late n id w hi at r
+    finish_row_done_as m late id w hi at r
   )
 
-let finish_row_let_vars : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b c flags mx my mz -> (
+let finish_row_let_vars : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b c flags mx my mz -> (
     let more : u64 := 0x20000000000000;
     match decide_bool (((mx | my | mz) & more) = 0) with
       | false -> (
         let mm := mx | my | ((mz & ~more) >> 1) | more | ((mz & more) >> 1);
         let hi := u32 ((mm >> 22) & 0xffffffff);
         let low := u32 (mm & 4194303);
-        finish_row_done m late n w hi (flags | ((low | sup_ovf) << 9))
+        finish_row_done m late id w hi (flags | ((low | sup_ovf) << 9))
       )
       | true -> (
         let mm := mx | my | (mz >> 1);
         match mm with
-          | 0 -> finish_row_done m late n w 0 flags
+          | 0 -> finish_row_done m late id w 0 flags
           | _ -> (
             let hi := u32 ((mm >> 22) & 0xffffffff);
             let low := u32 (mm & 4194303);
@@ -1142,14 +1124,14 @@ let finish_row_let_vars : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> 
               | 0 -> u32 0
               | _ -> sup_ovf;
             let at := flags | ((low | ovf) << 9);
-            finish_row_let_copy m late n id w a b mx my mz c hi at
+            finish_row_let_copy m late id w a b mx my mz c hi at
           )
       )
   )
 
 // case T_LET
-let finish_row_let : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b c -> (
+let finish_row_let : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b c -> (
     let x := row_word m a;
     let y := row_word m b;
     let z := row_word m c;
@@ -1160,41 +1142,40 @@ let finish_row_let : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -
         let my := mask_of_2 m b y;
         let mz := mask_of_2 m c z;
         let flags := (x | y | z) & f_lparam;
-        finish_row_let_vars m late n id w a b c flags mx my mz
+        finish_row_let_vars m late id w a b c flags mx my mz
       )
   )
 
 // case T_PROJ, the first copy
-let finish_row_proj_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b c x hi at -> (
+let finish_row_proj_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b c x hi at -> (
     let cc := class_of m c x;
     let top := stack_top m;
     let p := stack_alloc m parts_sizeof;
     parts_put m p a b cc 0 0 0 0;
     let r := copy_of_k m t_proj id cc p;
     stack_release m top;
-    finish_row_done_as m late n id w hi at r
+    finish_row_done_as m late id w hi at r
   )
 
 // case T_PROJ
-let finish_row_proj : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a b c -> (
+let finish_row_proj : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a b c -> (
     let x := row_word m c;
     match decide_bool ((x & f_ready) = 0) with
       | true -> false
       | false -> (
         let at := x & (f_lparam | 0xFFFFFE00);
-        let nc := rows_at m (gv_g + store_nodes) (u64 c);
-        let hi := ld32 m (nc + row_hi);
+        let hi := row_get_hi m c;
         match true with
-          | _ when (at < 512) ∨ ¬((hi & hi_more) = 0) -> finish_row_done m late n w hi at
-          | _ -> finish_row_proj_copy m late n id w a b c x hi at
+          | _ when (at < 512) ∨ ¬((hi & hi_more) = 0) -> finish_row_done m late id w hi at
+          | _ -> finish_row_proj_copy m late id w a b c x hi at
       )
   )
 
 // case T_MDATA, the first copy
-let finish_row_mdata_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a x hi -> (
+let finish_row_mdata_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a x hi -> (
     let at := x & (f_lparam | 0xFFFFFE00);
     let ca := class_of m a x;
     let top := stack_top m;
@@ -1202,22 +1183,21 @@ let finish_row_mdata_copy : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> u32 -
     parts_put m p ca 0 0 0 0 0 0;
     let r := copy_of_k m t_mdata id ca p;
     stack_release m top;
-    finish_row_done_as m late n id w hi at r
+    finish_row_done_as m late id w hi at r
   )
 
 // case T_MDATA
-let finish_row_mdata : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m late n id w a -> (
+let finish_row_mdata : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m late id w a -> (
     let x := row_word m a;
     match decide_bool ((x & f_ready) = 0) with
       | true -> false
       | false -> (
         let at := x & (f_lparam | 0xFFFFFE00);
-        let na := rows_at m (gv_g + store_nodes) (u64 a);
-        let hi := ld32 m (na + row_hi);
+        let hi := row_get_hi m a;
         match true with
-          | _ when (at < 512) ∨ ¬((hi & hi_more) = 0) -> finish_row_done m late n w hi at
-          | _ -> finish_row_mdata_copy m late n id w a x hi
+          | _ when (at < 512) ∨ ¬((hi & hi_more) = 0) -> finish_row_done m late id w hi at
+          | _ -> finish_row_mdata_copy m late id w a x hi
       )
   )
 
@@ -1226,19 +1206,18 @@ let finish_row_mdata : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> bool / all
 // template <bool LATE> bool finish_row(u32 id, u32 w, u32 a, u32 b, u32 c), LATE as a parameter
 let {pub} finish_row_k : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b c -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 id);
     let tag := w & 15;
     match tag with
-      | 0 -> finish_row_bvar m late n w a          // T_BVAR
-      | 1 -> finish_row_sort m late n w a          // T_SORT
-      | 2 -> finish_row_const m late n w b c       // T_CONST
-      | 3 -> finish_row_app m late n id w a b      // T_APP
-      | 4 -> finish_row_binder m late n id w a b   // T_LAM
-      | 5 -> finish_row_binder m late n id w a b   // T_PI
-      | 6 -> finish_row_let m late n id w a b c    // T_LET
-      | 7 -> finish_row_proj m late n id w a b c   // T_PROJ
-      | 11 -> finish_row_mdata m late n id w a     // T_MDATA
-      | _ -> finish_row_done m late n w 0 0        // literals
+      | 0 -> finish_row_bvar m late id w a          // T_BVAR
+      | 1 -> finish_row_sort m late id w a          // T_SORT
+      | 2 -> finish_row_const m late id w b c       // T_CONST
+      | 3 -> finish_row_app m late id w a b         // T_APP
+      | 4 -> finish_row_binder m late id w a b      // T_LAM
+      | 5 -> finish_row_binder m late id w a b      // T_PI
+      | 6 -> finish_row_let m late id w a b c       // T_LET
+      | 7 -> finish_row_proj m late id w a b c      // T_PROJ
+      | 11 -> finish_row_mdata m late id w a        // T_MDATA
+      | _ -> finish_row_done m late id w 0 0        // literals
   )
 
 // bool finish_row<false>(u32 id, u32 w, u32 a, u32 b, u32 c)  (reader.cpp:446)
@@ -1266,19 +1245,13 @@ let {pub} same_order : mut ram -> u32 -> u32 -> u32 -> u32 -> bool / alloc, stat
   | m x y p q -> same_order_parts m (u64 x) (u64 y) 0 (u64 p) (u64 q) 0
 
 // u32 word_in(const Rows nodes, u32 id)  (reader.cpp:578)
-// nodes is the address of a const Rows (passed by value in C++)
 let {pub} word_in : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes id -> (
-    let n := rows_at m nodes (u64 id);
-    ld32 m (n + row_w)
-  )
+  | m _ id -> row_get_w m id
 
 // u32 class_in(const Rows nodes, u32 id, u32 w)  (reader.cpp:579)
-// nodes is the address of a const Rows (passed by value in C++)
 let {pub} class_in : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes id w -> (
-    let n := rows_at m nodes (u64 id);
-    let rep := ld32 m (n + row_rep);
+  | m _ id w -> (
+    let rep := row_get_rep m id;
     let c := match decide_bool ((w & f_copy) = 0) with
       | true -> id
       | false -> rep;
@@ -1353,14 +1326,11 @@ let same_in_vars : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u
 // template <u32 TAG> bool same_in(...), TAG as a parameter
 let {pub} same_in_k : mut ram -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m tag nodes q ca cb x y -> (
-    let r := rows_at m nodes (u64 q);
-    let rw := ld32 m (r + row_w);
+    let (rw, a, b) := row_get_wab m q;
     let t := node_tag m rw;
     match decide_bool (t = tag) with
       | false -> false
       | true -> (
-        let a := ld32 m (r + row_a);
-        let b := ld32 m (r + row_b);
         let v := word_in m nodes a;
         let w := word_in m nodes b;
         let ka := class_in m nodes a v;
@@ -1381,7 +1351,7 @@ let {pub} same_in : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / 
 let store_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     st64 m (self + store_nodes + rows_p) 0;
-    m.cached_nodes_p := 0;
+    rows_reset_native m;
     st32 m (self + store_nnodes) 0;
     st32 m (self + store_node_cap) 0;
     st64 m (self + store_names) 0;
@@ -1647,15 +1617,15 @@ let {pub} reader_init : mut ram -> () / alloc, state, diverge, fail escape :=
 // the others with TAG as their first parameter.
 
 // One link of copy_in, in h.rep or h.c: the row to give, or NONE to go on.  (reader.cpp:613-627)
-let copy_in_link : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes slot hang mine id ca cb x y tag -> (
-    let q := ld32 m slot;
+let copy_in_link : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m nodes foff hang mine id ca cb x y tag -> (
+    let q := row_get_field m hang foff;
     let hung := match q with
       | 0 -> in_reach m hang id
       | _ -> false;
     match hung with
       | true -> (
-        st32 m slot mine;
+        row_set_field m hang foff mine;
         id
       )
       | false -> (
@@ -1692,16 +1662,14 @@ let copy_in_hang : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u
       | true -> parts_mark m tag ca cb 0 0 (u64 x) (u64 y)
       | false -> parts_mark m tag ca cb 0 (y & 1) (u64 x) (u64 (y >> 1));
     let mine := make_link m hang id mark;
-    let base := ld64 m (nodes + rows_p);
-    let h := base + 8 * u64 hang;
-    let first := copy_in_link m nodes (h + row_rep) hang mine id ca cb x y tag;
+    let first := copy_in_link m nodes 5 hang mine id ca cb x y tag;
     match decide_bool (first = none_) with
       | false -> first
       | true -> (
-        let hw := ld32 m (h + row_w);
+        let hw := row_get_w m hang;
         let ht := node_tag m hw;
         match decide_bool (ht = t_app) with
-          | true -> copy_in_link m nodes (h + row_c) hang mine id ca cb x y tag
+          | true -> copy_in_link m nodes 3 hang mine id ca cb x y tag
           | false -> none_
       )
   )
@@ -1724,14 +1692,14 @@ let {pub} copy_in : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / a
   | m nodes id ca cb x y -> copy_in_k m t_pi nodes id ca cb x y
 
 // the body of finish_in's "if (reads)"  (reader.cpp:637-643): the word, with F_COPY if it is a copy
-let finish_in_copy : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes n id a b v w x y tag late word -> (
+let finish_in_copy : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m nodes id a b v w x y tag late word -> (
     let cb := class_in m nodes b w;
     let ca := class_in m nodes a v;
     let r := copy_in_k m tag nodes id ca cb x y;
     match decide_bool (r = id) with
       | false -> (
-        set_field_k m late (n + row_rep) 0 r;
+        row_set_field_cas m late id 5 0 r;
         word | f_copy
       )
       | true -> (
@@ -1742,7 +1710,7 @@ let finish_in_copy : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 ->
 
 // finish_in<TAG, LATE>  (reader.cpp:633), TAG and LATE as values
 let {pub} finish_in_k : mut ram -> u32 -> bool -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m tag late nodes n id a b v w -> (
+  | m tag late nodes _ id a b v w -> (
     let x := v >> sup_shift;
     let y := w >> sup_shift;
     let reads := match decide_bool (tag = t_app) with
@@ -1751,8 +1719,8 @@ let {pub} finish_in_k : mut ram -> u32 -> bool -> u64 -> u64 -> u32 -> u32 -> u3
     let word := ((v | w) & f_lparam) | (reads << (sup_shift & 31)) | tag | f_ready;
     let done_word := match reads with
       | 0 -> word
-      | _ -> finish_in_copy m nodes n id a b v w x y tag late word;
-    set_field_k m late (n + row_w) tag done_word
+      | _ -> finish_in_copy m nodes id a b v w x y tag late word;
+    row_set_field_cas m late id 0 tag done_word
   )
 
 // void finish_in<5, true>(const Rows nodes, Row* n, u32 id, u32 a, u32 b, u32 v, u32 w)  (reader.cpp:633)
@@ -1762,8 +1730,8 @@ let {pub} finish_in : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -
 
 // The quick way of finish for an application or a binder  (reader.cpp:654-662):
 // 0 false (a part is not ready), 1 true (done), 2 go on to finish_other
-let finish_quick : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes n id kind a b late -> (
+let finish_quick : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m nodes id kind a b late -> (
     let v := word_in m nodes a;
     let w := word_in m nodes b;
     match v & w & f_ready with
@@ -1772,7 +1740,7 @@ let finish_quick : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> 
         | false -> 2
         | true -> (
           // finish_in<T_APP>, <T_LAM> or <T_PI>: kind is the tag
-          finish_in_k m kind late nodes n id a b v w;
+          finish_in_k m kind late nodes 0 id a b v w;
           1
         )
   )
@@ -1780,13 +1748,7 @@ let finish_quick : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> 
 // finish<LATE>(const Rows nodes, u32 id)  (reader.cpp:648), LATE as a value
 let {pub} finish_k : mut ram -> bool -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late nodes id -> (
-    let base := ld64 m (nodes + rows_p);
-    let n := base + 8 * u64 id;
-    let kind := match late with
-      | true -> word_in m nodes id
-      | false -> ld32 m (n + row_w);
-    let a := ld32 m (n + row_a);
-    let b := ld32 m (n + row_b);
+    let (kind, a, b, c) := row_get_wabc m id;
     // another thread has been here for a row that is made of this one
     let been := match late with
       | false -> false
@@ -1797,20 +1759,13 @@ let {pub} finish_k : mut ram -> bool -> u64 -> u32 -> bool / alloc, state, diver
       | true -> true
       | false -> (
         let quick := match (kind - t_app) ≤ (t_pi - t_app) with
-          | true -> finish_quick m nodes n id kind a b late
+          | true -> finish_quick m nodes id kind a b late
           | false -> u32 2;
         match quick with
           | 0 -> false
           | 1 -> true
-          | _ -> finish_rest m n id kind a b late
+          | _ -> finish_other_k m late id kind a b c
       )
-  )
-
-// finish_other<LATE>(id, kind, a, b, n.c)  (reader.cpp:664)
-let finish_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m n id kind a b late -> (
-    let c := ld32 m (n + row_c);
-    finish_other_k m late id kind a b c
   )
 
 // bool finish<true>(const Rows nodes, u32 id)  (reader.cpp:648)
@@ -2190,17 +2145,32 @@ let {pub} worker_keep_str : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, 
     p
   )
 
+// Native m.t file-offset variant of worker_keep_str
+let {pub} worker_keep_str_file : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self off n -> (
+    (match 0x3FFFFFFF < n with
+      | true -> (
+        let e := decline m "string too long";
+        fail e
+      )
+      | false -> ());
+    let p := arena_alloc m (self + worker_arena) (4 + n + 1);
+    st32 m (p + str_len) (u32 (n & 0xffffffff));
+    (match n with
+      | 0 -> ()
+      | _ -> (
+        let _ := file_copy_into m (p + str_s) off n;
+        ()
+      ));
+    p
+  )
+
 // void Worker::put(u64 ie, u32 w, u32 a, u32 b, u32 c)  (reader.cpp:918)
 let {pub} worker_put : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ie w a b c -> (
     worker_define m self 2 ie;
     let row_ := row_at m (u32 (ie & 0xffffffff));
-    let base := ld64 m (gv_g + store_nodes + rows_p);
-    let n := base + 8 * u64 row_;
-    st32 m (n + row_a) a;
-    st32 m (n + row_b) b;
-    st32 m (n + row_c) c;
-    st32 m (n + row_w) w   // the prefetches of an application's or binder's parts are nothing
+    row_set_wabc m row_ w a b c
   )
 
 // the loop of finish_rows, from row  (reader.cpp:937-939)
@@ -2330,6 +2300,41 @@ let {pub} worker_put_nat : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, st
       | false -> worker_put_nat_big m self ie d len_
   )
 
+let worker_skip_zeros_file : mut ram -> u64 -> u64 -> (u64, u64) / diverge :=
+  | m off n -> match 1 < n with
+    | false -> (off, n)
+    | true -> match file_ld8 m off with
+      | 48 -> worker_skip_zeros_file m (off + 1) (n - 1)
+      | _ -> (off, n)
+
+let worker_decimal_file : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :=
+  | m off n i v -> match i < n with
+    | false -> v
+    | true -> (
+      let d := u64 (file_ld8 m (off + i) - 48);
+      worker_decimal_file m off n (i + 1) (v * 10 + d)
+    )
+
+// Native m.t file-offset variant of worker_put_nat
+let {pub} worker_put_nat_file : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self ie off n -> (
+    let ck := ld64 m (self + worker_ck);
+    vec_push64 m (ck + chunk_crefs) ((ie << 32) | u64 cref_nat);
+    let (d, len_) := worker_skip_zeros_file m off n;
+    match len_ ≤ 19 with
+      | true -> (
+        let v := worker_decimal_file m d len_ 0 0;
+        worker_put m self ie t_nat (u32 (v & 0xffffffff)) (u32 (v >> 32)) 0
+      )
+      | false -> (
+        let top := stack_top m;
+        let tmp := stack_alloc m len_;
+        let _ := file_copy_into m tmp d len_;
+        worker_put_nat_big m self ie tmp len_;
+        stack_release m top
+      )
+  )
+
 // void Worker::index_later(u32 id, u64 h)  (reader.cpp:986)
 let {pub} worker_index_later : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self id h -> (
@@ -2445,6 +2450,31 @@ let {pub} worker_put_name_num : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> ()
         worker_index_later m self (u32 (in_ & 0xffffffff)) h
       )
       | false -> worker_put_name_big m self e in_ pre digits n
+  )
+
+// Native m.t file-offset variant of worker_put_name_num
+let {pub} worker_put_name_num_file : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self in_ pre off n -> (
+    worker_ref m self 0 (u64 pre);
+    worker_define m self 0 in_;
+    let names := ld64 m (gv_g + store_names);
+    let e := names + in_ * nameent_sizeof;
+    st32 m (e + nameent_pre) pre;
+    match n ≤ 19 with
+      | true -> (
+        let v := worker_decimal_file m off n 0 0;
+        st32 m (e + nameent_len_kind) (nk_num << 30);
+        st64 m (e + nameent_num) v;
+        let h := name_key_hash m pre nk_num 0 0 v;
+        worker_index_later m self (u32 (in_ & 0xffffffff)) h
+      )
+      | false -> (
+        let k := worker_keep_str_file m self off n;
+        st32 m (e + nameent_len_kind) (u32 (n & 0xffffffff) | (nk_bignum << 30));
+        st64 m (e + nameent_str) (k + str_s);
+        let h := name_key_hash m pre nk_bignum (k + str_s) n 0;
+        worker_index_later m self (u32 (in_ & 0xffffffff)) h
+      )
   )
 
 // void Worker::put_level(u64 il, u32 kind, u32 a, u32 b)  (reader.cpp:1039)

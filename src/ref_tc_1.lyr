@@ -46,8 +46,8 @@ let env.package.lay_ref_h.(
 )
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4, decl_name, decl_nlp,
-  decl_safety, decl_sizeof, decl_task, decl_value, node_a, node_b, node_c, node_sizeof, row_b, row_c, row_w,
-  store_decls, store_nnames, store_nodes,
+  decl_safety, decl_sizeof, decl_task, decl_value, node_a, node_b, node_c, node_sizeof,
+  store_decls, store_nnames,
 )
 let env.package.lay_wk_h.(
   wellknown_a, wellknown_array_mk, wellknown_bool_false, wellknown_bool_true, wellknown_bytearray,
@@ -84,7 +84,7 @@ let env.package.ref_term.(
   rstore_mk_bvar, rstore_mk_bytes, rstore_mk_const, rstore_mk_nat, rstore_mk_nat_u64, rstore_mk_proj,
   rstore_mk_rev_app, rstore_mk_sort, rstore_nat_value, rstore_new_local, rstore_reset,
 )
-let env.package.store_h.(node_tag, rows_at, store_decl_at)
+let env.package.store_h.(node_tag, row_get_b, row_get_c, row_get_w, store_decl_at)
 
 // u64 nat_size_in_bytes(const BN* b)  (ref_tc.cpp:16)
 let {pub} ref_tc_nat_size_in_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
@@ -2729,8 +2729,7 @@ let rk_unfold_definition_core_plain : mut ram -> u64 -> u32 -> u64 -> u64 -> boo
       | false -> false
       | true -> (
         let val_ := ld32 m (d + decl_value);
-        let row := rows_at m (gv_g + store_nodes) (u64 val_);
-        let w := ld32 m (row + row_w);
+        let w := row_get_w m val_;
         let tg := node_tag m w;
         decide_bool (tg = t_let)
       );
@@ -2778,8 +2777,7 @@ let rk_unfold_definition_core_do : mut ram -> u64 -> u32 -> u32 -> u32 / clock, 
     let st := self + rk_s;
     let stk := self + rk_stk;
     rk_tick m self;
-    let let_ := rows_at m (gv_g + store_nodes) (u64 row);
-    let lb := ld32 m (let_ + row_b);
+    let lb := row_get_b m row;
     let val_ := rstore_import m st lb;
     let n0 := vec_len m stk;
     let x := match decide_bool (n0 = base) with
@@ -2790,9 +2788,8 @@ let rk_unfold_definition_core_do : mut ram -> u64 -> u32 -> u32 -> u32 / clock, 
         rstore_instantiate_rev m st val_ (dp + u64 base * 4) (n1 - base)
       );
     vec_push32 m stk x;
-    let next_ := ld32 m (let_ + row_c);
-    let p := rows_at m (gv_g + store_nodes) (u64 next_);
-    let w := ld32 m (p + row_w);
+    let next_ := row_get_c m row;
+    let w := row_get_w m next_;
     let tg := node_tag m w;
     match decide_bool (tg = t_let) with
       | true -> rk_unfold_definition_core_do m self base next_

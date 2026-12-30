@@ -29,7 +29,7 @@ let env.package.lay_ref_h.(
   rstore_names, rstore_names_matter, rstore_shift_d, rstore_shift_start, rstore_sub, rstore_sub_n,
   rstore_sub_rev, rstore_sub_start, rstore_when_long, rstorebinders_fv, rstorebinders_types,
 )
-let env.package.lay_store_h.(node_a, node_b, node_c, node_sizeof, node_w, store_nodes)
+let env.package.lay_store_h.(node_a, node_b, node_c, node_sizeof, node_w)
 let env.package.level.(
   levels_begin_subst, levels_import, levels_init, levels_reset, levels_subst, names_reset,
 )
@@ -44,7 +44,7 @@ let env.package.ref_h.(
   rstore_has_loose_bvars, rstore_has_lparam, rstore_is_app, rstore_lbr, rstore_local, rstore_nat_big,
   rstore_nat_is_small, rstore_nat_small, rstore_tag,
 )
-let env.package.store_h.(const_levels, node_ptr, node_tag, node_u64, row_to_node, rows_at)
+let env.package.store_h.(node_tag, row_get_const_levels, row_get_u64, row_get_wabc)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
@@ -2160,9 +2160,9 @@ let rstore_import_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / al
     )
 
 // case T_CONST of import (ref_term.cpp:748-761)
-let rstore_import_const : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
-  | m self g -> (
-    let gl := const_levels m g;
+let rstore_import_const : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self gid name -> (
+    let gl := row_get_const_levels m gid;
     let k := ld32 m gl;
     let top := stack_top m;
     let tmp := stack_alloc m (8 * 4);
@@ -2175,20 +2175,16 @@ let rstore_import_const : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, di
       )
       | false -> tmp;
     rstore_import_levels m self gl out_ k 0;
-    let name := ld32 m (g + node_a);
     let r := rstore_mk_const m self name out_ k;
     vec_dtor m bigv;
     stack_release m top;
     r
   )
 
-// the switch of import (ref_term.cpp:745-790); g is the copy of the export's node
-let rstore_import_switch : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
-  | m self gid g -> (
-    let gw := ld32 m (g + node_w);
-    let ga := ld32 m (g + node_a);
-    let gb := ld32 m (g + node_b);
-    let gc := ld32 m (g + node_c);
+// the switch of import (ref_term.cpp:745-790)
+let rstore_import_switch : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self gid -> (
+    let (gw, ga, gb, gc) := row_get_wabc m gid;
     let tg := node_tag m gw;
     match tg with
       | 0 -> rstore_mk_bvar m self ga   // T_BVAR
@@ -2196,7 +2192,7 @@ let rstore_import_switch : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, s
         let l := levels_import m (self + rstore_lv) ga;
         rstore_mk_sort m self l
       )
-      | 2 -> rstore_import_const m self g   // T_CONST
+      | 2 -> rstore_import_const m self gid ga   // T_CONST
       | 3 -> (   // T_APP
         let a := rstore_import m self ga;
         let b := rstore_import m self gb;
@@ -2224,22 +2220,17 @@ let rstore_import_switch : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, s
       )
       | 8 -> (   // T_NAT
         let bigv := gw & f_x;
+        let v := row_get_u64 m gid;
         match bigv with
-          | 0 -> (
-            let v := node_u64 m g;
-            rstore_mk_nat_u64 m self v
-          )
-          | _ -> (
-            let p := node_ptr m g;
-            rstore_mk_nat m self p
-          )
+          | 0 -> rstore_mk_nat_u64 m self v
+          | _ -> rstore_mk_nat m self v
       )
       | 9 -> (   // T_STR
-        let p := node_ptr m g;
+        let p := row_get_u64 m gid;
         rstore_mk_str m self p
       )
       | 10 -> (   // T_BYTES
-        let p := node_ptr m g;
+        let p := row_get_u64 m gid;
         rstore_mk_bytes m self p
       )
       | 11 -> (   // T_MDATA
@@ -2264,13 +2255,8 @@ let {pub} rstore_import : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, di
     match hit with
       | 0 -> (
         stack_enter m;
-        let top := stack_top m;
-        let g := stack_alloc m node_sizeof;
-        let row_at_ := rows_at m (gv_g + store_nodes) (u64 gid);
-        row_to_node m row_at_ g;
-        let r := rstore_import_switch m self gid g;
+        let r := rstore_import_switch m self gid;
         genmap_put m (self + rstore_imp) (u64 gid) r;
-        stack_release m top;
         stack_leave m;
         r
       )

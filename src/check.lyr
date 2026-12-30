@@ -19,6 +19,7 @@ let env.package.fast_eval.(faststats_print, fk_init, fk_start_over)
 let env.package.fast_h.(faststats_add, faststats_ctor, fk_ctor, fk_totals)
 let env.package.fast_info.(forget_const_info, forget_const_infos)
 let env.package.fast_tc.(fk_check_block, fk_check_decl)
+let env.package.fk_val.(val_restore_tiers, val_save_tiers)
 let env.package.globals.(
   gv_block_in_doubt_known, gv_check_meanwhile_m, gv_early_begin_needed, gv_early_begin_seen, gv_g,
   gv_g_alone, gv_g_alone_until, gv_g_at_long, gv_g_backwards, gv_g_both, gv_g_declined, gv_g_early,
@@ -51,9 +52,9 @@ let env.package.lay_ref_h.(
   rstore_most, rstore_when_long,
 )
 let env.package.lay_store_h.(
-  decl_kind, decl_name, decl_safety, decl_sizeof, decl_task, meanwhile_run, meanwhile_step, row_a, row_b,
+  decl_kind, decl_name, decl_safety, decl_sizeof, decl_task, meanwhile_run, meanwhile_step,
   store_bare_blocks, store_decl_cap, store_decl_of_name, store_decls, store_dup_names, store_format,
-  store_has_quot, store_ndecls, store_nnodes, store_nodes, store_ntasks, store_tasks, task_begun,
+  store_has_quot, store_ndecls, store_nnodes, store_ntasks, store_tasks, task_begun,
   task_careful, task_early, task_first, task_kind, task_large, task_nctors, task_nrecs, task_ntypes,
   task_rows_end, task_sizeof, times_early,
 )
@@ -73,7 +74,7 @@ let env.package.reader_3.(reader_work_cold)
 let env.package.ref_decl.(rk_check_task)
 let env.package.ref_h.(rk_ctor)
 let env.package.ref_tc_1.(rk_init)
-let env.package.store_h.(row_at, rows_at, rows_fetch, store_decl_at)
+let env.package.store_h.(store_decl_at)
 let env.core.arith.(bits)
 let env.core.arith.(div)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -1566,37 +1567,10 @@ let {pub} fetch_rows : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail
     stack_release m top
   )
 
-// the loop of fetch_parts (check.cpp:567-571)
-let fetch_parts_from : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m from i -> match from < i with
-    | false -> ()
-    | true -> (
-      let j := i - 1;
-      let at := row_at m j;
-      let r := rows_at m (gv_g + store_nodes) (u64 at);
-      let a := ld32 m (r + row_a);
-      rows_fetch m (gv_g + store_nodes) (u64 a);   // no matter if these are no rows
-      let b := ld32 m (r + row_b);
-      rows_fetch m (gv_g + store_nodes) (u64 b);
-      fetch_parts_from m from j
-    )
-
 // void fetch_parts(u32 t, u32 ntasks)  (check.cpp:563)
+// Software prefetch no-op with native m.nodes.
 let {pub} fetch_parts : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m t ntasks -> (
-    let top := stack_top m;
-    let from := stack_alloc m 4;
-    let to := stack_alloc m 4;
-    let ahead := rows_ahead m t ntasks from to;
-    (match ahead with
-      | false -> ()
-      | true -> (
-        let lo := ld32 m from;
-        let hi := ld32 m to;
-        fetch_parts_from m lo hi
-      ));
-    stack_release m top
-  )
+  | _ _ _ -> ()
 
 // bool work_left()  (check.cpp:575)
 let {pub} work_left : mut ram -> bool / alloc, state, diverge, fail escape :=
@@ -2145,9 +2119,14 @@ let start_others_from : mut ram -> i32 -> () / clock, alloc, state, diverge, fai
 // void start_others()  (check.cpp:694)
 let {pub} start_others : mut ram -> () / clock, alloc, state, diverge, fail escape :=
   | m -> (
-    let saved := m.cached_fk_mem;
-    start_others_from m 1;
-    m.cached_fk_mem := saved;
+    let threads := i32_of_u32 (ld32 m (gv_g_others + others_threads));
+    match 1 < threads with
+      | false -> ()
+      | true -> (
+        let saved := val_save_tiers m;
+        start_others_from m 1;
+        val_restore_tiers m saved;
+      )
   )
 
 // void fetch_help()  (check.cpp:698)

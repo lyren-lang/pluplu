@@ -50,19 +50,19 @@ let {pub} ram := (
   w : vec u64,          // the words that have been written, in pages of 8192; the first page stays zero
   pt : vec u32,         // for each 64 KiB of addresses the first word of its page in w, 0 while nothing is written
   spare : vec u32,      // pages of w that were given back
-  t : vec u8,           // the file as main read it, until file_load has put it into the memory
+  t : vec u8,           // the input file bytes (plus 64 zero pad bytes after file_load)
   e : vec u8,           // text for stderr that is not written yet
   o : vec u8,           // text for stdout that is not written yet
-  file : u64,           // where the file is in the memory,
-  file_len : u64,       // and how many bytes it has
+  file_len : u64,       // how many bytes the input file has
   brk : u64,            // end of the addresses that have been given out
   sp : u64,             // scratch stack: next free byte,
   sb : u64,             // its block,
   sl : u64,             // and the end of that
   depth : u32,          // calls between enter and leave that have not returned
   most : u32,           // "recursion too deep" beyond so many
-  cached_nodes_p : u64, // cached G.nodes.p (gv_g + store_nodes + rows_p)
-  cached_fk_mem : u64,  // cached active FK::mem
+  nodes : vec u32,      // native Store.nodes (6 u32s per node; row*2 + 0..5 = w,a,b,c,hi,rep)
+  fk_c : vec u32,       // native FK closed Val table (2 u32s per 8-byte unit; base = v*2)
+  fk_o : vec u32,       // native FK open Val table (2 u32s per 8-byte unit; base = (v^OPEN)*2)
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -124,7 +124,6 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       t := vec.empty (),
       e := vec.empty (),
       o := vec.empty (),
-      file := 0,
       file_len := 0,
       brk := 0,
       sp := 0,
@@ -132,8 +131,9 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       sl := 0,
       depth := 0,
       most := 1000000,
-      cached_nodes_p := 0,
-      cached_fk_mem := 0,
+      nodes := vec.empty (),
+      fk_c := vec.empty (),
+      fk_o := vec.empty (),
     ));
     grown m;
     set_brk m globals_end;
@@ -1143,79 +1143,110 @@ let {pub} bswap64 : u64 -> u64 :=
 
 // ---- the file
 
-// C++ maps the file and reads it through pointers. Here main reads it into
-// m.t (the only place with fs.read), and file_load moves it into the memory:
-// file_base m is what mmap would have returned, file_size m what fstat would.
-// 4096 zero bytes follow the file, so a read of a few bytes past its end is harmless.
+// Main reads the export file directly into native m.t : vec u8.
+// file_load records its true length and appends 64 zero bytes so unaligned
+// 8-byte fast-path reads near EOF never go out of bounds.
 let {pub} file_load : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
-    let n := u64 (vec.len m.t);
-    let p := xmalloc m (n + 4096);
-    zero_pages m (p + n) 4096;
-    file_pages m p 0;
-    m.file := p;
-    m.file_len := n;
-    m.t := vec.empty ();
+    m.file_len := u64 (vec.len m.t);
+    let pad : array u8 64 := [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    match vec.append pad[0..64] m.t with
+      | ok _ -> ()
+      | err _ -> fail (declined "out of memory")
   )
-
-let file_pack_words : mut (vec u64) -> ref (vec u8) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | w t di si end_ when (di < end_) ∧ (di < vec.len w) ∧ (si < 0xfffffff8) ∧ (si + 7 < vec.len t) -> (
-    let b0 := u64 t[si];
-    let b1 := u64 t[si + 1];
-    let b2 := u64 t[si + 2];
-    let b3 := u64 t[si + 3];
-    let b4 := u64 t[si + 4];
-    let b5 := u64 t[si + 5];
-    let b6 := u64 t[si + 6];
-    let b7 := u64 t[si + 7];
-    w[di] := b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56);
-    file_pack_words w t (di + 1) (si + 8) end_
-  )
-  | _ _ _ _ _ -> ()
-
-let file_pages : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m p i -> (
-    let len := vec.len m.t;
-    match (i < 0xfffffff8) ∧ (i + 8 ≤ len) with
-      | true -> (
-        let d := p + u64 i;
-        let off := d - 64;
-        let vp := u32 ((off >> 16) & 0xffffffff);
-        match off < 0x7ffffff00 with
-          | true when vp < vec.len m.pt -> (
-            let wi := u32 ((off >> 3) & 8191);
-            let rem := 8192 - wi;
-            let avail := (len - i) >> 3;
-            let cnt := match avail < rem with | true -> avail | false -> rem;
-            let page0 := m.pt[vp];
-            let page := match page0 with
-              | 0 -> map_get m vp
-              | _ -> page0;
-            file_pack_words m.w m.t (page + wi) i (page + wi + cnt);
-            file_pages m p (i + (cnt << 3))
-          )
-          | _ -> fail (bug "store at ${d}")
-      )
-      | false -> match i < len with
-        | true -> (
-          let w := file_word m i 0 0;
-          st64 m (p + u64 i) w
-        )
-        | false -> ()
-  )
-
-let file_word : mut ram -> u32 -> u32 -> u64 -> u64 / diverge :=
-  | m i k w when (k < 8) ∧ ((i + k) < vec.len m.t) -> (
-    let b := m.t[i + k];
-    file_word m i (k + 1) (w | (u64 b << (u64 k << 3)))
-  )
-  | _ _ _ w -> w
-
-let {pub} file_base : mut ram -> u64 :=
-  | m -> m.file
 
 let {pub} file_size : mut ram -> u64 :=
   | m -> m.file_len
+
+let {pub} file_ld8 : mut ram -> u64 -> u8 :=
+  | m off -> (
+    let i := u32 (off & 0xffffffff);
+    match true with
+      | _ when (off < 0x100000000) ∧ (i < vec.len m.t) -> m.t[i]
+      | _ -> 0
+  )
+
+let {pub} file_ld64u : mut ram -> u64 -> u64 :=
+  | m off -> (
+    let i := u32 (off & 0xffffffff);
+    match true with
+      | _ when (off < 0xfffffff8) ∧ (i + 7 < vec.len m.t) -> (
+        let b0 := u64 m.t[i];
+        let b1 := u64 m.t[i + 1];
+        let b2 := u64 m.t[i + 2];
+        let b3 := u64 m.t[i + 3];
+        let b4 := u64 m.t[i + 4];
+        let b5 := u64 m.t[i + 5];
+        let b6 := u64 m.t[i + 6];
+        let b7 := u64 m.t[i + 7];
+        b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56)
+      )
+      | _ -> 0
+  )
+
+let file_memchr_from : ref (vec u8) -> u32 -> u8 -> u32 -> u64 / diverge :=
+  | t i c end_ when (i < end_) ∧ (i < vec.len t) -> (
+    match decide_bool (t[i] = c) with
+      | true -> u64 i
+      | false -> file_memchr_from t (i + 1) c end_
+  )
+  | _ _ _ _ -> 0xffffffffffffffff
+
+let {pub} file_memchr : mut ram -> u64 -> u8 -> u64 -> u64 / diverge :=
+  | m off c n -> (
+    let len := u64 (vec.len m.t);
+    let end64 := match len < off + n with
+      | true -> len
+      | false -> off + n;
+    match off < end64 with
+      | false -> 0xffffffffffffffff
+      | true -> file_memchr_from m.t (u32 (off & 0xffffffff)) c (u32 (end64 & 0xffffffff))
+  )
+
+let {pub} file_eq_bytes : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | _ _ _ 0 -> true
+  | m off key n -> (
+    let a := file_ld8 m off;
+    let b := ld8 m key;
+    match decide_bool (a = b) with
+      | false -> false
+      | true -> file_eq_bytes m (off + 1) (key + 1) (n - 1)
+  )
+
+let file_copy_bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m dst off n when (0 < n) ∧ (0 < (dst & 7)) -> (
+    let b := file_ld8 m off;
+    st8 m dst b;
+    file_copy_bytes m (dst + 1) (off + 1) (n - 1)
+  )
+  | m dst off n when 8 ≤ n -> (
+    let x := file_ld64u m off;
+    st64 m dst x;
+    file_copy_bytes m (dst + 8) (off + 8) (n - 8)
+  )
+  | m dst off n when 0 < n -> (
+    let b := file_ld8 m off;
+    st8 m dst b;
+    file_copy_bytes m (dst + 1) (off + 1) (n - 1)
+  )
+  | _ _ _ _ -> ()
+
+let {pub} file_copy_into : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m dst off n -> match off < m.file_len with
+    | false -> 0
+    | true -> (
+      let avail := m.file_len - off;
+      let k := match n < avail with
+        | true -> n
+        | false -> avail;
+      file_copy_bytes m dst off k;
+      k
+    )
 
 // ---- stdout and stderr
 

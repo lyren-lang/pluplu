@@ -41,8 +41,8 @@ let env.package.lay_sha256_h.(sha256_sizeof)
 let env.package.lay_store_h.(
   decl_ext, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4, decl_nlp, decl_safety, decl_sizeof,
   decl_type, decl_value, levelent_a, levelent_b, levelent_kind, levelent_sizeof, nameent_num, nameent_pre,
-  nameent_sizeof, nameent_str, node_a, node_b, node_c, node_w, store_decl_of_name, store_decls,
-  store_format, store_has_quot, store_levels, store_names, store_nlevels, store_nnames, store_nodes,
+  nameent_sizeof, nameent_str, store_decl_of_name, store_decls,
+  store_format, store_has_quot, store_levels, store_names, store_nlevels, store_nnames,
 )
 let env.package.lay_wk_h.(
   wellknown_a, wellknown_alpha, wellknown_b, wellknown_bool, wellknown_bool_false, wellknown_bool_true,
@@ -69,7 +69,8 @@ let env.package.ref_term.(rstore_mk_app, rstore_mk_const, rstore_mk_sort, rstore
 let env.package.sha256.(sha256_add, sha256_finish)
 let env.package.sha256_h.(sha256_add_u32, sha256_add_u64, sha256_add_u8, sha256_ctor)
 let env.package.store_h.(
-  const_levels, name_kind, name_len, node_ptr, node_tag, node_u64, rows_at, store_decl_at,
+  name_kind, name_len, node_tag, row_get_a, row_get_b, row_get_const_levels, row_get_u64, row_get_wa,
+  row_get_wab, row_get_wabc, store_decl_at,
 )
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
@@ -100,10 +101,9 @@ let {pub} prelude_safe_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fai
 
 // u32 strip(u32 e)  (prelude.cpp:23)
 let {pub} prelude_strip : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m e -> (let n := rows_at m (gv_g + store_nodes) (u64 e);
-    let w := ld32 m (n + node_w);
+  | m e -> (let (w, a) := row_get_wa m e;
     match node_tag m w with
-      | 11 -> (let a := ld32 m (n + node_a); prelude_strip m a)
+      | 11 -> prelude_strip m a
       | _ -> e)
 
 // The recursive operands of L_MAX and L_IMAX (prelude.cpp:38-44).
@@ -181,24 +181,24 @@ let {pub} level_is_param_succ : mut ram -> u32 -> u32 -> bool / alloc, state, di
 let {pub} g_const0 : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m e name -> (
     let bare := prelude_strip m e;
-    let n := rows_at m (gv_g + store_nodes) (u64 bare);
-    let w := ld32 m (n + node_w); let tag := node_tag m w;
+    let (w, a) := row_get_wa m bare;
+    let tag := node_tag m w;
     match tag with
-      | 2 -> (let a := ld32 m (n + node_a);
+      | 2 -> (
         match decide_bool (a = name) with
           | false -> false
-          | true -> (let ls := const_levels m n; let lsn := ld32 m ls; decide_bool (lsn = 0)))
+          | true -> (let ls := row_get_const_levels m bare; let lsn := ld32 m ls; decide_bool (lsn = 0)))
       | _ -> false
   )
 
 // bool g_const_closed(u32 e, u32 name, u64 v)  (prelude.cpp:66)
 let {pub} g_const_closed : mut ram -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m e name value -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a);
+    let bare := prelude_strip m e; let (w, a) := row_get_wa m bare; let tag := node_tag m w;
     match tag with
       | 2 -> (match decide_bool (a = name) with
         | false -> false
-        | true -> (let ls := const_levels m n; let nls := ld32 m ls; match nls with
+        | true -> (let ls := row_get_const_levels m bare; let nls := ld32 m ls; match nls with
           | 1 -> (let top := stack_top m; let out := stack_alloc m 8; let l := ld32 m (ls + 4); let ok := level_value m l out 0; let result := match ok with | false -> false | true -> (let got := ld64 m out; decide_bool (got = value)); stack_release m top; result)
           | _ -> false))
       | _ -> false
@@ -207,11 +207,11 @@ let {pub} g_const_closed : mut ram -> u32 -> u32 -> u64 -> bool / alloc, state, 
 // bool g_const_param(u32 e, u32 name, u32 p)  (prelude.cpp:75)
 let {pub} g_const_param : mut ram -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m e name p -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a);
+    let bare := prelude_strip m e; let (w, a) := row_get_wa m bare; let tag := node_tag m w;
     match tag with
       | 2 -> (match decide_bool (a = name) with
         | false -> false
-        | true -> (let ls := const_levels m n; let nls := ld32 m ls; match nls with
+        | true -> (let ls := row_get_const_levels m bare; let nls := ld32 m ls; match nls with
           | 1 -> (let l := ld32 m (ls + 4); level_is_param m l p)
           | _ -> false))
       | _ -> false
@@ -220,7 +220,7 @@ let {pub} g_const_param : mut ram -> u32 -> u32 -> u32 -> bool / alloc, state, d
 // bool g_pi(u32 e, u32* dom, u32* body)  (prelude.cpp:82)
 let {pub} g_pi : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m e dom body -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a); let b := ld32 m (n + node_b);
+    let bare := prelude_strip m e; let (w, a, b) := row_get_wab m bare; let tag := node_tag m w;
     match tag with
       | 5 -> (st32 m dom a; st32 m body b; true)
       | _ -> false
@@ -229,7 +229,7 @@ let {pub} g_pi : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, f
 // bool g_app(u32 e, u32* fn, u32* arg)  (prelude.cpp:90)
 let {pub} g_app : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m e fn arg -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a); let b := ld32 m (n + node_b);
+    let bare := prelude_strip m e; let (w, a, b) := row_get_wab m bare; let tag := node_tag m w;
     match tag with
       | 3 -> (st32 m fn a; st32 m arg b; true)
       | _ -> false
@@ -238,25 +238,25 @@ let {pub} g_app : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, 
 // bool g_bvar(u32 e, u32 idx)  (prelude.cpp:98)
 let {pub} g_bvar : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m e idx -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a);
+    let bare := prelude_strip m e; let (w, a) := row_get_wa m bare; let tag := node_tag m w;
     decide_bool (tag = t_bvar) ∧ decide_bool (a = idx)
   )
 
 // bool g_sort_closed(u32 e, u64 v)  (prelude.cpp:103)
 let {pub} g_sort_closed : mut ram -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m e value -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w;
+    let bare := prelude_strip m e; let (w, l) := row_get_wa m bare; let tag := node_tag m w;
     match tag with
-      | 1 -> (let top := stack_top m; let out := stack_alloc m 8; let l := ld32 m (n + node_a); let ok := level_value m l out 0; let result := match ok with | false -> false | true -> (let got := ld64 m out; decide_bool (got = value)); stack_release m top; result)
+      | 1 -> (let top := stack_top m; let out := stack_alloc m 8; let ok := level_value m l out 0; let result := match ok with | false -> false | true -> (let got := ld64 m out; decide_bool (got = value)); stack_release m top; result)
       | _ -> false
   )
 
 // bool g_type_of_param(u32 e, u32 p)  (prelude.cpp:110)
 let {pub} g_type_of_param : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m e p -> (
-    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w;
+    let bare := prelude_strip m e; let (w, l) := row_get_wa m bare; let tag := node_tag m w;
     match tag with
-      | 1 -> (let l := ld32 m (n + node_a); level_is_param_succ m l p)
+      | 1 -> level_is_param_succ m l p
       | _ -> false
   )
 
@@ -1046,25 +1046,24 @@ let prelude_expr_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, sta
       )
   )
 
-// case T_CONST (prelude.cpp:425-431); x is the node.
-let prelude_expr_const : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self blk x -> (
-    let name := ld32 m (x + node_a);
+// case T_CONST (prelude.cpp:425-431); e is the row id.
+let prelude_expr_const : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e -> (
+    let name := row_get_a m e;
     fingerprints_name_dig m self name (blk + 128);
     prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
-    let ls := const_levels m x;
+    let ls := row_get_const_levels m e;
     let n := ld32 m ls;
     sha256_add_u32 m (blk + 16) n;
     prelude_expr_levels m self blk ls 0
   )
 
 // case T_PROJ (prelude.cpp:432-436)
-let prelude_expr_proj : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self blk x -> (
-    let name := ld32 m (x + node_a);
+let prelude_expr_proj : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e -> (
+    let (_, name, field) := row_get_wab m e;
     fingerprints_name_dig m self name (blk + 128);
     prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
-    let field := ld32 m (x + node_b);
     sha256_add_u32 m (blk + 16) field;
     let kid := ld32 m blk;
     fingerprints_memo m self kid (blk + 128);
@@ -1085,18 +1084,16 @@ let prelude_expr_limbs : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, dive
   )
 
 // case T_NAT (prelude.cpp:437-447)
-let prelude_expr_nat : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m s x -> (
-    let w := ld32 m (x + node_w);
+let prelude_expr_nat : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s e w -> (
+    let v := row_get_u64 m e;
     match decide_bool ((w & f_x) = 0) with
       | false -> (
-        let b := node_ptr m x;
-        let n := ld32 m (b + bn_n);
+        let n := ld32 m (v + bn_n);
         sha256_add_u32 m s n;
-        prelude_expr_limbs m s b 0
+        prelude_expr_limbs m s v 0
       )
       | true -> (
-        let v := node_u64 m x;
         let count := match v with
           | 0 -> u32 0
           | _ -> u32 1;
@@ -1119,41 +1116,41 @@ let prelude_expr_memos : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, stat
     )
 
 // switch (t) of the digest in expr_dig (prelude.cpp:422-456)
-let prelude_expr_body : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk x t nk -> match t with
+let prelude_expr_body : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e w t nk -> match t with
     | 0 -> (    // T_BVAR
-      let idx := ld32 m (x + node_a);
+      let idx := row_get_a m e;
       sha256_add_u32 m (blk + 16) idx
     )
     | 1 -> (    // T_SORT
-      let l := ld32 m (x + node_a);
+      let l := row_get_a m e;
       fingerprints_level_dig m self l 0 (blk + 128);
       prelude_fp_add m (blk + 16) (blk + 193) (blk + 128)
     )
-    | 2 -> prelude_expr_const m self blk x    // T_CONST
-    | 7 -> prelude_expr_proj m self blk x     // T_PROJ
-    | 8 -> prelude_expr_nat m (blk + 16) x    // T_NAT
+    | 2 -> prelude_expr_const m self blk e    // T_CONST
+    | 7 -> prelude_expr_proj m self blk e     // T_PROJ
+    | 8 -> prelude_expr_nat m (blk + 16) e w  // T_NAT
     // T_STR, T_BYTES: no release has a string in the definitions looked at here, and
     // a string's own meaning rests on some of them.
     | 9 -> stb m (blk + 193) true
     | 10 -> stb m (blk + 193) true
     | _ -> prelude_expr_memos m self blk 0 nk
 
-// The digest of the node x and keep (prelude.cpp:415-457).
-let prelude_expr_hash : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e x t nk -> (
+// The digest of the node e and keep (prelude.cpp:415-457).
+let prelude_expr_hash : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e w t nk -> (
     sha256_ctor m (blk + 16);
     sha256_add_u8 m (blk + 16) (u8 ((1 + t) & 0xff));
     stb m (blk + 193) false;
-    prelude_expr_body m self blk x t nk;
+    prelude_expr_body m self blk e w t nk;
     let odd_ := ldb m (blk + 193);
     fingerprints_cut m (blk + 16) odd_ (blk + 128);
     fingerprints_keep m self (self + fingerprints_ememo) e (blk + 128) (blk + 160)
   )
 
 // From `work.pop();` to the end of the loop body of expr_dig (prelude.cpp:409-457).
-let prelude_expr_finish : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e x t nk -> (
+let prelude_expr_finish : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e w t nk -> (
     let popped := vec_pop m (self + fingerprints_work) fingerprintsframe_sizeof;
     let has := genmap_has m (self + fingerprints_ememo) (u64 e);
     match has with
@@ -1164,15 +1161,12 @@ let prelude_expr_finish : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> (
           fingerprints_memo m self kid (blk + 128);
           fingerprints_keep m self (self + fingerprints_ememo) e (blk + 128) (blk + 160)
         )
-        | _ -> prelude_expr_hash m self blk e x t nk)
+        | _ -> prelude_expr_hash m self blk e w t nk)
   )
 
 // switch (t) that sets kids and nk (prelude.cpp:383-389); the result is nk.
-let prelude_expr_kids : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m x t kids -> (
-    let a := ld32 m (x + node_a);
-    let b := ld32 m (x + node_b);
-    let c := ld32 m (x + node_c);
+let prelude_expr_kids : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m a b c t kids -> (
     match t with
       | 3 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_APP
       | 4 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_LAM
@@ -1184,16 +1178,10 @@ let prelude_expr_kids : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, dive
   )
 
 // switch (t) that wants what the term mentions (prelude.cpp:398-402)
-let prelude_expr_want : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self x t -> match t with
-    | 2 -> (    // T_CONST
-      let name := ld32 m (x + node_a);
-      fingerprints_want m self name
-    )
-    | 7 -> (    // T_PROJ
-      let name := ld32 m (x + node_a);
-      fingerprints_want m self name
-    )
+let prelude_expr_want : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self a t -> match t with
+    | 2 -> fingerprints_want m self a   // T_CONST
+    | 7 -> fingerprints_want m self a   // T_PROJ
     | 8 -> (    // T_NAT
       let nat := ld32 m (gv_wk + wellknown_nat);
       fingerprints_want m self nat
@@ -1228,8 +1216,8 @@ let prelude_expr_descend : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, di
   )
 
 // if (f.phase == 0) of expr_dig, and what follows it (prelude.cpp:390-457)
-let prelude_expr_enter : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e x t nk -> (
+let prelude_expr_enter : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e w a t nk -> (
     let slot := genmap_slot m (self + fingerprints_walked) (u64 e) (blk + 192);
     let was := ldb m (blk + 192);
     match was with
@@ -1239,9 +1227,9 @@ let prelude_expr_enter : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> ()
       )
       | false -> (
         st32 m slot 1;
-        prelude_expr_want m self x t;
+        prelude_expr_want m self a t;
         match nk with
-          | 0 -> prelude_expr_finish m self blk e x t nk
+          | 0 -> prelude_expr_finish m self blk e w t nk
           | _ -> prelude_expr_descend m self blk nk
       )
   )
@@ -1253,13 +1241,12 @@ let prelude_expr_step : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
     let back := vec_at m (self + fingerprints_work) fingerprintsframe_sizeof (n - 1);
     let e := ld32 m (back + fingerprintsframe_e);
     let phase := ld32 m (back + fingerprintsframe_phase);
-    let x := rows_at m (gv_g + store_nodes) (u64 e);
-    let w := ld32 m (x + node_w);
+    let (w, a, b, c) := row_get_wabc m e;
     let t := node_tag m w;
-    let nk := prelude_expr_kids m x t blk;
+    let nk := prelude_expr_kids m a b c t blk;
     match phase with
-      | 0 -> prelude_expr_enter m self blk e x t nk
-      | _ -> prelude_expr_finish m self blk e x t nk
+      | 0 -> prelude_expr_enter m self blk e w a t nk
+      | _ -> prelude_expr_finish m self blk e w t nk
   )
 
 // while (work.n) of expr_dig (prelude.cpp:376)
@@ -2999,9 +2986,9 @@ let p2_get_shape : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge,
   )
 
 // const_levels(cls)[0] != 1 || !level_is_param_succ(const_levels(cls)[1], p), negated (prelude.cpp:793)
-let p2_get_class_levels : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m cls p -> (
-    let ls := const_levels m cls;
+let p2_get_class_levels : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m bare p -> (
+    let ls := row_get_const_levels m bare;
     let n := ld32 m ls;
     match n with
       | 1 -> (
@@ -3016,18 +3003,16 @@ let p2_get_class : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail e
   | m v p -> (
     let inst := ld32 m (v + p2_get_inst);
     let bare := prelude_strip m inst;
-    let cls := rows_at m (gv_g + store_nodes) (u64 bare);
-    st64 m (v + p2_get_cls) cls;
-    let w := ld32 m (cls + node_w);
+    st64 m (v + p2_get_cls) (u64 bare);
+    let (w, a) := row_get_wa m bare;
     let tag := node_tag m w;
     match tag with
       | 2 -> (    // T_CONST
-        let a := ld32 m (cls + node_a);
         let path := lit m "Inhabited";
         let inhabited := find_name_path m path;
         match decide_bool (a = inhabited) with
           | false -> false
-          | true -> p2_get_class_levels m cls p
+          | true -> p2_get_class_levels m bare p
       )
       | _ -> false
   )
@@ -3038,8 +3023,8 @@ let p2_get_terms : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, f
     let p := ld32 m (v + p2_get_p);
     p2_make_alpha m self v p;
     let s := self + equations_k + rk_s;
-    let cls := ld64 m (v + p2_get_cls);
-    let cls_name := ld32 m (cls + node_a);
+    let cls := u32 (ld64 m (v + p2_get_cls) & 0xffffffff);
+    let cls_name := row_get_a m cls;
     let c := rstore_mk_const m s cls_name (v + p2_us) 1;
     let alpha := ld32 m (v + p2_alpha);
     let ctype := p2_app m self c alpha;

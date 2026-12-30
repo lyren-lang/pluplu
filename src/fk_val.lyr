@@ -1,0 +1,383 @@
+// Native Val table for FK: closed values in m.fk_c, open values in m.fk_o.
+// Each 8-byte unit of a Val occupies 2 u32 words (base = unit * 2):
+//   +0 val_w      +1 val_ty
+//   +2 val_core / val_decl / val_dom
+//   +3 val_corec / val_pass / val_sub
+//   +4 val_cod / val_whnf
+//   +5 val_done / val_unf
+//   +6 val_a      +7 val_b (rest[0])
+//   +8,+9 info (u64 for V_CONST) or rest[1], rest[2], ...
+let env.package.const_fast_h.(open_, ph, v_app, v_const, v_ph, v_pi, v_pilam, vsub_shift)
+let env.package.machine.(ctz64, declined, escape, ld64, ram, st32, st64)
+let env.core.array.(array, vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u32, u64)
+let env.core.result.(err, ok)
+let env.std.(vec)
+
+let fk_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (
+      let tile : array u32 64 := [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ];
+      match vec.append tile[0..64] xs with
+        | ok _ -> fk_zero_grow xs want
+        | err _ -> fail (declined "out of memory")
+    )
+
+let {pub} val_init_tiers : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    vec.truncate 0 m.fk_c;
+    vec.truncate 0 m.fk_o;
+    fk_zero_grow m.fk_c 16;
+    let ph_i := ph << 1;
+    match true with
+      | _ when ph_i < vec.len m.fk_c -> (m.fk_c[ph_i] := v_ph;)
+      | _ -> ()
+  )
+
+let {pub} val_clear_tier : mut ram -> u32 -> () / state :=
+  | m first -> match first < open_ with
+    | true -> vec.truncate (first << 1) m.fk_c
+    | false -> vec.truncate 0 m.fk_o
+
+let copy_vec_u32 : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+  | src i dst when i < vec.len src -> (
+    match vec.push src[i] dst with
+      | ok _ -> copy_vec_u32 src (i + 1) dst
+      | err _ -> fail (declined "out of memory")
+  )
+  | _ _ _ -> ()
+
+let {pub} val_save_tiers : mut ram -> (vec u32, vec u32) / alloc, state, diverge, fail escape :=
+  | m -> (
+    let sc := mut (vec.empty ());
+    let so := mut (vec.empty ());
+    copy_vec_u32 m.fk_c 0 sc;
+    copy_vec_u32 m.fk_o 0 so;
+    (sc, so)
+  )
+
+let {pub} val_restore_tiers : mut ram -> (vec u32, vec u32) -> () / alloc, state, diverge, fail escape :=
+  | m (sc, so) -> (
+    vec.truncate 0 m.fk_c;
+    vec.truncate 0 m.fk_o;
+    copy_vec_u32 sc 0 m.fk_c;
+    copy_vec_u32 so 0 m.fk_o;
+  )
+
+// Write a newly allocated Val at id with header (w, 0, 0, 0, 0, 0) and k u64 words from q.
+let {pub} val_write_new : mut ram -> u32 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id w q k -> (
+    let is_c := id < open_;
+    let base := match is_c with
+      | true -> id << 1
+      | false -> (id ^ open_) << 1;
+    let need := base + 6 + (k << 1);
+    match is_c with
+      | true -> (
+        (match vec.len m.fk_c < need with
+          | true -> fk_zero_grow m.fk_c need
+          | false -> ());
+        let i1 := base + 1;
+        let i2 := base + 2;
+        let i3 := base + 3;
+        let i4 := base + 4;
+        let i5 := base + 5;
+        (match true with
+          | _ when (base < vec.len m.fk_c) ∧ (i1 < vec.len m.fk_c) ∧ (i2 < vec.len m.fk_c)
+              ∧ (i3 < vec.len m.fk_c) ∧ (i4 < vec.len m.fk_c) ∧ (i5 < vec.len m.fk_c) -> (
+            m.fk_c[base] := w;
+            m.fk_c[i1] := 0;
+            m.fk_c[i2] := 0;
+            m.fk_c[i3] := 0;
+            m.fk_c[i4] := 0;
+            m.fk_c[i5] := 0;
+          )
+          | _ -> ());
+        val_write_q_c m (base + 6) q k 0
+      )
+      | false -> (
+        (match vec.len m.fk_o < need with
+          | true -> fk_zero_grow m.fk_o need
+          | false -> ());
+        let i1 := base + 1;
+        let i2 := base + 2;
+        let i3 := base + 3;
+        let i4 := base + 4;
+        let i5 := base + 5;
+        (match true with
+          | _ when (base < vec.len m.fk_o) ∧ (i1 < vec.len m.fk_o) ∧ (i2 < vec.len m.fk_o)
+              ∧ (i3 < vec.len m.fk_o) ∧ (i4 < vec.len m.fk_o) ∧ (i5 < vec.len m.fk_o) -> (
+            m.fk_o[base] := w;
+            m.fk_o[i1] := 0;
+            m.fk_o[i2] := 0;
+            m.fk_o[i3] := 0;
+            m.fk_o[i4] := 0;
+            m.fk_o[i5] := 0;
+          )
+          | _ -> ());
+        val_write_q_o m (base + 6) q k 0
+      )
+  )
+
+let val_write_q_c : mut ram -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m base q k i -> match i < k with
+    | false -> ()
+    | true -> (
+      let x := ld64 m (q + u64 i * 8);
+      let idx := base + (i << 1);
+      let idx1 := idx + 1;
+      (match true with
+        | _ when (idx < vec.len m.fk_c) ∧ (idx1 < vec.len m.fk_c) -> (
+          m.fk_c[idx] := u32 (x & 0xffffffff);
+          m.fk_c[idx1] := u32 (x >> 32);
+        )
+        | _ -> ());
+      val_write_q_c m base q k (i + 1)
+    )
+
+let val_write_q_o : mut ram -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m base q k i -> match i < k with
+    | false -> ()
+    | true -> (
+      let x := ld64 m (q + u64 i * 8);
+      let idx := base + (i << 1);
+      let idx1 := idx + 1;
+      (match true with
+        | _ when (idx < vec.len m.fk_o) ∧ (idx1 < vec.len m.fk_o) -> (
+          m.fk_o[idx] := u32 (x & 0xffffffff);
+          m.fk_o[idx1] := u32 (x >> 32);
+        )
+        | _ -> ());
+      val_write_q_o m base q k (i + 1)
+    )
+
+// Pure native field getters (zero / fail escape!).
+let {pub} val_get_u32 : mut ram -> u32 -> u32 -> u32 :=
+  | m v off -> match v < open_ with
+    | true -> (
+      let i := (v << 1) + off;
+      match true with
+        | _ when i < vec.len m.fk_c -> m.fk_c[i]
+        | _ -> 0
+    )
+    | false -> (
+      let i := ((v ^ open_) << 1) + off;
+      match true with
+        | _ when i < vec.len m.fk_o -> m.fk_o[i]
+        | _ -> 0
+    )
+
+let {pub} val_get_u64 : mut ram -> u32 -> u32 -> u64 :=
+  | m v off -> match v < open_ with
+    | true -> (
+      let i0 := (v << 1) + off;
+      let i1 := i0 + 1;
+      match true with
+        | _ when (i0 < vec.len m.fk_c) ∧ (i1 < vec.len m.fk_c) ->
+          (u64 m.fk_c[i0] | (u64 m.fk_c[i1] << 32))
+        | _ -> 0
+    )
+    | false -> (
+      let i0 := ((v ^ open_) << 1) + off;
+      let i1 := i0 + 1;
+      match true with
+        | _ when (i0 < vec.len m.fk_o) ∧ (i1 < vec.len m.fk_o) ->
+          (u64 m.fk_o[i0] | (u64 m.fk_o[i1] << 32))
+        | _ -> 0
+    )
+
+let {pub} val_set_u32 : mut ram -> u32 -> u32 -> u32 -> () / state :=
+  | m v off x -> match v < open_ with
+    | true -> (
+      let i := (v << 1) + off;
+      match true with
+        | _ when i < vec.len m.fk_c -> (m.fk_c[i] := x;)
+        | _ -> ()
+    )
+    | false -> (
+      let i := ((v ^ open_) << 1) + off;
+      match true with
+        | _ when i < vec.len m.fk_o -> (m.fk_o[i] := x;)
+        | _ -> ()
+    )
+
+// Specialized fast field helpers
+let {pub} val_get_w : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 0
+
+let {pub} val_get_ty : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 1
+
+let {pub} val_get_core : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 2
+
+let {pub} val_get_corec : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 3
+
+let {pub} val_get_cod : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 4
+
+let {pub} val_get_done : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 5
+
+let {pub} val_get_a : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 6
+
+let {pub} val_get_b : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 7
+
+let {pub} val_get_rest : mut ram -> u32 -> u32 -> u32 :=
+  | m v i -> val_get_u32 m v (7 + i)
+
+let {pub} val_get_ab : mut ram -> u32 -> u64 :=
+  | m v -> val_get_u64 m v 6
+
+let {pub} val_get_info : mut ram -> u32 -> u64 :=
+  | m v -> val_get_u64 m v 8
+
+let {pub} val_get_wa : mut ram -> u32 -> (u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      let i6 := i0 + 6;
+      match true with
+        | _ when (i0 < vec.len m.fk_c) ∧ (i6 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i6])
+        | _ -> (0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      let i6 := i0 + 6;
+      match true with
+        | _ when (i0 < vec.len m.fk_o) ∧ (i6 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i6])
+        | _ -> (0, 0)
+    )
+
+let {pub} val_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      let i6 := i0 + 6;
+      let i7 := i0 + 7;
+      match true with
+        | _ when (i0 < vec.len m.fk_c) ∧ (i6 < vec.len m.fk_c) ∧ (i7 < vec.len m.fk_c) ->
+          (m.fk_c[i0], m.fk_c[i6], m.fk_c[i7])
+        | _ -> (0, 0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      let i6 := i0 + 6;
+      let i7 := i0 + 7;
+      match true with
+        | _ when (i0 < vec.len m.fk_o) ∧ (i6 < vec.len m.fk_o) ∧ (i7 < vec.len m.fk_o) ->
+          (m.fk_o[i0], m.fk_o[i6], m.fk_o[i7])
+        | _ -> (0, 0, 0)
+    )
+
+let {pub} val_tag : mut ram -> u32 -> u32 :=
+  | m v -> val_get_u32 m v 0 & 15
+
+let {pub} val_is_const : mut ram -> u32 -> u32 -> bool :=
+  | m v name -> (
+    let (w, a) := val_get_wa m v;
+    decide_bool (((w & 15) = v_const) ∧ (a = name))
+  )
+
+let {pub} val_is_const0 : mut ram -> u32 -> u32 -> bool :=
+  | m v name -> (
+    let (w, a, b) := val_get_wab m v;
+    decide_bool (((w & 15) = v_const) ∧ (a = name) ∧ (b = 0))
+  )
+
+let {pub} val_is_pi : mut ram -> u32 -> bool :=
+  | m v -> (
+    let t := val_get_u32 m v 0 & 15;
+    decide_bool ((t = v_pi) ∨ (t = v_pilam))
+  )
+
+let {pub} val_head : mut ram -> u32 -> u32 :=
+  | m v -> (
+    let (w, a) := val_get_wa m v;
+    match decide_bool ((w & 15) = v_app) with
+      | true -> a
+      | false -> v
+  )
+
+let {pub} val_nargs : mut ram -> u32 -> u32 :=
+  | m v -> (
+    let w := val_get_u32 m v 0;
+    match decide_bool ((w & 15) = v_app) with
+      | true -> w >> (vsub_shift & 31)
+      | false -> 0
+  )
+
+let {pub} val_arg : mut ram -> u32 -> u32 -> u32 :=
+  | m v i -> (
+    let w := val_get_u32 m v 0;
+    let idx := (w >> (vsub_shift & 31)) - 1 - i;
+    val_get_u32 m v (7 + idx)
+  )
+
+// Compare k u64 words starting at Val+24 against q[0..k] in ram.
+let val_same_q_loop : mut ram -> u32 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m id q k i -> match i < k with
+    | false -> true
+    | true -> (
+      let got := val_get_u64 m id (6 + (i << 1));
+      let want := ld64 m (q + u64 i * 8);
+      match decide_bool (got = want) with
+        | false -> false
+        | true -> val_same_q_loop m id q k (i + 1)
+    )
+
+let {pub} val_is_value_native : mut ram -> u32 -> u32 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m id w q k -> (
+    let had := val_get_u32 m id 0;
+    match decide_bool (had = w) with
+      | false -> false
+      | true -> val_same_q_loop m id q k 0
+  )
+
+// Copy k u64 words starting at Val+24 into ram dst.
+let val_copy_q_loop : mut ram -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id dst k i -> match i < k with
+    | false -> ()
+    | true -> (
+      let x := val_get_u64 m id (6 + (i << 1));
+      st64 m (dst + u64 i * 8) x;
+      val_copy_q_loop m id dst k (i + 1)
+    )
+
+let {pub} val_copy_q_to_ram : mut ram -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id dst k -> val_copy_q_loop m id dst k 0
+
+// Copy n u32 words starting at rest[off] into ram dst[0..n].
+let val_copy_rest_loop : mut ram -> u32 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id off dst n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := val_get_u32 m id (7 + off + i);
+      st32 m (dst + u64 i * 4) x;
+      val_copy_rest_loop m id off dst n (i + 1)
+    )
+
+let {pub} val_copy_rest_to_ram : mut ram -> u32 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m id off dst n -> val_copy_rest_loop m id off dst n 0
+
+// Spread rest[off..] into ram dst at bit positions set in mask; returns new off.
+let {pub} val_spread_rest : mut ram -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | _ _ off _ 0 -> off
+  | m id off dst mask -> (
+    let bit := ctz64 mask;
+    let x := val_get_u32 m id (7 + off);
+    st32 m (dst + u64 bit * 4) x;
+    val_spread_rest m id (off + 1) dst (mask & (mask - 1))
+  )

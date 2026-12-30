@@ -37,10 +37,11 @@ let env.package.const_store_h.(
   t_sort,
 )
 let env.package.fast_h.(
-  fk_at, fk_body_row, fk_closed_row, fk_field, fk_find, fk_is_const, fk_is_open, fk_nargs, fk_nat_small,
-  fk_nat_u64, fk_reads, fk_rest, fk_steps_in_all, fk_tag,
+  fk_body_row, fk_closed_row, fk_field, fk_find, fk_is_const, fk_is_open, fk_nargs, fk_nat_small,
+  fk_nat_u64, fk_reads, fk_steps_in_all, fk_tag,
 )
 let env.package.fast_whnf.(fk_major_induct)
+let env.package.fk_val.(val_get_a, val_get_cod, val_get_rest, val_get_wab)
 let env.package.globals.(gv_g, gv_g_stack_limit, gv_p, gv_wk)
 let env.package.lay_base_h.(arena_total, vec_n, vec_sizeof)
 let env.package.lay_bignum_h.(bn_n)
@@ -53,12 +54,12 @@ let env.package.lay_closed.(
   numbersentry_sizeof, numbersentry_value,
 )
 let env.package.lay_fast_h.(
-  fk_bigs, fk_format, fk_lp, fk_probing, fk_step_hard, fk_steps, val_a, val_b, val_whnf,
+  fk_bigs, fk_format, fk_lp, fk_probing, fk_step_hard, fk_steps,
 )
 let env.package.lay_prelude_h.(prelude_ball_lt, prelude_dec_intro, prelude_list_get, prelude_nat_ok)
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_n1, decl_n2, decl_n3, decl_n4, decl_name, decl_nlp, decl_type,
-  decl_value, levelent_kind, levelent_sizeof, row_a, row_b, row_c, row_w, store_levels, store_nodes,
+  decl_value, levelent_kind, levelent_sizeof, store_levels,
 )
 let env.package.lay_wk_h.(
   wellknown_bool, wellknown_bool_false, wellknown_bool_true, wellknown_decidable_decide,
@@ -72,7 +73,10 @@ let env.package.machine.(
   st64, stack_alloc, stack_release, stack_top, stb, try_begin, try_end, unknown,
 )
 let env.package.prelude_h.(prelude_op)
-let env.package.store_h.(const_levels, node_ptr, node_sup, node_tag, node_u64, rows_at)
+let env.package.store_h.(
+  node_sup, node_tag, row_get_b, row_get_const_levels, row_get_u64, row_get_w, row_get_wa, row_get_wab,
+  row_get_wabc,
+)
 let env.core.arith.(div, mod)
 let env.core.result.(err, ok)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -362,8 +366,7 @@ let {pub} machine_collect : mut ram -> u64 -> u64 -> () / alloc, state, diverge,
 // Id Machine::extend(u32 body, Id val, Id env)  (closed.cpp:146)
 let {pub} machine_extend : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self body val_ env_ -> (
-    let t := rows_at m (gv_g + store_nodes) (u64 body);
-    let w := ld32 m (t + row_w);
+    let w := row_get_w m body;
     let mask := node_sup m w;
     match mask with
       | 0 -> 0
@@ -413,8 +416,7 @@ let machine_captures_one :
     match bit with
       | 0 -> (0, n)
       | _ -> (
-        let rest := fk_rest m k v;
-        let val_ := ld32 m (rest + u64 (n - 1) * 4);
+        let val_ := val_get_rest m v (n - 1);
         let x := machine_alloc_of m self fk_value_ val_ 0;
         (x, n - 1)
       )
@@ -435,8 +437,7 @@ let machine_captures_from :
 let {pub} machine_captures : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
     let k := ld64 m (self + machine_k);
-    let r := fk_at m k v;
-    let a := ld32 m (r + val_a);
+    let a := val_get_a m v;
     let mask := fk_reads m k a;
     (match mask >> 63 with
       | 0 -> ()
@@ -470,14 +471,10 @@ let machine_delay_shared : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
 // Id Machine::delay(u32 row, Id env)  (closed.cpp:181)
 let {pub} machine_delay : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row_ env_ -> (
-    let t := rows_at m (gv_g + store_nodes) (u64 row_);
-    let w := ld32 m (t + row_w);
+    let (w, a) := row_get_wa m row_;
     let tg := node_tag m w;
     match decide_bool (tg = t_bvar) with
-      | true -> (
-        let a := ld32 m (t + row_a);
-        machine_lookup m self env_ a
-      )
+      | true -> machine_lookup m self env_ a
       | false -> (
         let sup := node_sup m w;
         match sup with
@@ -520,27 +517,21 @@ let machine_iota_large : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
 // while (node_tag(G.nodes[type].w) == T_PI) type = G.nodes[type].b;
 let machine_iota_skip_pi : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m ty -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 ty);
-    let w := ld32 m (n + row_w);
+    let (w, _, b) := row_get_wab m ty;
     let tg := node_tag m w;
     match decide_bool (tg = t_pi) with
       | false -> ty
-      | true -> (
-        let b := ld32 m (n + row_b);
-        machine_iota_skip_pi m b
-      )
+      | true -> machine_iota_skip_pi m b
   )
 
 // if (node_tag(sort.w) != T_SORT || G.levels[sort.a].kind != L_SUCC) stop();
 let machine_iota_sort : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   | m ty -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 ty);
-    let w := ld32 m (n + row_w);
+    let (w, a) := row_get_wa m ty;
     let tg := node_tag m w;
     (match decide_bool (tg = t_sort) with
       | true -> ()
       | false -> stop m);
-    let a := ld32 m (n + row_a);
     let levels := ld64 m (gv_g + store_levels);
     let kind := ld32 m (levels + u64 a * levelent_sizeof + levelent_kind);
     match decide_bool (kind = l_succ) with
@@ -721,13 +712,11 @@ let machine_iota_find : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, dive
 // the lambda bind of iota (closed.cpp:234-239): (body, env) after it
 let machine_iota_bind : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self arg body env_ -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 body);
-    let w := ld32 m (n + row_w);
+    let (w, _, b) := row_get_wab m body;
     let tg := node_tag m w;
     (match decide_bool (tg = t_lam) with
       | true -> ()
       | false -> stop m);
-    let b := ld32 m (n + row_b);
     let e := machine_extend m self b arg env_;
     (b, e)
   )
@@ -1176,8 +1165,7 @@ let machine_list_closed : mut ram -> u32 -> bool / alloc, state, diverge, fail e
     match cl with
       | false -> false
       | true -> (
-        let n := rows_at m (gv_g + store_nodes) (u64 x);
-        let w := ld32 m (n + row_w);
+        let w := row_get_w m x;
         match w & f_lparam with
           | 0 -> true
           | _ -> false
@@ -1192,8 +1180,7 @@ let machine_bounded_is_lam : mut ram -> u64 -> bool / alloc, state, diverge, fai
       | false -> false
       | true -> (
         let x := ld32 m (h + cell_x);
-        let t := rows_at m (gv_g + store_nodes) (u64 x);
-        let w := ld32 m (t + row_w);
+        let w := row_get_w m x;
         let tg := node_tag m w;
         decide_bool (tg = t_lam)
       )
@@ -1306,8 +1293,7 @@ let machine_force_args : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, dive
     match i < nargs with
       | false -> ()
       | true -> (
-        let rest := fk_rest m k v;
-        let val_ := ld32 m (rest + u64 i * 4);
+        let val_ := val_get_rest m v i;
         let x := machine_alloc_of m self fk_value_ val_ 0;
         vec_push32 m (self + machine_stack) x;
         machine_force_args m self v (i + 1)
@@ -1315,21 +1301,20 @@ let machine_force_args : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, dive
   )
 
 // case V_APP:   (closed.cpp:523-527)
-let machine_force_app : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self cur v n -> (
+let machine_force_app : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self cur v a -> (
     let k := ld64 m (self + machine_k);
     let nargs := fk_nargs m k v;
     (match 4096 < nargs with
       | true -> stop m
       | false -> ());
     machine_force_args m self v 0;
-    let a := ld32 m (n + val_a);
     cell_set m cur fk_value_ a 0
   )
 
 // case V_NAT:   (closed.cpp:530-533)
-let machine_force_nat : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self cur v n -> (
+let machine_force_nat : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self cur v a -> (
     let k := ld64 m (self + machine_k);
     let nat_ok := ldb m (gv_p + prelude_nat_ok);
     (match nat_ok with
@@ -1342,36 +1327,28 @@ let machine_force_nat : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state
         machine_numeral m self u cur
       )
       | false -> (
-        let a := ld32 m (n + val_a);
         let b := vec_get64 m (k + fk_bigs) a;
         machine_numeral_bn m self b cur
       )
   )
 
 // case T_NAT:   (closed.cpp:552-555)
-let machine_force_lit : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self cur n -> (
+let machine_force_lit : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self cur x w -> (
     let nat_ok := ldb m (gv_p + prelude_nat_ok);
     (match nat_ok with
       | true -> ()
       | false -> stop m);
-    let w := ld32 m (n + row_w);
+    let u := row_get_u64 m x;
     match w & f_x with
-      | 0 -> (
-        let u := node_u64 m n;
-        machine_numeral m self u cur
-      )
-      | _ -> (
-        let p := node_ptr m n;
-        machine_numeral_bn m self p cur
-      )
+      | 0 -> machine_numeral m self u cur
+      | _ -> machine_numeral_bn m self u cur
   )
 
 // case T_LAM:   (closed.cpp:545-548)
-let machine_force_lam : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self cur base n -> (
+let machine_force_lam : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self cur base b -> (
     let sn := ld32 m (self + machine_stack + vec_n);
-    let b := ld32 m (n + row_b);
     let e := ld32 m (cur + cell_env);
     match base < sn with
       | true -> (
@@ -1397,8 +1374,7 @@ let machine_bounded_test :
     let hx := ld32 m (h + cell_x);
     let he := ld32 m (h + cell_env);
     let env1 := machine_extend m self hx index he;
-    let t := rows_at m (gv_g + store_nodes) (u64 hx);
-    let body := ld32 m (t + row_b);
+    let body := row_get_b m hx;
     let missing := machine_alloc_of m self unavailable 0 0;
     let env2 := machine_extend m self body missing env1;
     (body, env2)
@@ -1459,16 +1435,14 @@ let machine_force_value : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, st
   | m self cur base req -> (
     let k := ld64 m (self + machine_k);
     let v := ld32 m (cur + cell_x);
-    let n := fk_at m k v;
-    let tg := fk_tag m k v;
+    let (w, a, b) := val_get_wab m v;
+    let tg := w & 15;
     match tg with
       | 4 -> (   // V_APP
-        machine_force_app m self cur v n;
+        machine_force_app m self cur v a;
         1
       )
       | 3 -> (   // V_CONST
-        let a := ld32 m (n + val_a);
-        let b := ld32 m (n + val_b);
         let levels := vec_get32 m (k + fk_lp) b;
         let sn := ld32 m (self + machine_stack + vec_n);
         machine_force_req m req a levels (sn - base);
@@ -1481,12 +1455,10 @@ let machine_force_value : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, st
         1
       )
       | 9 -> (   // V_NAT
-        machine_force_nat m self cur v n;
+        machine_force_nat m self cur v a;
         1
       )
       | 5 -> (   // V_PROJ
-        let a := ld32 m (n + val_a);
-        let b := ld32 m (n + val_b);
         let object := machine_alloc_of m self fk_value_ b 0;
         let field := fk_field m k v;
         machine_force_req m req a field object;
@@ -1499,22 +1471,18 @@ let machine_force_value : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, st
 let machine_force_row : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self cur base req -> (
     let x := ld32 m (cur + cell_x);
-    let n := rows_at m (gv_g + store_nodes) (u64 x);
-    let w := ld32 m (n + row_w);
+    let (w, a, b, c) := row_get_wabc m x;
     let tg := node_tag m w;
     match tg with
       | 3 -> (   // T_APP
-        let b := ld32 m (n + row_b);
         let e := ld32 m (cur + cell_env);
         let d := machine_delay m self b e;
         vec_push32 m (self + machine_stack) d;
-        let a := ld32 m (n + row_a);
         st32 m (cur + cell_x) a;
         1
       )
       | 2 -> (   // T_CONST
-        let a := ld32 m (n + row_a);
-        let lv := const_levels m n;
+        let lv := row_get_const_levels m x;
         let levels := ld32 m lv;
         let sn := ld32 m (self + machine_stack + vec_n);
         machine_force_req m req a levels (sn - base);
@@ -1522,18 +1490,15 @@ let machine_force_row : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, stat
       )
       | 0 -> (   // T_BVAR
         let e := ld32 m (cur + cell_env);
-        let a := ld32 m (n + row_a);
         let j := machine_lookup m self e a;
         machine_force_req m req j 0 0;
         4
       )
       | 4 -> (   // T_LAM
-        machine_force_lam m self cur base n;
+        machine_force_lam m self cur base b;
         1
       )
       | 6 -> (   // T_LET
-        let c := ld32 m (n + row_c);
-        let b := ld32 m (n + row_b);
         let e := ld32 m (cur + cell_env);
         let d := machine_delay m self b e;
         let e2 := machine_extend m self c d e;
@@ -1541,21 +1506,17 @@ let machine_force_row : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, stat
         1
       )
       | 7 -> (   // T_PROJ
-        let a := ld32 m (n + row_a);
-        let b := ld32 m (n + row_b);
-        let c := ld32 m (n + row_c);
         let e := ld32 m (cur + cell_env);
         let d := machine_delay m self c e;
         machine_force_req m req a b d;
         3
       )
       | 11 -> (   // T_MDATA
-        let a := ld32 m (n + row_a);
         st32 m (cur + cell_x) a;
         1
       )
       | 8 -> (   // T_NAT
-        machine_force_lit m self cur n;
+        machine_force_lit m self cur x w;
         1
       )
       | _ -> fail unknown
@@ -2071,11 +2032,10 @@ let {pub} machine_force : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, div
 // This name only chooses the strategy. We still reduce its actual body.
 let fk_closed_bool_decides : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let r := fk_at m self v;
-    let whnf := ld32 m (r + val_whnf);
+    let whnf := val_get_cod m v;
     match whnf with
       | 0 -> (
-        let a := ld32 m (r + val_a);
+        let a := val_get_a m v;
         let decide_ := ld32 m (gv_wk + wellknown_decidable_decide);
         fk_is_const m self a decide_
       )

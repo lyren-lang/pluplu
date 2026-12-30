@@ -190,41 +190,44 @@ let tell_times_diff : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverg
   )
 
 // A lone read within 2 MB, and among all rows, which are on many more pages.  (main.cpp:84-90)
+// Skipped when Store.nodes lives in native m.nodes (gv_g + store_nodes == 0).
 let tell_times_lone : mut ram -> () / clock, alloc, state, diverge, fail escape :=
   | m -> (
-    let t := gv_g_times;
-    let nnodes := ld32 m (gv_g + store_nnodes);
-    let lines := (u64 nnodes * row_sizeof) >> 6;
-    let some_ : u64 := 32768;    // 1 << 15
-    let bytes := ld64 m (t + times_bytes);
-    match true with
-      | _ when (huge_file ≤ bytes) ∧ (2 * some_ < lines) ∧ ((lines >> 32) ≤ 0) -> (
-        // g++ takes the arguments of the call from right to left
-        let rate := clock_rate m;
-        let p := ld64 m (gv_g + store_nodes);
-        let far := lone_read m p lines;
-        let p2 := ld64 m (gv_g + store_nodes);
-        let near := lone_read m (p2 + (((lines >> 1) >> 15) << 15) * 64) some_;
-        say m "; a lone read takes ";
-        out_f64 m stderr_ near 0;
-        say m " and ";
-        out_f64 m stderr_ far 0;
-        say m " ns, clock ";
-        out_f64 m stderr_ rate 2;
-        say m " GHz";
-        let lone := ld64 m (t + times_lone);
-        match lone with
-          | 0 -> ()
-          | _ -> (
-            say m "; ";
-            out_f64 m stderr_ (bits.f64 lone) 0;
-            say m " ns and ";
-            let speed := ld64 m (t + times_clock);
-            out_f64 m stderr_ (bits.f64 speed) 2;
-            say m " GHz while all threads were at work"
+    let p := ld64 m (gv_g + store_nodes);
+    match p with
+      | 0 -> ()
+      | _ -> (
+        let t := gv_g_times;
+        let nnodes := ld32 m (gv_g + store_nnodes);
+        let lines := (u64 nnodes * row_sizeof) >> 6;
+        let some_ : u64 := 32768;    // 1 << 15
+        let bytes := ld64 m (t + times_bytes);
+        match true with
+          | _ when (huge_file ≤ bytes) ∧ (2 * some_ < lines) ∧ ((lines >> 32) ≤ 0) -> (
+            let rate := clock_rate m;
+            let far := lone_read m p lines;
+            let near := lone_read m (p + (((lines >> 1) >> 15) << 15) * 64) some_;
+            say m "; a lone read takes ";
+            out_f64 m stderr_ near 0;
+            say m " and ";
+            out_f64 m stderr_ far 0;
+            say m " ns, clock ";
+            out_f64 m stderr_ rate 2;
+            say m " GHz";
+            let lone := ld64 m (t + times_lone);
+            match lone with
+              | 0 -> ()
+              | _ -> (
+                say m "; ";
+                out_f64 m stderr_ (bits.f64 lone) 0;
+                say m " ns and ";
+                let speed := ld64 m (t + times_clock);
+                out_f64 m stderr_ (bits.f64 speed) 2;
+                say m " GHz while all threads were at work"
+              )
           )
+          | _ -> ()
       )
-      | _ -> ()
   )
 
 // How memory was, and what it took to get more.  (main.cpp:71-91)
@@ -633,8 +636,12 @@ let main_check : mut ram -> u64 -> bool -> f64 -> i32 -> i32 / clock, fs.read, a
     (match many ≤ (rows - rows_large) with
       | true -> (
         let p := ld64 m (gv_g + store_nodes);
-        let nnodes := ld32 m (gv_g + store_nnodes);
-        give_back_pages m p (u64 nnodes * row_sizeof) threads
+        match p with
+          | 0 -> ()
+          | _ -> (
+            let nnodes := ld32 m (gv_g + store_nnodes);
+            give_back_pages m p (u64 nnodes * row_sizeof) threads
+          )
       )
       | false -> ());
     rc

@@ -16,13 +16,16 @@ let env.package.globals.(gv_const_info_table, gv_g, gv_info_table_table)
 let env.package.lay_fast_info.(context_n, context_sizeof, context_ty)
 let env.package.lay_store_h.(
   decl_ext, decl_kind, decl_lps, decl_n3, decl_name, decl_nlp, decl_safety, decl_sizeof, decl_type,
-  decl_value, levelent_a, levelent_b, levelent_kind, levelent_sizeof, row_a, row_b, row_hi, row_w,
-  store_decl_cap, store_decls, store_levels, store_ndecls, store_nnames, store_nodes,
+  decl_value, levelent_a, levelent_b, levelent_kind, levelent_sizeof,
+  store_decl_cap, store_decls, store_levels, store_ndecls, store_nnames,
 )
 let env.package.machine.(
   ctz64, div64, escape, ld32, ld64, ld8, ram, st32, st64, stack_alloc, stack_release, stack_top,
 )
-let env.package.store_h.(const_levels, node_sup, node_tag, rows_at, store_decl_at)
+let env.package.store_h.(
+  node_sup, node_tag, row_get_a, row_get_b, row_get_const_levels, row_get_hi, row_get_w, row_get_wa,
+  row_get_wab, store_decl_at,
+)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
@@ -38,8 +41,7 @@ let {pub} context_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail esca
 // u32 tag_of(u32 row)  (fast_info.cpp:28)
 let {pub} tag_of : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m row -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 row);
-    let w := ld32 m (n + row_w);
+    let w := row_get_w m row;
     node_tag m w
   )
 
@@ -50,8 +52,7 @@ let {pub} fast_info_strip : mut ram -> u32 -> u32 / alloc, state, diverge, fail 
     match decide_bool (t = t_mdata) with
       | false -> row
       | true -> (
-        let n := rows_at m (gv_g + store_nodes) (u64 row);
-        let a := ld32 m (n + row_a);
+        let a := row_get_a m row;
         fast_info_strip m a
       )
   )
@@ -147,8 +148,7 @@ let former_class_binders : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, d
         match decide_bool (t = t_pi) with
           | false -> (type_, k)
           | true -> (
-            let n := rows_at m (gv_g + store_nodes) (u64 type_);
-            let b := ld32 m (n + row_b);
+            let b := row_get_b m type_;
             let s := fast_info_strip m b;
             former_class_binders m s (k - 1)
           )
@@ -167,8 +167,7 @@ let {pub} former_class : mut ram -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, sta
         match decide_bool (tg = t_sort) with
           | false -> unknown_
           | true -> (
-            let n := rows_at m (gv_g + store_nodes) (u64 t);
-            let a := ld32 m (n + row_a);
+            let a := row_get_a m t;
             level_class m a of ls 16
           )
       )
@@ -188,11 +187,9 @@ let type_class_binders : mut ram -> u32 -> u64 -> (bool, u32) / alloc, state, di
         match decide_bool (k = max_binders) with
           | true -> (false, s)
           | false -> (
-            let n := rows_at m (gv_g + store_nodes) (u64 s);
-            let a := ld32 m (n + row_a);
+            let (_, a, b) := row_get_wab m s;
             st32 m (ctx + context_ty + u64 k * 4) a;
             st32 m (ctx + context_n) (k + 1);
-            let b := ld32 m (n + row_b);
             type_class_binders m b ctx
           )
       )
@@ -205,8 +202,7 @@ let type_class_apps : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverg
     match decide_bool (t = t_app) with
       | false -> (row, k)
       | true -> (
-        let n := rows_at m (gv_g + store_nodes) (u64 row);
-        let a := ld32 m (n + row_a);
+        let a := row_get_a m row;
         let s := fast_info_strip m a;
         type_class_apps m s (k + 1)
       )
@@ -222,8 +218,7 @@ let type_class_field : mut ram -> u32 -> u64 -> (u32, u64) / alloc, state, diver
         match decide_bool (tg = t_pi) with
           | false -> (t, k)
           | true -> (
-            let n := rows_at m (gv_g + store_nodes) (u64 t);
-            let b := ld32 m (n + row_b);
+            let b := row_get_b m t;
             let s := fast_info_strip m b;
             type_class_field m s (k - 1)
           )
@@ -231,9 +226,9 @@ let type_class_field : mut ram -> u32 -> u64 -> (u32, u64) / alloc, state, diver
   )
 
 // A field that is a type: its own type in the constructor's.  (fast_info.cpp:105-119)
-let type_class_proj : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m h k -> (
-    let name := ld32 m (h + row_a);
+let type_class_proj : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m hrow k -> (
+    let name := row_get_a m hrow;
     let s := fast_info_safe_decl m name;
     match s with
       | 0 -> unknown_
@@ -254,14 +249,14 @@ let type_class_proj : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail
               | _ -> 0;
             match c with
               | 0 -> unknown_
-              | _ -> type_class_ctor m h c k
+              | _ -> type_class_ctor m hrow c k
           )
       )
   )
 
 // (fast_info.cpp:110-118)
-let type_class_ctor : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m h c k -> (
+let type_class_ctor : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m hrow c k -> (
     let ckind := ld8 m (c + decl_kind);
     match decide_bool (ckind = dk_ctor) with
       | false -> unknown_
@@ -269,7 +264,7 @@ let type_class_ctor : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverg
         let ty := ld32 m (c + decl_type);
         let t0 := fast_info_strip m ty;
         let n3 := ld32 m (c + decl_n3);
-        let hb := ld32 m (h + row_b);
+        let hb := row_get_b m hrow;
         let (t, left_) := type_class_field m t0 (u64 n3 + u64 hb);
         match left_ with
           | 0 -> (
@@ -277,8 +272,7 @@ let type_class_ctor : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverg
             match decide_bool (tg = t_pi) with
               | false -> unknown_
               | true -> (
-                let n := rows_at m (gv_g + store_nodes) (u64 t);
-                let a := ld32 m (n + row_a);
+                let a := row_get_a m t;
                 former_class m a k 0 0
               )
           )
@@ -290,10 +284,8 @@ let type_class_ctor : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverg
 let type_class_head : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m row0 ctx -> (
     let (row, k) := type_class_apps m row0 0;
-    let h := rows_at m (gv_g + store_nodes) (u64 row);
-    let w := ld32 m (h + row_w);
+    let (w, a) := row_get_wa m row;
     let tg := node_tag m w;
-    let a := ld32 m (h + row_a);
     let cn := ld32 m (ctx + context_n);
     match tg with
       | 2 -> (       // T_CONST
@@ -302,7 +294,7 @@ let type_class_head : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail
           | 0 -> unknown_
           | _ -> (
             let ty := ld32 m (d + decl_type);
-            let ls := const_levels m h;
+            let ls := row_get_const_levels m row;
             former_class m ty k d ls
           )
       )
@@ -314,7 +306,7 @@ let type_class_head : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail
             former_class m ty k 0 0
           )
       )
-      | 7 -> type_class_proj m h k    // T_PROJ
+      | 7 -> type_class_proj m row k    // T_PROJ
       | _ -> unknown_
   )
 
@@ -343,8 +335,7 @@ let {pub} type_class : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fai
 // bool may_read(u32 row, u32 i)  (fast_info.cpp:126)
 let {pub} may_read : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m row i -> (
-    let n := rows_at m (gv_g + store_nodes) (u64 row);
-    let w := ld32 m (n + row_w);
+    let w := row_get_w m row;
     let sup := node_sup m w;
     match i < sup_bits with
       | true -> decide_bool (((sup >> (i & 31)) & 1) = 1)
@@ -352,7 +343,7 @@ let {pub} may_read : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail
         match decide_bool ((sup & sup_ovf) = 0) with
           | true -> false
           | false -> (
-            let hi := ld32 m (n + row_hi);
+            let hi := row_get_hi m row;
             match decide_bool ((hi & hi_more) = 0) with
               | false -> true
               | true -> (
@@ -374,8 +365,7 @@ let read_const_info_lams : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, d
         match decide_bool (t = t_lam) with
           | false -> (body, arity)
           | true -> (
-            let n := rows_at m (gv_g + store_nodes) (u64 body);
-            let b := ld32 m (n + row_b);
+            let b := row_get_b m body;
             read_const_info_lams m b (arity + 1)
           )
       )
@@ -426,8 +416,7 @@ let read_const_info_proofs :
         match i < max_binders with
           | false -> (t, proofs)
           | true -> (
-            let n := rows_at m (gv_g + store_nodes) (u64 t);
-            let dom := ld32 m (n + row_a);
+            let (_, dom, b) := row_get_wab m t;
             let is_proof := match (i < ci_args) ∧ (((unread >> (u64 i & 63)) & 1) < 1) with
               | false -> false
               | true -> (
@@ -446,7 +435,6 @@ let read_const_info_proofs :
             let k := ld32 m (ctx + context_n);
             st32 m (ctx + context_ty + u64 k * 4) dom;
             st32 m (ctx + context_n) (k + 1);
-            let b := ld32 m (n + row_b);
             let s := fast_info_strip m b;
             read_const_info_proofs m ctx s unread proofs_
           )
@@ -494,8 +482,7 @@ let read_const_info_result : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state,
         match decide_bool (tg = t_sort) with
           | true -> (
             // Whatever its parameters are: which ones a constant has is not looked at.
-            let n := rows_at m (gv_g + store_nodes) (u64 t);
-            let a := ld32 m (n + row_a);
+            let a := row_get_a m t;
             let cl := level_class m a 0 0 16;
             match cl with
               | 1 -> (r | ci_data | ci_prop)    // PROP
