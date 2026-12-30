@@ -1,0 +1,9 @@
+// Level tests build local names only. Any access to the global reader is a test failure.
+let env.package.machine.(bug, escape, ram)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+let {pub} find_name_num : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | _ _ _ -> fail (bug "unexpected external numeric lookup")
+let {pub} find_name_str : mut ram -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | _ _ _ _ -> fail (bug "unexpected external string lookup")

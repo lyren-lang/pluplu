@@ -1,0 +1,80 @@
+let env.core.(
+  bool.(true),
+  effect.(diverge, log),
+  io.(println),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, some),
+  result.(err, ok),
+  task.(async),
+  text.(str, string),
+)
+let env.std.(fs, process, text)
+let env.std.host.(
+  argument, command, exit, failure, success, tool,
+  with_argument, with_variable,
+)
+let arg : u32 -> string -> string / io :=
+  | index fallback -> match argument index with
+    | some value -> value
+    | none -> fallback
+
+let label : u32 -> string :=
+  | 0 -> "ref"
+  | 1 -> "fast"
+  | 2 -> "both"
+  | _ -> "pluplu"
+
+let counter : ref string -> command / io, alloc :=
+  | name -> tool (arg 0 "perf") |> with_argument "stat"
+    |> with_argument "-r" |> with_argument "5" |> with_argument "-e"
+    |> with_argument "instructions:u,cycles:u,branch-misses:u,cache-misses:u"
+    |> with_argument "-o" |> with_argument "build/${name}.stat" |> with_argument "--"
+
+let config : u32 -> command -> command / io :=
+  | 3 cmd -> cmd |> with_argument (arg 2 ".vendor/pluplu/pluplu")
+  | mode cmd -> (
+    let port := cmd |> with_argument (arg 1 "./build/pluplu");
+    match mode with
+      | 0 -> port |> with_variable "PLU_FAST" "0" |> with_variable "PLU_BOTH" "0"
+      | 1 -> port |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "0"
+      | _ -> port |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "1"
+  )
+
+let sample : u32 -> command / io, alloc :=
+  | mode -> counter (label mode) |> config mode |> with_argument "-j"
+    |> with_argument "1" |> with_argument (arg 3 "build/defs-1000.ndjson")
+
+let show_line : ref string -> () -> str -> () / log, alloc :=
+  | name () line -> (
+    let trimmed := text.trim line;
+    match text.has "instructions:u" trimmed with
+      | true -> println "${name}: ${trimmed}"
+      | _ -> match text.has "seconds time elapsed" trimmed with
+        | true -> println "${name}: ${trimmed}"
+        | _ -> ()
+  )
+
+let summarize : u32 -> () / fs.read, log, alloc, diverge :=
+  | 4 -> ()
+  | i -> (
+    let name := label i;
+    (match fs.read_to_string "build/${name}.stat" with
+      | ok body -> text.lines (show_line name) () (string.view body)
+      | err _ -> ());
+    summarize (i + 1)
+  )
+
+let collect : u32 -> exit / async, process, io, fs.read, log, alloc, diverge :=
+  | 4 -> (summarize 0; success)
+  | i -> (
+    println "measuring ${label i}";
+    match process.run (sample i) with
+      | ok 0 -> collect (i + 1)
+      | _ -> failure 1
+  )
+
+let main :=
+  | () -> match fs.create_dir_all "build" with
+    | err _ -> failure 2
+    | ok _ -> collect 0

@@ -1,7 +1,10 @@
-.vendor/
-.work/
-build/
-*.bundle
-__pycache__/
-*.pyc
-*.save
+# Only Lyr source, documentation and Git metadata may be added normally.
+*
+!*/
+!*.lyr
+!*.md
+!/.gitignore
+
+/.vendor/
+/.work/
+/build/

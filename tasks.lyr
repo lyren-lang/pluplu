@@ -1,0 +1,233 @@
+let env.core.(
+  effect.(diverge, log),
+  io.(println),
+  mem.(alloc),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  task.(async),
+  text.(string),
+)
+let env.std.(fs, process, text)
+let env.std.host.(
+  argument, command, failure, in_directory, program, success, tool,
+  with_argument, with_input, with_output_to,
+)
+
+let compiler : () -> string / io, fs.read, alloc :=
+  | () -> match argument 1 with
+    | some path -> path
+    | none -> match fs.read_to_string ".vendor/lyr-path" with
+      | ok raw -> (
+        let path := text.trim (string.view raw);
+        match text.byte_len path with
+          | 0 -> "lyr"
+          | _ -> "${path}"
+      )
+      | err _ -> "lyr"
+
+let build : string -> string -> command / io, fs.read, alloc, log :=
+  | source target -> (
+    let lyr := compiler ();
+    println "build ${source}";
+    tool lyr |> in_directory "src" |> with_argument "build"
+      |> with_argument "--dialect" |> with_argument "full" |> with_argument source
+      |> with_argument "--out" |> with_argument "../build/${target}"
+  )
+
+let passed : command -> u8 / async, process, log :=
+  | cmd -> match process.run cmd with
+    | ok 0 -> 0
+    | ok n -> (println "command failed (${n})"; 1)
+    | err _ -> (println "cannot launch command"; 1)
+
+// Hash the full byte stream, including line endings, against the original oracle.
+let compare : string -> string -> command -> u8 / async, process, log, alloc :=
+  | name digest cmd -> (
+    let path := "build/${name}.out";
+    match passed (cmd |> with_output_to path) with
+      | 0 -> passed (tool "sha256sum" |> with_argument "-c" |> with_argument "-"
+          |> with_input "${digest}  ${path}\n")
+      | _ -> 1
+  )
+
+let options : u32 -> command :=
+  | 0 -> program "/usr/bin/env" |> with_argument "-i"
+      |> with_argument "./build/options_test"
+  | 1 -> program "/usr/bin/env" |> with_argument "-i"
+      |> with_argument "PLU_FAST=0abc"
+      |> with_argument "PLU_BOTH="
+      |> with_argument "PLU_TRACE=0"
+      |> with_argument "PLU_READER=general"
+      |> with_argument "PLU_POOL=0"
+      |> with_argument "PLU_SEARCH="
+      |> with_argument "PLU_PARTS=1x"
+      |> with_argument "PLU_COLD=2"
+      |> with_argument "PLU_PB=18446744073709551615,18446744073709551616,-1"
+      |> with_argument "PLU_STEPS=18446744073709551616"
+      |> with_argument "PLU_VALUES=1,2,3"
+      |> with_argument "PLU_EVC=1,2,3,4,5,6"
+      |> with_argument "PLU_FEED=3,7"
+      |> with_argument "./build/options_test"
+  | 2 -> program "/usr/bin/env" |> with_argument "-i"
+      |> with_argument "PLU_FAST="
+      |> with_argument "PLU_BOTH=0"
+      |> with_argument "PLU_READER=generalx"
+      |> with_argument "PLU_PARTS=0"
+      |> with_argument "PLU_COLD=0"
+      |> with_argument "PLU_CHUNK=16384"
+      |> with_argument "PLU_PIECE=1024"
+      |> with_argument "PLU_LARGE=  +7x"
+      |> with_argument "PLU_VALUE_CAP=-2"
+      |> with_argument "PLU_STEPS=0"
+      |> with_argument "PLU_PB=2, -3,4"
+      |> with_argument "PLU_EVC=9,8,7,"
+      |> with_argument "PLU_VALUES=-2,4294967297"
+      |> with_argument "PLU_FEED=,3"
+      |> with_argument "./build/options_test"
+  | _ -> program "/usr/bin/env" |> with_argument "-i"
+      |> with_argument "PLU_COLD=3"
+      |> with_argument "PLU_STEPS=-18446744073709551615"
+      |> with_argument "PLU_CHUNK=bad"
+      |> with_argument "PLU_VALUES=1 ,2"
+      |> with_argument "PLU_EVC="
+      |> with_argument "PLU_FEED=2,3,4"
+      |> with_argument "./build/options_test"
+
+let option_digest : u32 -> string :=
+  | 0 -> "570602857d2e6e84479e5ce046f8f6c12594ea167ab7b85c5de3712f450da561"
+  | 1 -> "087951313727a24286b31fea764dbc8f61de96892dbd3d2a487d559d32ef0cb4"
+  | 2 -> "a64b49797d9f879574d6de39b059d89bb71e713b24f7a3338f18ea5feecb65fe"
+  | _ -> "0ada505a374eaadc8f84d5c8a68a12fc08e5cd11b499c7d56e8144b49fb69138"
+
+let option_cases : u32 -> u8 / async, process, log, alloc, diverge :=
+  | 4 -> 0
+  | i -> match compare "options-${i}" (option_digest i) (options i) with
+    | 0 -> option_cases (i + 1)
+    | _ -> 1
+
+let test_name : u32 -> string :=
+  | 0 -> "machine"
+  | 1 -> "proc"
+  | 2 -> "options"
+  | 3 -> "base"
+  | 4 -> "bignum"
+  | 5 -> "sha256"
+  | _ -> "level"
+
+let verify : u32 -> u8 / async, process, log, alloc, diverge, fs.write :=
+  | 0 -> passed (tool "./build/machine_test")
+  | 1 -> (match fs.write_text "build/proc-test.txt" "MemTotal: 999 kB\nMemFree:  12345 kB\nNode 0, zone Normal 1 2 3 4 5 6 7 8 9 3 4\nNode 1, zone DMA 0 0 0 0 0 0 0 0 0 2 4\n" with
+    | ok _ -> passed (tool "./build/proc_test")
+    | err _ -> 1)
+  | 2 -> option_cases 0
+  | 3 -> compare "base" "ab34effcfd9c4c422ab05599306dc8d887f8096539d23ddb3a78efb1f165974e" (tool "./build/base_test")
+  | 4 -> compare "bignum" "4f6942f6817900337e2a40cf6b35bae5fda6dfe035feab11074019b59eb69b98" (tool "./build/bignum_test")
+  | 5 -> compare "sha256" "944d1bfac463c417f1601376a23a3ea4de6f9d5662b9c4adb2993ebd255b734c" (tool "./build/sha256_test")
+  | _ -> compare "level" "d0341b4e430ca42f24befca77782ea1c746646eb39c5ca24b5dc4621de06d732" (tool "./build/level_test")
+
+let tests : u32 -> u32 -> u8 / async, process, log, alloc, io, diverge, fs.read, fs.write :=
+  | i end when i < end -> (
+    match unit i with
+      | 0 -> (match verify i with
+        | 0 -> tests (i + 1) end
+        | _ -> 1)
+      | _ -> 1
+  )
+  | _ _ -> 0
+
+let arg : u32 -> string -> string / io :=
+  | index fallback -> match argument index with
+    | some value -> value
+    | none -> fallback
+
+let helper : u32 -> string :=
+  | 0 -> "arena"
+  | 1 -> "mutations"
+  | 2 -> "bench"
+  | 3 -> "counters"
+  | 4 -> "baseline"
+  | _ -> "lyren"
+
+let compile_helper : string -> command / io, fs.read, alloc :=
+  | name -> tool (compiler ()) |> with_argument "build" |> with_argument "--dialect"
+    |> with_argument "full" |> with_argument "${name}.lyr"
+    |> with_argument "--out" |> with_argument "build/${name}"
+
+let tools : u32 -> u8 / async, process, io, fs.read, log, alloc, diverge :=
+  | 6 -> 0
+  | i -> (
+    match passed (compile_helper (helper i)) with
+      | 0 -> tools (i + 1)
+      | _ -> 1
+  )
+
+let dispatch :=
+  | () -> match arg 0 "test" with
+    | "tools" -> tools 0
+    | "test" -> tests 0 7
+    | "test-stock" -> tests 0 6
+    | "test-isolated" -> tests 6 7
+    | "test-level" -> tests 6 7
+    | "all" -> passed (build "entry.lyr" "pluplu")
+    | _ -> (println "expected all, tools, test, test-stock, test-isolated or test-level"; 2)
+
+let main :=
+  | () -> match fs.create_dir_all "build" with
+    | err _ -> failure 2
+    | ok _ -> match dispatch () with
+      | 0 -> success
+      | n -> failure n
+// Compile the real level and store modules with a fail-fast reader boundary.
+// Pulling in the complete reader here exceeds the compiler's unit limit.
+let dependency : u32 -> string :=
+  | 0 -> ".config"
+  | 1 -> "base"
+  | 2 -> "base_h"
+  | 3 -> "const_base"
+  | 4 -> "const_base_h"
+  | 5 -> "const_closed"
+  | 6 -> "const_fast_h"
+  | 7 -> "const_level"
+  | 8 -> "const_store_h"
+  | 9 -> "globals"
+  | 10 -> "lay_base"
+  | 11 -> "lay_base_h"
+  | 12 -> "lay_level"
+  | 13 -> "lay_level_h"
+  | 14 -> "lay_store_h"
+  | 15 -> "level"
+  | 16 -> "level_h"
+  | 17 -> "machine"
+  | 18 -> "store_h"
+  | 19 -> "test/level_test"
+  | _ -> "reader_2"
+
+let stage : u32 -> u8 / fs.read, fs.write, alloc, diverge, log :=
+  | 21 -> 0
+  | i -> (
+    let name := dependency i;
+    let source := match i with
+      | 20 -> "tests/level_reader.lyr"
+      | _ -> "src/${name}.lyr";
+    match fs.copy source "build/level-src/${name}.lyr" with
+      | ok _ -> stage (i + 1)
+      | err _ -> (println "cannot stage ${source}"; 1)
+  )
+
+let level_build : () -> command / alloc, io, fs.read :=
+  | () -> tool (compiler ()) |> in_directory "build/level-src" |> with_argument "build"
+    |> with_argument "--dialect" |> with_argument "full" |> with_argument "test/level_test.lyr"
+    |> with_argument "--out" |> with_argument "../level_test"
+
+let unit : u32 -> u8 / fs.read, fs.write, alloc, io, log, async, process, diverge :=
+  | 6 -> (match fs.create_dir_all "build/level-src/test" with
+    | err _ -> 1
+    | ok _ -> match stage 0 with
+      | 0 -> passed (level_build ())
+      | _ -> 1)
+  | i -> (
+    let name := test_name i;
+    passed (build "test/${name}_test.lyr" "${name}_test")
+  )
+

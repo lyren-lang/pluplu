@@ -1,37 +1,49 @@
 # pluplu-lyr
 
-Lean 4 のエクスポートを検査する Lyren full dialect の試作。現状は部分実装であり、信頼できる証明検証器としては未完成。検査処理と入力処理は Lyren 内で行う。Python とシェルはテスト、入力生成、計測に使う。
+Lean 4 のエクスポートを検査する Lyr（Lyren full dialect）の試作。部分実装であり、信頼できる証明検証器としては未完成。
 
-## C++ 版の 1:1 移植
+## 開発方針
 
-現在のエントリーポイントは [src/entry.lyr](src/entry.lyr)。標準コンパイラでの全体ビルドは [Lyren #7673](https://github.com/ubugeeei-prod/lyren/issues/7673) で停止する。残っている分割と解除手順は [コンパイラの制限](notes/compiler-limits.md) に記録している。
+本体、テスト、ビルド、生成、計測を含め、コードは **Lyr のみ** とする。他言語のコードの追加は禁止する。[開発規約](AGENTS.md) を参照。
 
-```sh
-make baseline       # C++ 版と比較用の入力を用意
-scripts/lyren.sh    # .vendor/lyren を準備
-make test-stock     # 通常の import でビルドできるテスト
-make test-isolated  # 依存先を限定した比較と型検査
-make -B all         # 実際の CLI を標準ビルド
-make arena          # CLI がビルドできたら C++ 版と比較
-```
+## ビルドとテスト
 
-通常ビルドの options テストは、カーネル選択、入力処理、キャッシュ容量などの環境変数を C++ と同じ規則で読めるかを確認する。CLI 全体での効果は未検証。単調時計と Linux の `/proc` によるメモリ統計を利用する。現在の実行モデルは 1 ワーカーで、スレッドごとの CPU 時間、`getrusage`、OS への巨大ページ割り当て要求は未対応。個別検査では [関数対応表](notes/pluplu/protos.txt) の定義漏れも検出する。
+Linux で [Lyren](https://github.com/ubugeeei-prod/lyren) の `lyr` を用意し、リポジトリ直下で実行する。最初に `lyr build --dialect full tasks.lyr --out tasks` で [タスク実行プログラム](tasks.lyr) を作る。`.vendor/lyr-path` がある場合は既定のコンパイラとして自動参照し、ない場合は PATH の `lyr` を使う。
+
+|コマンド|内容|
+|---|---|
+|`./tasks all`|[本体](src/entry.lyr) を `build/pluplu` にビルド|
+|`./tasks test`|machine、proc、options、base、bignum、sha256、level をビルドして検証|
+|`./tasks test-stock`|level を除く 6 種類を検証|
+|`./tasks test-level` または `./tasks test-isolated`|level のペア比較のみ検証|
+|`./tasks tools`|下記の比較・計測用プログラムをビルド|
+
+level のテストではコンパイラの制限を避けるため、必要なモジュールを `build/level-src` にコピーし、グローバルな名前検索を[呼び出すと失敗するテスト用モジュール](tests/level_reader.lyr)に置き換える。本体では実際のリーダーを使う。
+
+各コマンドの末尾にコンパイラの絶対パスも指定できる。例えば `./tasks test /opt/lyren/lyr`。テストは失敗時に非ゼロで終了する。options の 4 設定と base、bignum、sha256、level は、旧参照プログラムの標準出力から採取した SHA-256 と `sha256sum` で照合する。参照実行ファイルは単体テストに不要。出力仕様を変える場合は参照側の期待値を独立に確認する。
+
+### 比較と計測
+
+`./tasks all` と `./tasks tools` の実行後、以下を利用できる。比較には別途用意した pluplu（比較基準は bc3f25c）の実行ファイルを使う。既定の配置先は `.vendor/pluplu/pluplu`。角括弧内の引数は左から順に省略できる。
+
+|コマンド|内容|
+|---|---|
+|`build/lyren [offline]`|`.vendor/lyren` のクリーンなチェックアウトを取得・更新し、`./x boot` 後に `.vendor/lyr-path` を更新（`offline` または `LYREN_OFFLINE=1` で pull を省略）|
+|`build/baseline [参照]`|Arena のアーカイブを取得し、記録済みの SHA-256 を確認して展開。参照版を 1、2、4、8 ワーカーで各 3 回計測|
+|`build/arena [本体 参照 入力ディレクトリ 追加ディレクトリ]`|既定では `.vendor/arena` と `.vendor/pluplu/tests/found` の NDJSON を再帰的に比較。Arena だけなら入力ディレクトリに `.vendor/arena` を指定|
+|`build/mutations [本体 参照]`|対照例と変異例 13 件を生成。参照、通常高速、汎用リーダー、高速と参照の併用で確認し、外部参照版でも検証|
+|`build/bench [本体 参照 宣言数]`|既定で 1,000 宣言を生成。予熱後に順序を交互に入れ替えて各 6 回実行し、最小値・中央値・最大値を表示|
+|`build/counters [perf 本体 参照 入力]`|ベンチマーク入力で参照カーネル、高速カーネル、併用、外部参照版の命令数等を各 5 回計測し、命令数と経過時間の要約を表示。先に既定サイズの bench を実行する|
+
+Arena は 1 件あたり各 60 秒で打ち切る。両方の終了値が 0、1、2 のいずれかで一致した場合だけ成功とする。不一致は終了値 1、入力なしは 2。実行結果は `build/verdicts.tsv`、`build/times.csv`、`build/*.stat` に出力し、過去の results は上書きしない。外部コマンドとして env、find、timeout、GNU time、初回取得に curl と tar、カウンタ計測に perf を利用する。
+
+旧試作の変異テストは `build/mutations build/check .vendor/pluplu/pluplu legacy` で実行できる。旧試作では範囲外参照、曖昧な行、未知の形式、指数的に展開される DAG を保留とする。現行版では外部参照版に合わせて拒否を期待する。
+
+[スタック上限](notes/stack-depth.md) により、既存の比較記録では args-before-unfold-tree.ndjson が終了値 3 となる。このケースも比較に含める。過去のメモ中の Makefile とスクリプトを使う手順は廃止した。
 
 ## 旧試作の記録
 
-以下は旧ディレクトリ構成での実行手順と計測結果。現在の移植版ではコマンドやオプションが異なる。
-
-### 実行
-
-Linux x86-64 で動作を確認した。隣のディレクトリに [Lyren](https://github.com/ubugeeei-prod/lyren) を置き、同リポジトリの手順で `./x boot` を実行しておく。計測時のソース HEAD は `9587c53795b1a875d2850b26bc42e5675dd0d1b9cb13b6fb6def5157661646df`。既存の boot-path のツールを使用した。別のインストールなら `make LYR=/path/to/lyr` で指定できる。
-
-```sh
-make
-build/check input.ndjson --ref
-build/check input.ndjson --fast
-build/check input.ndjson --dual
-build/check input.ndjson --both
-```
+以下は旧版の仕様と計測結果で、現行版の動作保証には使えない。
 
 終了値は 0 が受理、1 が拒否、2 が未対応・資源制限・入力エラーなどによる保留、3 が両方式の矛盾。オプション省略時は参照方式。異常終了も検証失敗として扱う。
 
@@ -46,12 +58,6 @@ build/check input.ndjson --both
 
 ### 検証
 
-```sh
-make baseline              # git, g++, curl, tar, /usr/bin/time
-make test                  # 変異と対照例
-python3 scripts/arena.py   # 保留を別集計し誤判定・異常終了で失敗
-make arena                 # 保留も失敗にする。現在は失敗
-```
 
 [公式アーカイブ](https://arena.lean-lang.org/lean-arena-tests.tar.gz) の good と bad の NDJSON を列挙し、1 プロセス 10 秒で打ち切る。入力は変更しない。アーカイブの SHA-256 は [results/environment](results/environment) に記録した。取得元は更新され得る。最新の計測対象は 2026-12-30 に取得した 492 件。大型 9 件は別枠で未実行。下表の保留は正解に含めない。
 
@@ -71,19 +77,9 @@ make arena                 # 保留も失敗にする。現在は失敗
 - 展開深さ 128、入力式の木の大きさ 65,536、入力レベルの木の大きさ 8,192 などの上限がある。定数展開、代入の増大、巨大ファイルの一括読み込みを含めた総メモリ上限は保証しない。
 - 未対応の中心は帰納型ブロック、再帰子、商型、リテラル、組み込み演算、proof irrelevance、一般の η 変換。first copy、値のインターン、検査キャッシュ、並列化、Lean 本家との比較も未完了。[参考実装の調査](DESIGN.md) とこの実装の範囲は異なる。
 
-### 性能の再現
+### 性能の記録
 
-```sh
-make bench
-bash scripts/tune.sh
-PERF=perf python3 scripts/profile.py
-python3 scripts/summary.py
-make -B build/check build/profile  # 元の std に戻す
-```
-
-`make bench` で生成する入力は、名前の異なる 1,000 宣言が同じ型と値の行を参照する。両実装で全件受理を確認して計測する。計測用の [profile.lyr](profile.lyr) は入力処理の費用を調べる別プログラムで、証明検査に使用しない。
-
-`tune.sh` は Lyren の boot-path からツールを作業ディレクトリ内に複製し、[1 バイト検索用の汎用パッチ](patches/lyren-ascii-search.patch) を複製した std に適用する。元の Lyren は変更しない。10 件のテキスト関連プログラムで出力と終了値を比較する。パッチは上流未反映で、Lyren 全体の CI は未実行。通常の make は既にビルドした実行ファイルを再利用するため、切り替えには -B を使う。
+入力は名前の異なる 1,000 宣言が同じ型と値の行を参照する。変更版では [1 バイト検索用のパッチ](patches/lyren-ascii-search.patch) を標準ライブラリの複製に適用した。
 
 WSL2、1 ワーカー、pluplu は Arena 登録版を g++ 11.4.0、C++23、-O3 でビルド。Arena の FTLC 条件ではない。Lyren は full の native build。perf 5.15.227 のユーザーモード計数は 5 回平均。wall は各 6 回、順番を交互に反転し、GNU time の起動を含めて外側の単調時計で測定。RSS は各実行の最大 RSS の中央値。入力ページを事前に読んだ条件で比較した。
 

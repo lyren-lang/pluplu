@@ -1,0 +1,112 @@
+let env.core.(
+  effect.(diverge, log),
+  io.(println),
+  mem.(alloc, ref),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  task.(async),
+  text.(string),
+)
+let env.std.(fs, process)
+let env.std.host.(
+  argument, command, exit, failure, success, tool,
+  with_argument, with_variable,
+)
+let arg : u32 -> string -> string / io :=
+  | index fallback -> match argument index with
+    | some value -> value
+    | none -> fallback
+
+let header : string := "{\"meta\":{\"exporter\":{\"name\":\"lean4export\",\"version\":\"3.2.0\"},\"format\":{\"version\":\"3.2.0\"},\"lean\":{\"version\":\"4.38.0-rc1\",\"githash\":\"0000000000000000000000000000000000000000\"}}}\n{\"in\":1,\"str\":{\"pre\":0,\"str\":\"example\"}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n{\"ie\":1,\"sort\":0}\n"
+
+let decl : u32 -> u32 -> string / alloc :=
+  | value ty -> "{\"def\":{\"all\":[1],\"levelParams\":[],\"name\":1,\"safety\":\"safe\",\"hints\":\"opaque\",\"type\":${ty},\"value\":${value}}}\n"
+
+let shared : u32 -> string -> string / alloc, diverge :=
+  | 50 rows -> "${rows}${decl 49 0}"
+  | i rows -> shared (i + 1) "${rows}{\"ie\":${i},\"app\":{\"fn\":${i - 1},\"arg\":${i - 1}}}\n"
+
+let body : u32 -> string / alloc, diverge :=
+  | i when i < 2 -> "{\"ie\":2,\"letE\":{\"name\":0,\"nondep\":false,\"type\":0,\"value\":${1 - i},\"body\":1}}\n${decl 2 0}"
+  | i when i < 4 -> "{\"ie\":2,\"lam\":{\"name\":0,\"binderInfo\":\"default\",\"type\":0,\"body\":1}}\n{\"ie\":3,\"app\":{\"fn\":2,\"arg\":${3 - i}}}\n${decl 3 0}"
+  | i when i < 6 -> "{\"ie\":2,\"bvar\":${i - 4}}\n{\"ie\":3,\"forallE\":{\"name\":0,\"binderInfo\":\"default\",\"type\":0,\"body\":0}}\n{\"ie\":4,\"lam\":{\"name\":0,\"binderInfo\":\"default\",\"type\":0,\"body\":2}}\n${decl 4 3}"
+  | 6 -> decl 0 0
+  | 7 -> "${decl 1 0}${decl 1 0}"
+  | 8 -> decl 999 0
+  | 9 -> "{\"ie\":2,\"sort\":0,\"bvar\":0}\n${decl 2 0}"
+  | 10 -> "${decl 1 0}{\"unknown\":{}}\n"
+  | 11 -> "{\"ie\":2,\"const\":{\"name\":1,\"us\":[]}}\n${decl 2 0}"
+  | _ -> shared 2 ""
+
+let expected : u32 -> u8 :=
+  | 0 -> 0
+  | 2 -> 0
+  | 4 -> 0
+  | 11 -> 1
+  | i when i < 8 -> 1
+  | _ -> 2
+
+let mode_name : u32 -> string :=
+  | 0 -> "--ref"
+  | 1 -> "--fast"
+  | 2 -> "--dual"
+  | _ -> "--both"
+
+let modes : u32 -> string -> u8 -> u32 -> u32 / alloc, async, process, log, io, diverge :=
+  | 5 _ _ bad -> bad
+  | 4 _ 2 bad -> bad
+  | mode path want bad -> (
+    let got := match process.run (invoke mode path) with
+      | ok code -> code
+      | err _ -> u8 255;
+    match got with
+      | n when n = want -> modes (mode + 1) path want bad
+      | _ -> (
+        println "${path} mode=${mode} expected=${want} got=${got}";
+        modes (mode + 1) path want (bad + 1)
+      )
+  )
+
+let suite : u32 -> u32 -> exit / alloc, async, process, log, io, diverge, fs.write :=
+  | 13 bad -> (
+    println "13 mutations and controls, ${bad} failed checks";
+    match bad with
+      | 0 -> success
+      | _ -> failure 1
+  )
+  | i bad -> (
+    let path := "build/mutation-${i}.ndjson";
+    match fs.write_text path "${header}${body i}" with
+      | ok _ -> suite (i + 1) (modes 0 path (target i) bad)
+      | err _ -> failure 2
+  )
+
+let main :=
+  | () -> match fs.create_dir_all "build" with
+    | err _ -> failure 2
+    | ok _ -> suite 0 0
+
+// The previous prototype declined four malformed or expensive inputs.
+// The current reference rejects all four. Keep both contracts executable.
+let target : u32 -> u8 / io :=
+  | i -> match arg 2 "current" with
+    | "legacy" -> expected i
+    | _ -> match expected i with
+      | 2 -> 1
+      | n -> n
+
+let setting : u32 -> command -> command :=
+  | 0 cmd -> cmd |> with_variable "PLU_FAST" "0" |> with_variable "PLU_BOTH" "0"
+  | 1 cmd -> cmd |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "0"
+  | 2 cmd -> cmd |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "0" |> with_variable "PLU_READER" "general"
+  | _ cmd -> cmd |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "1"
+
+let invoke : u32 -> ref string -> command / io :=
+  | 4 path -> tool "timeout" |> with_argument "3" |> with_argument (arg 1 ".vendor/pluplu/pluplu")
+      |> with_argument "-j" |> with_argument "1" |> with_argument path
+  | mode path -> (match arg 2 "current" with
+    | "legacy" -> tool "timeout" |> with_argument "3" |> with_argument (arg 0 "./build/check")
+        |> with_argument path |> with_argument (mode_name mode)
+    | _ -> tool "timeout" |> with_argument "3" |> with_argument (arg 0 "./build/pluplu")
+        |> with_argument "-j" |> with_argument "1" |> with_argument path |> setting mode)

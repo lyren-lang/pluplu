@@ -1,5 +1,7 @@
 # pluplu reference kernel 棚卸し (ref.*)
 
+> 旧手順の記録。廃止したツールへの言及を含む。現在の開発方針とビルド手順はリポジトリ直下の README.md を参照。
+
 対象は `.vendor/pluplu/src/` の `ref.h`, `ref_term.cpp`, `ref_tc.cpp`, `ref_ind.h`, `ref_ind.cpp`, `ref_decl.cpp`, `ref_dbg.cpp`。
 行番号はすべてこの時点のソースのものです。
 

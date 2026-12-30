@@ -1,5 +1,7 @@
 # Port guide: pluplu (C++) to Lyren, function by function
 
+> 旧手順の記録。廃止したツールへの言及を含む。現在の開発方針とビルド手順はリポジトリ直下の README.md を参照。
+
 This is the only brief for someone who ports one module. Read all of it first.
 
 The task is a **1:1 port**. Every C++ function becomes one Lyren function with the
