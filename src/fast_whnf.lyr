@@ -39,16 +39,17 @@ let env.package.fast_h.(
   fk_field, fk_field_fn, fk_field_row, fk_find, fk_get, fk_head, fk_is_const, fk_is_const0, fk_is_delta,
   fk_is_field_call, fk_is_nat_lit_ext, fk_is_nat_op, fk_is_nat_zero, fk_is_open, fk_keep, fk_lit, fk_lvls,
   fk_may_core, fk_may_unfold, fk_mk_app1, fk_mk_app2, fk_mk_const, fk_mk_nat, fk_mk_proj, fk_nargs,
-  fk_nat_small, fk_nat_u64, fk_need_cells, fk_reads, fk_reads0, fk_reduce_nat, fk_spent, fk_tag,
+  fk_nat_small, fk_nat_u64, fk_reads, fk_reads0, fk_reduce_nat, fk_spent, fk_tag,
   fk_tick, fk_type_of, fk_whnf_core, fk_wk,
 )
 let env.package.fast_tc.(fk_close_locals, fk_def_eq, fk_is_proof, fk_open_local)
-let env.package.fk_val.(val_copy_rest_to_ram, val_get_u32, val_set_u32)
+let env.package.fk_frame.(fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_push, fkf_push3, fkf_set)
+let env.package.fk_val.(val_get_u32, val_set_u32)
 let env.package.globals.(gv_g, gv_p, gv_wk)
 let env.package.lay_base_h.(arenamark_sizeof, str_len, str_s, vec_n)
 let env.package.lay_bignum_h.(bn_n)
 let env.package.lay_fast_h.(
-  fk_arena, fk_bigs, fk_c_major, fk_field_rows_used, fk_format, fk_fsp, fk_l, fk_left_out, fk_list_size,
+  fk_arena, fk_bigs, fk_c_major, fk_field_rows_used, fk_format, fk_l, fk_left_out, fk_list_size,
   fk_lp, fk_open_ty, fk_quot_init, fk_sized_list, fk_stk, fkfieldfn_arity, fkfieldfn_d, fkfieldfn_idx,
   fkfieldfn_sname, fkfieldrow_arity, fkfieldrow_d, fkfieldrow_idx, fkfieldrow_lets, fkfieldrow_row,
   fkfieldrow_sname,
@@ -327,13 +328,11 @@ let fast_whnf_mk_app_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / 
   | m self head src off count -> match count with
     | 0 -> head
     | _ -> (
-      fk_need_cells m self (u64 count);
-      let save := ld64 m (self + fk_fsp);
-      let t := save - u64 count * 4;
-      val_copy_rest_to_ram m src off t count;
-      st64 m (self + fk_fsp) t;
+      let save := m.fk_fsp_v;
+      let t := fkf_alloc m count;
+      fkf_copy_val_rest m src off t count;
       let r := fk_mk_app m self head t count;
-      st64 m (self + fk_fsp) save;
+      m.fk_fsp_v := save;
       r
     )
 
@@ -383,26 +382,15 @@ let {pub} fk_to_ctor_when_k : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc
       )
   )
 
-// for (u32 i = ctor->n4; i-- > 0;) stk.push(mk_proj(induct->name, i, e));  (fast_whnf.cpp:144)
-let to_ctor_when_structure_projs : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self induct e i -> match i with
-    | 0 -> ()
-    | _ -> (
-      let j := i - 1;
-      let iname := ld32 m (induct + decl_name);
-      let p := fk_mk_proj m self iname j e;
-      vec_push32 m (self + fk_stk) p;
-      to_ctor_when_structure_projs m self induct e j
-    )
-
-// for (u32 i = na - np; i < na; i++) stk.push(rest(e_type)[i]);  (fast_whnf.cpp:145)
-let to_ctor_when_structure_params : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self e_type i na -> match i < na with
+// for (u32 k = 0; k < count; k++) args[k] = mk_proj(induct->name, count - 1 - k, e);  (fast_whnf.cpp:144)
+let to_ctor_when_structure_projs : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self induct e args count k -> match k < count with
     | false -> ()
     | true -> (
-      let x := val_get_u32 m e_type (7 + i);
-      vec_push32 m (self + fk_stk) x;
-      to_ctor_when_structure_params m self e_type (i + 1) na
+      let iname := ld32 m (induct + decl_name);
+      let p := fk_mk_proj m self iname (count - 1 - k) e;
+      fkf_set m args k p;
+      to_ctor_when_structure_projs m self induct e args count (k + 1)
     )
 
 // expand_eta_struct  (fast_whnf.cpp:135-148)
@@ -437,17 +425,16 @@ let to_ctor_when_structure_expand : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -
             fast_fail m why
           )
           | false -> ());
-        let base := vec_len m (self + fk_stk);
-        let count := ld32 m (ctor + decl_n4);
-        to_ctor_when_structure_projs m self induct e count;
-        to_ctor_when_structure_params m self e_type (na - np) na;
-        let n := vec_len m (self + fk_stk);
-        let d := vec_data m (self + fk_stk);
+        let save := m.fk_fsp_v;
+        let total := n4 + np;
+        let args := fkf_alloc m total;
+        to_ctor_when_structure_projs m self induct e args n4 0;
+        fkf_copy_val_rest m e_type (na - np) (args - n4) np;
         let lvs := fast_whnf_val_b m self i_;
         let cname2 := ld32 m (ctors + 4);
         let c := fk_mk_const m self cname2 lvs;
-        let r := fk_mk_app m self c (d + u64 base * 4) (n - base);
-        st32 m (self + fk_stk + vec_n) base;
+        let r := fk_mk_app m self c args total;
+        m.fk_fsp_v := save;
         r
       )
   )
@@ -747,22 +734,14 @@ let ind_reduce_apply :
     let n4 := ld32 m (rec_ + decl_n4);
     let nfixed := n1 + n3 + n4;
     let nrhs := nfixed + nfields;
-    fk_need_cells m self (u64 nrhs);
-    let save := ld64 m (self + fk_fsp);
-    let cur := ld64 m (self + fk_fsp);
-    let t := cur - u64 nrhs * 4;
-    val_copy_rest_to_ram m major 0 t nfields;
-    val_copy_rest_to_ram m v (na - nfixed) (t + u64 nfields * 4) nfixed;
-    st64 m (self + fk_fsp) t;
-    let top := stack_top m;
-    let used := stack_alloc m 4;
-    st32 m used 0;
+    let save := m.fk_fsp_v;
+    let t := fkf_alloc m nrhs;
+    fkf_copy_val_rest m major 0 t nfields;
+    fkf_copy_val_rest m v (na - nfixed) (t - nfields) nfixed;
     let sub := fk_sub_of m self rec_fn;
     let rrow := ld32 m (major_rule + 8);
-    let rhs := fk_eval_call m self rrow sub t nrhs used;
-    st64 m (self + fk_fsp) save;
-    let u := ld32 m used;
-    stack_release m top;
+    let (rhs, u) := fk_eval_call m self rrow sub t nrhs;
+    m.fk_fsp_v := save;
     (match decide_bool (u = nrhs) with
       | true -> ()
       | false -> (
@@ -1179,7 +1158,7 @@ let apply_binders : mut ram -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, d
 // Keep extending the frame while the next beta step is visible in
 // the body. Closing over the entire prefix at each step is quadratic.
 // (fast_whnf.cpp:386-397); gives (row, top, cx)
-let apply_extend : mut ram -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
+let apply_extend : mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
     let (rw, aa, ab) := row_get_wab m row;
     match decide_bool ((rw & 15) = t_app) with
@@ -1195,38 +1174,34 @@ let apply_extend : mut ram -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / allo
               | true -> fk_value m self ab top cx
               | false -> ph;
             let g := fk_grow_frame m self top cx 1;
-            let t := g - 4;
-            st32 m t x;
+            let t := fkf_push m g x;
             apply_extend m self fb t (cx + fk_cell)
           )
       )
   )
 
-// for (u32 i = 0; i < k; i++) t[i] = as[n - k + i];  (fast_whnf.cpp:380)
-// is fast_whnf_copy_cells from as + (n - k).
-
 // the frame: top and cx  (fast_whnf.cpp:372-383)
-let apply_frame : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> (u64, u64) / alloc, state, diverge, fail escape :=
+let apply_frame : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> (u32, u64) / alloc, state, diverge, fail escape :=
   | m self f as_ n k -> (
     let row := fast_whnf_val_a m self f;
     let closed := fk_closed_row m row;
     match closed with
       | true -> (
-        let top := as_ + u64 (n - k) * 4;
+        let top := as_ - (n - k);
         let w := val_get_u32 m f 0;
         let cx := u64 k << 32 | u64 (w >> (vsub_shift & 31));
         (top, cx)
       )
       | false -> (
         let (o, cx0) := fk_open_frame m self f k;
-        let t := o - u64 k * 4;
-        fast_whnf_copy_cells m t (as_ + u64 (n - k) * 4) 0 k;
+        let t := o + k;
+        fkf_copy_cells m t (as_ - (n - k)) k;
         (t, cx0 + u64 k * fk_cell)
       )
   )
 
 // V FK::apply(V f, const V* as, u32 n)  (fast_whnf.cpp:359)
-let {pub} fk_apply : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_apply : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f as_ n -> (
     fk_tick m self;
     m.fk_lout_v := m.fk_lout_v + 1;
@@ -1243,11 +1218,11 @@ let {pub} fk_apply : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, 
       );
     let row0 := fast_whnf_val_a m self f2;
     let (row1, k) := apply_binders m row0 0 n;
-    let save := ld64 m (self + fk_fsp);
+    let save := m.fk_fsp_v;
     let (top0, cx0) := apply_frame m self f2 as_ n k;
     let (row2, top, cx) := apply_extend m self row1 top0 cx0;
     let r := fk_eval m self row2 top cx;
-    st64 m (self + fk_fsp) save;
+    m.fk_fsp_v := save;
     fk_mk_app m self r as_ (n - k)
   )
 
@@ -1527,24 +1502,17 @@ let unfold_field_call : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, dive
 let unfold_call : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self v d -> (
     let n := fk_nargs m self v;
-    let top := stack_top m;
-    let used := stack_alloc m 4;
-    st32 m used 0;
     let value0 := ld32 m (d + decl_value);
     fk_fetch_decl m value0;
-    fk_need_cells m self (u64 n);
-    let save := ld64 m (self + fk_fsp);
-    let args := save - u64 n * 4;
-    val_copy_rest_to_ram m v 0 args n;
-    st64 m (self + fk_fsp) args;
+    let save := m.fk_fsp_v;
+    let args := fkf_alloc m n;
+    fkf_copy_val_rest m v 0 args n;
     let h := fast_whnf_val_a m self v;
     let sub := fk_sub_of m self h;
     let value_ := ld32 m (d + decl_value);
-    let r := fk_eval_call m self value_ sub args n used;
-    let u := ld32 m used;
+    let (r, u) := fk_eval_call m self value_ sub args n;
     let res := fk_mk_app m self r args (n - u);
-    st64 m (self + fk_fsp) save;
-    stack_release m top;
+    m.fk_fsp_v := save;
     res
   )
 
@@ -2257,15 +2225,12 @@ let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / al
         let hd := fk_head m self s;
         let sub := fk_sub_of m self hd;
         let cx := (u64 n << 32 | u64 sub);
-        let save := ld64 m (self + fk_fsp);
+        let save := m.fk_fsp_v;
         let as_ := match n with
-          | 0 -> u64 0
+          | 0 -> u32 0
           | _ -> (
-            fk_need_cells m self (u64 n);
-            let cur := ld64 m (self + fk_fsp);
-            let t := cur - u64 n * 4;
-            val_copy_rest_to_ram m s 0 t n;
-            st64 m (self + fk_fsp) t;
+            let t := fkf_alloc m n;
+            fkf_copy_val_rest m s 0 t n;
             t
           );
         let res := match u32 lets with
@@ -2274,7 +2239,7 @@ let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / al
             fk_keep m self s x
           )
           | _ -> fk_read_field_lets m self s d frow n (u32 lets) as_ cx;
-        st64 m (self + fk_fsp) save;
+        m.fk_fsp_v := save;
         res
       )
   )
@@ -2324,7 +2289,7 @@ let fk_read_field_need :
 
 // for (u32 i = f.lets; i-- > 0;) { ... *--t = x; cx += CELL; }  (fast_whnf.cpp:731-735)
 let fk_read_field_fill :
-  mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> (u32, u64) / alloc, state, diverge, fail escape :=
   | m self lr need i t cx -> (
     match i with
       | 0 -> (t, cx)
@@ -2336,8 +2301,7 @@ let fk_read_field_fill :
             fk_value m self row t cx
           )
           | false -> ph;
-        let t_ := t - 4;
-        st32 m t_ x;
+        let t_ := fkf_push m t x;
         fk_read_field_fill m self lr need j t_ (cx + fk_cell)
       )
   )
@@ -2345,7 +2309,7 @@ let fk_read_field_fill :
 // Of the lets only those that the field mentions, or another of these.
 // Bit i: the i-th let from inside.  (fast_whnf.cpp:719-737)
 let fk_read_field_lets :
-  mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s d frow n lets as_ cx -> (
     let top := stack_top m;
     let lr := stack_alloc m (60 * 4);    // u32 lr[60];
@@ -2355,11 +2319,11 @@ let fk_read_field_lets :
     let all_ := (u64 1 << (u64 lets & 63)) - 1;
     let rd := fk_reads m self frow;
     let need := fk_read_field_need m self lr 0 lets all_ (rd & all_);
-    let save := ld64 m (self + fk_fsp);
+    let save := m.fk_fsp_v;
     let t0 := fk_grow_frame m self as_ cx lets;
     let (t, cx_) := fk_read_field_fill m self lr need lets t0 cx;
     let r := fk_value m self frow t cx_;
-    st64 m (self + fk_fsp) save;
+    m.fk_fsp_v := save;
     let kept := fk_keep m self s r;
     stack_release m top;
     kept
@@ -2547,16 +2511,13 @@ let fk_reduce_length_from :
 // the lambda cons(h, t) of reduce_list  (fast_whnf.cpp:818-821)
 let fk_reduce_list_cons : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f alpha h t -> (
-    let top := stack_top m;
-    let args := stack_alloc m ((3 + 8) * 4);
-    st32 m args t;
-    st32 m (args + 4) h;
-    st32 m (args + 8) alpha;
     let levels := val_get_u32 m f 7;
     let name := ld32 m (gv_wk + wellknown_list_cons);
     let c := fk_mk_const m self name levels;
+    let save := m.fk_fsp_v;
+    let args := fkf_push3 m t h alpha;
     let r := fk_mk_app m self c args 3;
-    stack_release m top;
+    m.fk_fsp_v := save;
     r
   )
 
@@ -2632,14 +2593,11 @@ let fk_reduce_list_push :
     match base_ < n with
       | false -> tail_
       | true -> (
-        let top := stack_top m;
-        let args := stack_alloc m ((3 + 8) * 4);
         let x := vec_pop32 m (self + fk_stk);
-        st32 m args x;
-        st32 m (args + 4) tail_;
-        st32 m (args + 8) alpha;
+        let save := m.fk_fsp_v;
+        let args := fkf_push3 m x tail_ alpha;
         let r := fk_mk_app m self f args 3;
-        stack_release m top;
+        m.fk_fsp_v := save;
         fk_reduce_list_push m self f alpha base_ r
       )
   )
@@ -2719,17 +2677,16 @@ let fk_reduce_list_elem_step :
         1
       )
       | 3 -> (
-        let top := stack_top m;
-        let args := stack_alloc m ((4 + 8) * 4);
-        memset m args 0 ((4 + 8) * 4);
         let head_ := fk_arg m self list_ 1;
-        st32 m args head_;
-        st32 m (args + 4) a;
-        st32 m (args + 8) inst;
-        st32 m (args + 12) alpha;
+        let save := m.fk_fsp_v;
+        let args := fkf_alloc m 4;
+        fkf_set m args 0 head_;
+        fkf_set m args 1 a;
+        fkf_set m args 2 inst;
+        fkf_set m args 3 alpha;
         let app := fk_mk_app m self cmp args 4;
+        m.fk_fsp_v := save;
         let b := fk_whnf m self app;
-        stack_release m top;
         fk_reduce_list_elem_test m self b out_
       )
       | _ -> 2
@@ -2833,16 +2790,15 @@ let fk_reduce_list_elem_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> boo
         let alpha := fk_arg m self v 0;
         let inst := fk_arg m self v 1;
         let a := fk_arg m self v 2;
-        let top := stack_top m;
-        let args := stack_alloc m ((4 + 8) * 4);
-        memset m args 0 ((4 + 8) * 4);
-        st32 m args xs;
-        st32 m (args + 4) a;
-        st32 m (args + 8) inst;
-        st32 m (args + 12) alpha;
+        let save := m.fk_fsp_v;
+        let args := fkf_alloc m 4;
+        fkf_set m args 0 xs;
+        fkf_set m args 1 a;
+        fkf_set m args 2 inst;
+        fkf_set m args 3 alpha;
         let r := fk_mk_app m self f args 4;
+        m.fk_fsp_v := save;
         st32 m out_ r;
-        stack_release m top;
         true
       )
   )
@@ -3056,19 +3012,19 @@ let fk_reduce_list_put :
 let fk_reduce_list_set :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self v f alpha out_ xs tail_ n -> (
-    let top := stack_top m;
-    let args := stack_alloc m ((4 + 8) * 4);
     let a3 := fk_arg m self v 3;
-    st32 m args a3;
     let k := fk_mk_nat m self (n - 1);
-    st32 m (args + 4) k;
-    st32 m (args + 8) tail_;
-    st32 m (args + 12) alpha;
+    let save := m.fk_fsp_v;
+    let args := fkf_alloc m 4;
+    fkf_set m args 0 a3;
+    fkf_set m args 1 k;
+    fkf_set m args 2 tail_;
+    fkf_set m args 3 alpha;
     let inner := fk_mk_app m self f args 4;
+    m.fk_fsp_v := save;
     let h := fk_arg m self xs 1;
     let r := fk_reduce_list_cons m self f alpha h inner;
     st32 m out_ r;
-    stack_release m top;
     true
   )
 

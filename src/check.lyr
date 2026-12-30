@@ -20,6 +20,7 @@ let env.package.fast_h.(faststats_add, faststats_ctor, fk_ctor, fk_totals)
 let env.package.fast_info.(forget_const_info, forget_const_infos)
 let env.package.fast_tc.(fk_check_block, fk_check_decl)
 let env.package.fk_cache.(fkc_restore, fkc_save)
+let env.package.fk_frame.(fkf_restore, fkf_save)
 let env.package.fk_val.(val_restore_tiers, val_save_tiers)
 let env.package.globals.(
   gv_block_in_doubt_known, gv_check_meanwhile_m, gv_early_begin_needed, gv_early_begin_seen, gv_g,
@@ -2126,7 +2127,9 @@ let {pub} start_others : mut ram -> () / clock, alloc, state, diverge, fail esca
       | true -> (
         let saved := val_save_tiers m;
         let saved_c := fkc_save m;
+        let saved_f := fkf_save m;
         start_others_from m 1;
+        fkf_restore m saved_f;
         fkc_restore m saved_c;
         val_restore_tiers m saved;
       )

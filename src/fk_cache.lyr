@@ -1,6 +1,6 @@
 // Native direct-mapped FK caches (shut, named, cvc, llc, lvc, eq_last, loose)
 // and zero-stack_alloc register-based Loose keys.
-let env.package.machine.(ctz64, declined, escape, ld32, ram)
+let env.package.machine.(ctz64, declined, escape, ram)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -338,88 +338,61 @@ let fast_mum : u64 -> u64 -> u64 :=
     u64 (r & 0xffffffffffffffff) ^ u64 (r >> 64)
   )
 
-let take_pair_w : ref (vec u64) -> u32 -> u64 -> (u64, u64) :=
+let take_pair_fr : ref (vec u32) -> u32 -> u64 -> (u64, u64) :=
   | _ _ 0 -> (0, 0)
-  | w sb mask -> (
+  | fr top mask -> (
     let b0 := ctz64 mask;
     let m1 := mask & (mask - 1);
-    let i0 := sb + b0;
-    let sw0 := i0 >> 1;
-    let v0 := match true with
-      | _ when sw0 < vec.len w -> (w[sw0] >> ((u64 (i0 & 1) << 5) & 63)) & 0xffffffff
-      | _ -> 0;
+    let v0 := match b0 < top with
+      | false -> u64 0
+      | true -> (
+        let i0 := top - 1 - b0;
+        match true with
+          | _ when i0 < vec.len fr -> u64 fr[i0]
+          | _ -> u64 0
+      );
     match m1 with
       | 0 -> (v0, 0)
       | _ -> (
         let b1 := ctz64 m1;
         let m2 := m1 & (m1 - 1);
-        let i1 := sb + b1;
-        let sw1 := i1 >> 1;
-        let v1 := match true with
-          | _ when sw1 < vec.len w -> (w[sw1] >> ((u64 (i1 & 1) << 5) & 63)) & 0xffffffff
-          | _ -> 0;
+        let v1 := match b1 < top with
+          | false -> u64 0
+          | true -> (
+            let i1 := top - 1 - b1;
+            match true with
+              | _ when i1 < vec.len fr -> u64 fr[i1]
+              | _ -> u64 0
+          );
         (v0 | (v1 << 32), m2)
       )
   )
 
-let take_pair_slow : mut ram -> u64 -> u64 -> (u64, u64) / fail escape :=
-  | _ _ 0 -> (0, 0)
-  | m src mask -> (
-    let b0 := ctz64 mask;
-    let m1 := mask & (mask - 1);
-    let v0 := u64 (ld32 m (src + u64 b0 * 4));
-    match m1 with
-      | 0 -> (v0, 0)
-      | _ -> (
-        let b1 := ctz64 m1;
-        let m2 := m1 & (m1 - 1);
-        let v1 := u64 (ld32 m (src + u64 b1 * 4));
-        (v0 | (v1 << 32), m2)
-      )
-  )
-
-let fkc_loose_build_key : mut ram -> u64 -> u64 -> u32 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) / fail escape :=
+let fkc_loose_build_key : mut ram -> u64 -> u32 -> u32 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) :=
   | m mask top r sub -> (
     let k6 := u64 r | (u64 sub << 32);
-    let soff := top - 64;
-    let svp := u32 ((soff >> 16) & 0x7ffff);
-    let sbyte := u32 (soff & 65535);
-    match true with
-      | _ when ((top & 3) = 0) ∧ (soff < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (svp < vec.len m.pt) -> (
-        let sp := m.pt[svp];
-        let sb := (sp << 1) + (sbyte >> 2);
-        let (k0, m1) := take_pair_w m.w sb mask;
-        match m1 with
-          | 0 -> (k0, u64 0, u64 0, u64 0, u64 0, u64 0, k6)
+    let (k0, m1) := take_pair_fr m.fk_frame top mask;
+    match m1 with
+      | 0 -> (k0, u64 0, u64 0, u64 0, u64 0, u64 0, k6)
+      | _ -> (
+        let (k1, m2) := take_pair_fr m.fk_frame top m1;
+        match m2 with
+          | 0 -> (k0, k1, u64 0, u64 0, u64 0, u64 0, k6)
           | _ -> (
-            let (k1, m2) := take_pair_w m.w sb m1;
-            match m2 with
-              | 0 -> (k0, k1, u64 0, u64 0, u64 0, u64 0, k6)
+            let (k2, m3) := take_pair_fr m.fk_frame top m2;
+            match m3 with
+              | 0 -> (k0, k1, k2, u64 0, u64 0, u64 0, k6)
               | _ -> (
-                let (k2, m3) := take_pair_w m.w sb m2;
-                match m3 with
-                  | 0 -> (k0, k1, k2, u64 0, u64 0, u64 0, k6)
+                let (k3, m4) := take_pair_fr m.fk_frame top m3;
+                match m4 with
+                  | 0 -> (k0, k1, k2, k3, u64 0, u64 0, k6)
                   | _ -> (
-                    let (k3, m4) := take_pair_w m.w sb m3;
-                    match m4 with
-                      | 0 -> (k0, k1, k2, k3, u64 0, u64 0, k6)
-                      | _ -> (
-                        let (k4, m5) := take_pair_w m.w sb m4;
-                        let (k5, _) := take_pair_w m.w sb m5;
-                        (k0, k1, k2, k3, k4, k5, k6)
-                      )
+                    let (k4, m5) := take_pair_fr m.fk_frame top m4;
+                    let (k5, _) := take_pair_fr m.fk_frame top m5;
+                    (k0, k1, k2, k3, k4, k5, k6)
                   )
               )
           )
-      )
-      | _ -> (
-        let (k0, m1) := take_pair_slow m top mask;
-        let (k1, m2) := take_pair_slow m top m1;
-        let (k2, m3) := take_pair_slow m top m2;
-        let (k3, m4) := take_pair_slow m top m3;
-        let (k4, m5) := take_pair_slow m top m4;
-        let (k5, _) := take_pair_slow m top m5;
-        (k0, k1, k2, k3, k4, k5, k6)
       )
   )
 
@@ -460,7 +433,7 @@ let loose_write_key : mut (vec u64) -> u32 -> (u64, u64, u64, u64, u64, u64, u64
   )
   | _ _ _ _ -> ()
 
-let {pub} fkc_loose_lookup_val : mut ram -> u64 -> u64 -> u32 -> u32 -> (u32, u32) / state, diverge, fail escape :=
+let {pub} fkc_loose_lookup_val : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | m mask top r sub -> (
     let k := fkc_loose_build_key m mask top r sub;
     let slot := loose_slot k m.fk_lmask;
@@ -490,7 +463,7 @@ let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
   )
 
 let {pub} fkc_loose_lookup_typ :
-  mut ram -> u64 -> u64 -> u32 -> u32 -> (u32, u32, (u64, u64, u64, u64, u64, u64, u64)) / diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32, (u64, u64, u64, u64, u64, u64, u64)) / diverge :=
   | m mask top r sub -> (
     let k := fkc_loose_build_key m mask top r sub;
     let slot := loose_slot k m.fk_lmask;

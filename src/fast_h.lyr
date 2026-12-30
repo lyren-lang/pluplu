@@ -29,6 +29,7 @@ let env.package.fk_cache.(
   fkc_cvc_get, fkc_llc_get, fkc_loose_lookup_typ, fkc_loose_lookup_val,
   fkc_loose_put_typ, fkc_named_get, fkc_shut_get_typ, fkc_shut_get_val, fkc_shut_put_typ,
 )
+let env.package.fk_frame.(fkf_get, fkf_need, fkf_push1, fkf_push2)
 let env.package.fk_val.(val_get_u32, val_get_u64, val_get_wa, val_is_value_native, val_set_u32)
 let env.package.globals.(gv_far_list_none, gv_g, gv_no_levels, gv_wk)
 let env.package.lay_base_h.(genmap_sizeof, vec_d)
@@ -431,11 +432,10 @@ let {pub} fk_mk_app1 : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diver
         fk_intern_1 m self word ((u64 a << 32) | u64 h) newest
       )
       | true -> (
-        let top := stack_top m;
-        let args := stack_alloc m 36;   // V as[1 + SPARE]
-        st32 m args a;
+        let save := m.fk_fsp_v;
+        let args := fkf_push1 m a;
         let r := fk_mk_app m self h args 1;
-        stack_release m top;
+        m.fk_fsp_v := save;
         r
       )
   )
@@ -453,12 +453,10 @@ let {pub} fk_mk_app2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state
         fk_intern_2 m self word ((u64 b << 32) | u64 h) (u64 a) newest
       )
       | true -> (
-        let top := stack_top m;
-        let args := stack_alloc m 40;   // V as[2 + SPARE]
-        st32 m args b;
-        st32 m (args + 4) a;
+        let save := m.fk_fsp_v;
+        let args := fkf_push2 m b a;
         let r := fk_mk_app m self h args 2;
-        stack_release m top;
+        m.fk_fsp_v := save;
         r
       )
   )
@@ -472,7 +470,7 @@ let {pub} fk_closure_word : mut ram -> u32 -> u32 -> u64 -> u32 / alloc, state, 
   )
 
 // V FK::mk_lam(u32 row, const V* top, u64 cx)  (fast.h:478)
-let {pub} fk_mk_lam : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_mk_lam : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_mk_closure m self v_lam row top cx
 
 // tag(s) == V_APP && !(at(s).w & VF_HEAD) && tag(at(s).a) == V_CONST && (info(at(s).a) & CI_DATA)  (fast.h:482)
@@ -584,16 +582,7 @@ let {pub} fk_lvl_list : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, dive
 
 // void FK::need_cells(u64 k)  (fast.h:533)
 let {pub} fk_need_cells : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self k -> (
-    let fsp := ld64 m (self + fk_fsp);
-    let fbase := ld64 m (self + fk_fbase);
-    match ((fsp - fbase) >> 2) < k with
-      | true -> (
-        let why := lit m "too many variables";
-        fast_fail m why
-      )
-      | false -> ()
-  )
+  | m _ k -> fkf_need m k
 
 // bool FK::reads0(u32 row)  (fast.h:544)
 let {pub} fk_reads0 : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
@@ -674,11 +663,11 @@ let {pub} fk_far_list : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fa
   )
 
 // V FK::eval(u32 row, const V* top, u64 cx)  (fast.h:585)
-let {pub} fk_eval : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_eval : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
     let (w, a) := row_get_wa m row;
     match decide_bool ((w & 15) = t_bvar) with
-      | true -> ld32 m (top + u64 a * 4)
+      | true -> fkf_get m top a
       | false -> match w < (fk_one32 << (sup_shift & 31)) with
         | true -> (match decide_bool ((w & 15) = t_const) with
           | true -> fk_eval_const m self row 0 cx
@@ -757,7 +746,7 @@ let fk_near_bits : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
   )
 
 // V FK::cached_value(u32 row, const V* top, u64 cx)  (fast.h:661)
-let {pub} fk_cached_value : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_cached_value : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
     let w := row_get_w m row;
     let mask := fk_near_bits m w;
@@ -1010,7 +999,7 @@ let {pub} fk_type_of : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fai
   )
 
 // V FK::type_row<false>(u32 row, const V* top, u64 cx)  (fast.h:790)
-let {pub} fk_type_row_3 : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_type_row_3 : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_type_row_chk m self false row top cx
 
 // template <bool CHK> V FK::type_closed(u32 row, u32 sub), the instance CHK = false  (fast_tc.cpp:314)
@@ -1032,7 +1021,7 @@ let fk_type_closed_unchecked : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, stat
 
 // template <bool CHK> V FK::type_open(...), the instance CHK = false  (fast_tc.cpp:329)
 let fk_type_open_unchecked :
-  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
     let tag := fast_tc_row_tag m row;
     match decide_bool (tag = t_lam) with
@@ -1042,12 +1031,12 @@ let fk_type_open_unchecked :
 
 // template <bool CHK> V FK::type_row(u32 row, const V* top, u64 cx), CHK as a parameter  (fast.h:794)
 let {pub} fk_type_row_chk :
-  mut ram -> u64 -> bool -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self chk row top cx -> (
     let (w, a) := row_get_wa m row;
     match decide_bool ((w & 15) = t_bvar) with
       | true -> (
-        let x := ld32 m (top + u64 a * 4);
+        let x := fkf_get m top a;
         fk_type_of m self x
       )
       | false -> match w < (fk_one32 << (sup_shift & 31)) with
@@ -1068,7 +1057,7 @@ let {pub} fk_type_row_chk :
   )
 
 // V FK::type_row<false>(u32 row, const V* top, u64 cx, vec::Kept* wait)  (fast.h:794)
-let {pub} fk_type_row_4 : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_type_row_4 : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx _ -> fk_type_row_chk m self false row top cx
 
 // u64 FK::skip_args(V v)  (fast.h:842)
@@ -1117,7 +1106,7 @@ let {pub} fk_is_nat_zero : mut ram -> u64 -> u32 -> bool / alloc, state, diverge
   )
 
 // The calls of miss<K> and cached_miss<K> in the templates below, K as a parameter.
-let fk_miss_k : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let fk_miss_k : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx -> match kind with
     | 0 -> fast_eval_fk_miss m self row top cx   // VALUE
     | 1 -> fast_tc_fk_miss_3a m self row top cx   // TYPE
@@ -1125,7 +1114,7 @@ let fk_miss_k : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state
 
 // cached_miss<TYPE> is the template of fast.h, cached_miss<TYPE_CHECKED> the specialization of fast_tc.cpp.
 let fk_cached_miss_k :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx slot k -> match kind with
     | 1 -> fast_fk_cached_miss m self row top cx slot k
     | _ -> fast_tc_fk_cached_miss m self row top cx slot k
@@ -1138,7 +1127,7 @@ let fk_had_serves : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail 
 
 // template <Kind K> V FK::cached(u32 row, const V* top, u64 cx), K as a parameter  (fast.h:944)
 let {pub} fk_cached_k :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx -> (
     let w := row_get_w m row;
     let mask := fk_near_bits m w;
@@ -1163,12 +1152,12 @@ let {pub} fk_cached_k :
   )
 
 // V FK::cached<(FK::Kind)2>(u32 row, const V* top, u64 cx)  (fast.h:944)
-let {pub} fk_cached : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_cached : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_cached_k m self type_checked row top cx
 
 // V FK::cached_miss<(FK::Kind)1>(u32 row, const V* top, u64 cx, slot, key)  (fast.h:962)
 let {pub} fast_fk_cached_miss :
-  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx slot k -> (
     let v := fk_miss_k m self type_ row top cx;
     let marks := fk_mark_k m self type_ 0;
@@ -1178,7 +1167,7 @@ let {pub} fast_fk_cached_miss :
 
 // cached_far<K> from `const u64 m = reads(row);` on  (fast.h:977-997)
 let fk_cached_far_keyed :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx -> (
     let mask := fk_reads m self row;
     let count := vec_count m mask;
@@ -1222,7 +1211,7 @@ let fk_cached_far_keyed :
 
 // template <Kind K> V FK::cached_far(u32 row, const V* top, u64 cx), K as a parameter  (fast.h:972)
 let {pub} fk_cached_far_k :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx -> (
     let hi := row_get_hi m row;
     let wide := match hi & hi_more with
@@ -1239,12 +1228,12 @@ let {pub} fk_cached_far_k :
   )
 
 // V FK::cached_far<(FK::Kind)0>(u32 row, const V* top, u64 cx)  (fast.h:972)
-let {pub} fk_cached_far : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_cached_far : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_cached_far_k m self value row top cx
 
 // template <Kind K> V FK::cached_run(u32 row, const V* top, u64 cx), K as a parameter  (fast.h:1001)
 let {pub} fk_cached_run_k :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx -> (
     let r := fk_mk_closure m self v_run row top cx;
     // The marks are the same as in these caches.
@@ -1274,7 +1263,7 @@ let {pub} fk_cached_run_k :
   )
 
 // V FK::cached_run<(FK::Kind)0>(u32 row, const V* top, u64 cx)  (fast.h:1001)
-let {pub} fk_cached_run : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fk_cached_run : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_cached_run_k m self value row top cx
 
 // Called once by main before anything else of fast.h is used: the constructors of its
