@@ -40,13 +40,13 @@ let env.package.fk_cache.(
   fkc_lvc_set, fkc_named_set, fkc_set_places, fkc_shut_put_val,
 )
 let env.package.fk_intern.(
-  fk_bk_alloc, fk_hash_1, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_get_id, fk_nl_get_n, fk_nl_put,
-  fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get, fk_tab_init_native, fk_tab_set,
-  fk_tab_zero_native,
+  fk_bk_alloc, fk_hash_1, fk_hash_2, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_find_2, fk_nl_get_id,
+  fk_nl_get_n, fk_nl_put, fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get,
+  fk_tab_init_native, fk_tab_set, fk_tab_zero_native,
 )
 let env.package.fk_val.(
   val_clear_tier, val_copy_q_to_ram, val_copy_rest_to_ram, val_get_u32, val_get_u64, val_get_wa,
-  val_init_tiers, val_is_1, val_set_u32, val_spread_rest, val_write_1, val_write_2, val_write_new,
+  val_init_tiers, val_is_1, val_is_2, val_set_u32, val_spread_rest, val_write_1, val_write_2, val_write_new,
 )
 let env.package.globals.(gv_g, gv_g_stack_limit, gv_p, gv_wk)
 let env.package.lay_base_h.(genmap_sizeof, str_len, str_s, vec_d, vec_n, vec_sizeof)
@@ -494,6 +494,87 @@ let {pub} fk_intern_here : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / a
 let {pub} fk_intern : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q k newest -> fk_intern_here m self w q k newest
 
+// Fast zero-stack_alloc k=2 interning directly from registers (w, q0, q1)
+let fk_intern_far_2_from :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open mask hbits w q0 q1 i -> (
+    let s := fk_tab_get m is_open i;
+    match s with
+      | 0 -> (
+        let id := fk_add_value_2 m self t w q0 q1;
+        fk_put_far m self t i hbits id
+      )
+      | _ -> (
+        let same := match (s ^ hbits) >> (id_bits & 31) with
+          | 0 -> val_is_2 m (s & id_mask) w q0 q1
+          | _ -> false;
+        match same with
+          | true -> s & id_mask
+          | false -> fk_intern_far_2_from m self t is_open mask hbits w q0 q1 ((i + 1) & mask)
+      )
+  )
+
+let fk_intern_far_2 : mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open h w q0 q1 -> (
+    let hbits := h << (id_bits & 31);
+    let shift := ld32 m (t + tier_shift);
+    let mask := ld32 m (t + tier_mask);
+    fk_intern_far_2_from m self t is_open mask hbits w q0 q1 (h >> (shift & 31))
+  )
+
+let fk_intern_block_2 :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open line_idx h w q0 q1 -> (
+    let n := fk_nl_get_n m is_open false line_idx;
+    match n >> 4 with
+      | 0 -> (match fk_larger_block m self t is_open line_idx with
+        | false -> fk_intern_far_2 m self t is_open h w q0 q1
+        | true -> fk_intern_block_2 m self t is_open line_idx h w q0 q1)
+      | _ -> (
+        let bi := fk_block_idx n h;
+        let (found, bn) := fk_nl_find_2 m is_open true bi h w q0 q1;
+        match found with
+          | 0 -> (
+            match bn < nearline_places with
+              | false -> (match fk_larger_block m self t is_open line_idx with
+                | false -> fk_intern_far_2 m self t is_open h w q0 q1
+                | true -> fk_intern_block_2 m self t is_open line_idx h w q0 q1)
+              | true -> (
+                let id := fk_add_value_2 m self t w q0 q1;
+                fk_nl_put m is_open true bi h id;
+                id
+              )
+          )
+          | _ -> found
+      )
+  )
+
+let {pub} fk_intern_2 : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self w q0 q1 newest -> (
+    let is_open := open_ ≤ newest;
+    let t := match is_open with
+      | false -> self + fk_tier
+      | true -> self + fk_tier + tier_sizeof;
+    let h := fk_hash_2 w q0 q1;
+    match ph < newest with
+      | false -> fk_intern_far_2 m self t is_open h w q0 q1
+      | true -> (
+        let line_idx := (match is_open with | false -> newest | true -> newest ^ open_) >> (line_shift & 31);
+        let (found, n) := fk_nl_find_2 m is_open false line_idx h w q0 q1;
+        match found with
+          | 0 -> (
+            match n < nearline_places with
+              | false -> fk_intern_block_2 m self t is_open line_idx h w q0 q1
+              | true -> (
+                let id := fk_add_value_2 m self t w q0 q1;
+                fk_nl_put m is_open false line_idx h id;
+                id
+              )
+          )
+          | _ -> found
+      )
+  )
+
 // Fast zero-stack_alloc k=1 interning directly from registers (w, q0)
 let fk_intern_far_1_from :
   mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -748,20 +829,28 @@ let may_be_native_ops : mut ram -> u64 -> () / alloc, state, diverge, fail escap
 // bool may_be_native(u32 name)  (fast_eval.cpp:285)
 let {pub} may_be_native : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m name -> (
-    let top := stack_top m;
-    let fs := stack_alloc m (17 * 4);
-    may_be_native_ops m fs;
-    let succ := ld32 m (gv_wk + wellknown_nat_succ);
-    st32 m (fs + 56) succ;
-    let size := ld32 m (gv_wk + wellknown_bytearray_size);
-    st32 m (fs + 60) size;
-    let get_ := ld32 m (gv_wk + wellknown_bytearray_getasnat);
-    st32 m (fs + 64) get_;
-    let i := may_be_native_find m fs 17 name 0;
-    stack_release m top;
-    match i < 17 with
-      | true -> true
-      | false -> false
+    let n0 := ld32 m (gv_wk + wellknown_nat_add);
+    let n1 := ld32 m (gv_wk + wellknown_nat_sub);
+    let n2 := ld32 m (gv_wk + wellknown_nat_mul);
+    let n3 := ld32 m (gv_wk + wellknown_nat_pow);
+    let n4 := ld32 m (gv_wk + wellknown_nat_gcd);
+    let n5 := ld32 m (gv_wk + wellknown_nat_mod);
+    let n6 := ld32 m (gv_wk + wellknown_nat_div);
+    let n7 := ld32 m (gv_wk + wellknown_nat_beq);
+    let n8 := ld32 m (gv_wk + wellknown_nat_ble);
+    let n9 := ld32 m (gv_wk + wellknown_nat_land);
+    let n10 := ld32 m (gv_wk + wellknown_nat_lor);
+    let n11 := ld32 m (gv_wk + wellknown_nat_xor);
+    let n12 := ld32 m (gv_wk + wellknown_nat_shiftleft);
+    let n13 := ld32 m (gv_wk + wellknown_nat_shiftright);
+    let n14 := ld32 m (gv_wk + wellknown_nat_succ);
+    let n15 := ld32 m (gv_wk + wellknown_bytearray_size);
+    let n16 := ld32 m (gv_wk + wellknown_bytearray_getasnat);
+    decide_bool (
+      (name = n0) ∨ (name = n1) ∨ (name = n2) ∨ (name = n3) ∨ (name = n4) ∨ (name = n5)
+      ∨ (name = n6) ∨ (name = n7) ∨ (name = n8) ∨ (name = n9) ∨ (name = n10) ∨ (name = n11)
+      ∨ (name = n12) ∨ (name = n13) ∨ (name = n14) ∨ (name = n15) ∨ (name = n16)
+    )
   )
 
 // the three tests after the loop  (fast_eval.cpp:300-303)
@@ -1029,28 +1118,50 @@ let fk_mk_app_value_copy : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / a
 
 // the short way: two arguments to a word, the first with the head  (fast_eval.cpp:392-401)
 let fk_mk_app_value_short : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self word h args n -> (
-    let top := stack_top m;
-    let q := stack_alloc m (16 * 8);
-    st64 m (q + 8) 0;
-    st64 m (q + 16) 0;
-    st64 m (q + 24) 0;
-    let a0 := ld32 m args;
-    let w0 := fk_two m h a0;
-    st64 m q w0;
-    let full := (n - 1) >> 1;
-    fk_mk_app_value_pairs m q args full 0;
-    (match n & 1 with
-      | 0 -> (
-        let last := ld32 m (args + u64 (n - 1) * 4);
-        st64 m (q + u64 (1 + full) * 8) (u64 last)
-      )
-      | _ -> ());
-    let newest := fk_mk_app_value_newest m args n 0 h;
-    let r := fk_intern m self word q ((n + 2) >> 1) newest;
-    stack_release m top;
-    r
-  )
+  | m self word h args n -> match n with
+    | 1 -> (
+      let a0 := ld32 m args;
+      let newest := match h < a0 with | true -> a0 | false -> h;
+      fk_intern_1 m self word ((u64 a0 << 32) | u64 h) newest
+    )
+    | 2 -> (
+      let a0 := ld32 m args;
+      let a1 := ld32 m (args + 4);
+      let n1 := match h < a0 with | true -> a0 | false -> h;
+      let newest := match n1 < a1 with | true -> a1 | false -> n1;
+      fk_intern_2 m self word ((u64 a0 << 32) | u64 h) (u64 a1) newest
+    )
+    | 3 -> (
+      let a0 := ld32 m args;
+      let a1 := ld32 m (args + 4);
+      let a2 := ld32 m (args + 8);
+      let n1 := match h < a0 with | true -> a0 | false -> h;
+      let n2 := match n1 < a1 with | true -> a1 | false -> n1;
+      let newest := match n2 < a2 with | true -> a2 | false -> n2;
+      fk_intern_2 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) newest
+    )
+    | _ -> (
+      let top := stack_top m;
+      let q := stack_alloc m (16 * 8);
+      st64 m (q + 8) 0;
+      st64 m (q + 16) 0;
+      st64 m (q + 24) 0;
+      let a0 := ld32 m args;
+      let w0 := fk_two m h a0;
+      st64 m q w0;
+      let full := (n - 1) >> 1;
+      fk_mk_app_value_pairs m q args full 0;
+      (match n & 1 with
+        | 0 -> (
+          let last := ld32 m (args + u64 (n - 1) * 4);
+          st64 m (q + u64 (1 + full) * 8) (u64 last)
+        )
+        | _ -> ());
+      let newest := fk_mk_app_value_newest m args n 0 h;
+      let r := fk_intern m self word q ((n + 2) >> 1) newest;
+      stack_release m top;
+      r
+    )
 
 // the long way  (fast_eval.cpp:403-421); hv is the original V_APP if hn > 0
 let fk_mk_app_value_long : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
@@ -2353,9 +2464,9 @@ let fk_open_frame_far : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> () / alloc
       )
   )
 
-// V* FK::open_frame(V v, u32 more, u64* cx)  (fast_eval.cpp:863)
-let {pub} fk_open_frame : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self v more cx -> (
+// (V* t, u64 cx) FK::open_frame(V v, u32 more)  (fast_eval.cpp:863)
+let {pub} fk_open_frame : mut ram -> u64 -> u32 -> u32 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m self v more -> (
     let (w, row) := val_get_wa m v;
     let reads := fk_reads m self row;
     let (mm, width, room, wide, far) := match decide_bool ((reads & fk_rd_more) = 0) with
@@ -2377,8 +2488,7 @@ let {pub} fk_open_frame : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, st
       | 0 -> ()
       | _ -> fk_open_frame_far m far v off3 t 1);
     st64 m (self + fk_fsp) (t - u64 more * 4);
-    st64 m cx ((u64 width << 32) | u64 (w >> (vsub_shift & 31)));
-    t
+    (t, (u64 width << 32) | u64 (w >> (vsub_shift & 31)))
   )
 
 // V FK::eval_closed_miss(u32 row, u32 sub)  (fast_eval.cpp:904)
@@ -2510,15 +2620,26 @@ let fk_eval_app_head : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc
       )
   )
 
-// V FK::eval_app(u32 row, const V* top, u64 cx)  (fast_eval.cpp:948)
-let {pub} fk_eval_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> (
+let fk_eval_app_rest : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx fn3 a0 a1 a2 -> (
     let stop := stack_top m;
     let q := stack_alloc m (u64 (div (app_inline + spare) 2 + 1) * 8);
-    st64 m (q + 8) 0;
+    st64 m q (u64 a0 << 32);
+    st64 m (q + 8) (u64 a1 | (u64 a2 << 32));
     st64 m (q + 16) 0;
     st64 m (q + 24) 0;
-    let (fn_, n, newest, long_) := fk_eval_app_args m self top cx q row 0 0 0;
+    let n1 := match a0 < a1 with | true -> a1 | false -> a0;
+    let n2 := match n1 < a2 with | true -> a2 | false -> n1;
+    let (_, fn4, xb3) := row_get_wab m fn3;
+    let a3 := fk_eval m self xb3 top cx;
+    let n3 := match n2 < a3 with | true -> a3 | false -> n2;
+    let w4 := row_get_w m fn4;
+    let (fn_, n, newest, long_) := match decide_bool ((w4 & 15) = t_app) with
+      | false -> (
+        st64 m (q + 16) (u64 a3);
+        (fn4, u32 4, n3, false)
+      )
+      | true -> fk_eval_app_args m self top cx q fn4 4 (u64 a3) n3;
     match long_ with
       | true -> (
         stack_release m stop;
@@ -2529,6 +2650,90 @@ let {pub} fk_eval_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, stat
         let v := fk_eval_app_head m self q h n newest;
         stack_release m stop;
         v
+      )
+  )
+
+// V FK::eval_app(u32 row, const V* top, u64 cx)  (fast_eval.cpp:948)
+// Zero-stack_alloc register fast paths for n=1, n=2, n=3!
+let {pub} fk_eval_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx -> (
+    let (_, fn1, xb0) := row_get_wab m row;
+    let a0 := fk_eval m self xb0 top cx;
+    let (w1, fn2, xb1) := row_get_wab m fn1;
+    match decide_bool ((w1 & 15) = t_app) with
+      | false -> (
+        let h := fk_eval m self fn1 top cx;
+        let hw := val_get_u32 m h 0;
+        let th := hw & 15;
+        match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+          | false -> (
+            let newest := match h < a0 with | true -> a0 | false -> h;
+            let word := v_app | (hw & vf_head) | (u32 1 << (vsub_shift & 31));
+            fk_intern_1 m self word ((u64 a0 << 32) | u64 h) newest
+          )
+          | true -> (
+            let stop := stack_top m;
+            let args := stack_alloc m 36;
+            st32 m args a0;
+            let r := fk_mk_app m self h args 1;
+            stack_release m stop;
+            r
+          )
+      )
+      | true -> (
+        let a1 := fk_eval m self xb1 top cx;
+        let (w2, fn3, xb2) := row_get_wab m fn2;
+        match decide_bool ((w2 & 15) = t_app) with
+          | false -> (
+            let h := fk_eval m self fn2 top cx;
+            let hw := val_get_u32 m h 0;
+            let th := hw & 15;
+            match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+              | false -> (
+                let n1 := match h < a0 with | true -> a0 | false -> h;
+                let newest := match n1 < a1 with | true -> a1 | false -> n1;
+                let word := v_app | (hw & vf_head) | (u32 2 << (vsub_shift & 31));
+                fk_intern_2 m self word ((u64 a0 << 32) | u64 h) (u64 a1) newest
+              )
+              | true -> (
+                let stop := stack_top m;
+                let args := stack_alloc m 40;
+                st32 m args a0;
+                st32 m (args + 4) a1;
+                let r := fk_mk_app m self h args 2;
+                stack_release m stop;
+                r
+              )
+          )
+          | true -> (
+            let a2 := fk_eval m self xb2 top cx;
+            let w3 := row_get_w m fn3;
+            match decide_bool ((w3 & 15) = t_app) with
+              | false -> (
+                let h := fk_eval m self fn3 top cx;
+                let hw := val_get_u32 m h 0;
+                let th := hw & 15;
+                match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+                  | false -> (
+                    let n1 := match h < a0 with | true -> a0 | false -> h;
+                    let n2 := match n1 < a1 with | true -> a1 | false -> n1;
+                    let newest := match n2 < a2 with | true -> a2 | false -> n2;
+                    let word := v_app | (hw & vf_head) | (u32 3 << (vsub_shift & 31));
+                    fk_intern_2 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) newest
+                  )
+                  | true -> (
+                    let stop := stack_top m;
+                    let args := stack_alloc m 44;
+                    st32 m args a0;
+                    st32 m (args + 4) a1;
+                    st32 m (args + 8) a2;
+                    let r := fk_mk_app m self h args 3;
+                    stack_release m stop;
+                    r
+                  )
+              )
+              | true -> fk_eval_app_rest m self row top cx fn3 a0 a1 a2
+          )
       )
   )
 
@@ -2667,17 +2872,13 @@ let {pub} fk_eval_call : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 -> u3
 let {pub} fk_dom_miss : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self b -> (
     let save := ld64 m (self + fk_fsp);
-    let top := stack_top m;
-    let cx_at := stack_alloc m 8;
-    let t := fk_open_frame m self b 0 cx_at;
+    let (t, cx) := fk_open_frame m self b 0;
     let a := val_get_u32 m b 6;
     let xa := row_get_a m a;
-    let cx := ld64 m cx_at;
     let d := fk_value m self xa t cx;
     st64 m (self + fk_fsp) save;
     let kept := fk_keep m self b d;
     val_set_u32 m b 2 kept;
-    stack_release m top;
     d
   )
 
@@ -2687,15 +2888,12 @@ let fk_inst_open : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, 
     let body := fk_body_row m self b;
     let r0 := fk_reads0 m body;
     let save := ld64 m (self + fk_fsp);
-    let top := stack_top m;
-    let cx_at := stack_alloc m 8;
-    let t0 := fk_open_frame m self b 1 cx_at;
+    let (t0, cx0) := fk_open_frame m self b 1;
     let t := t0 - 4;
     let first := match r0 with
       | true -> x
       | false -> ph;
     st32 m t first;
-    let cx0 := ld64 m cx_at;
     let cx := cx0 + fk_cell;
     let tg := fk_tag m self b;
     let r := match decide_bool (tg = v_pilam) with
@@ -2708,7 +2906,6 @@ let fk_inst_open : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, 
         let kept := fk_keep m self b r;
         val_set_u32 m b 4 kept
       ));
-    stack_release m top;
     r
   )
 

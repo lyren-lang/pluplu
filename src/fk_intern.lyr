@@ -4,7 +4,7 @@
 //   +1 : tag[8..11] (low 32 bits) | (u64 n << 32)
 //   +2..+7 : id[0..11] packed 2 per u64 (id[2j] | (u64 id[2j+1] << 32))
 let env.package.const_fast_h.(id_bits, id_mask)
-let env.package.fk_val.(val_is_1, val_is_value_native)
+let env.package.fk_val.(val_is_1, val_is_2, val_is_value_native)
 let env.package.machine.(ctz64, declined, escape, ram)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, false, true)
@@ -78,6 +78,16 @@ let copy_u32_loop : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, 
 let {pub} fk_hash_1 : u32 -> u64 -> u32 :=
   | wv q0 -> (
     let p0 := u128 (q0 ^ 0x243F6A8885A308D3) * u128 ((u64 wv << 32) ^ 0x13198A2E03707344);
+    let h0 := u64 (p0 & 0xffffffffffffffff) ^ u64 (p0 >> 64);
+    let p1 := u128 h0 * u128 0xA4093822299F31D0;
+    let h1 := u64 (p1 & 0xffffffffffffffff) ^ u64 (p1 >> 64);
+    u32 (h1 >> 32)
+  )
+
+// Fast native hash for k=2 (exact match to vec_hash_words for q=[q0, q1, 0, 0])
+let {pub} fk_hash_2 : u32 -> u64 -> u64 -> u32 :=
+  | wv q0 q1 -> (
+    let p0 := u128 (q0 ^ 0x243F6A8885A308D3) * u128 (q1 ^ (u64 wv << 32) ^ 0x13198A2E03707344);
     let h0 := u64 (p0 & 0xffffffffffffffff) ^ u64 (p0 >> 64);
     let p1 := u128 h0 * u128 0xA4093822299F31D0;
     let h1 := u64 (p1 & 0xffffffffffffffff) ^ u64 (p1 >> 64);
@@ -298,6 +308,58 @@ let {pub} fk_nl_find :
               let d1 := (hi & 0xffffffff) ^ (rep & 0xffffffff);
               let m1 := (d1 - 0x01010101) & ~d1 & 0x80808080;
               (fk_nl_scan_q m is_open is_blk line_idx hbits w q k cnt m1 8, n)
+            ))
+          | _ -> (r0, n)
+      )
+  )
+
+let fk_nl_scan_2 :
+  mut ram -> bool -> bool -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 / diverge :=
+  | _ _ _ _ _ _ _ _ _ 0 _ -> 0
+  | m is_open is_blk line_idx hbits w q0 q1 cnt mask off -> (
+    let j := off + (ctz64 mask >> 3);
+    match j < cnt with
+      | false -> 0
+      | true -> (
+        let s := fk_nl_get_id m is_open is_blk line_idx j;
+        let same := match (s ^ hbits) >> (id_bits & 31) with
+          | 0 -> val_is_2 m (s & id_mask) w q0 q1
+          | _ -> false;
+        match same with
+          | true -> s & id_mask
+          | false -> fk_nl_scan_2 m is_open is_blk line_idx hbits w q0 q1 cnt (mask & (mask - 1)) off
+      )
+  )
+
+let {pub} fk_nl_find_2 :
+  mut ram -> bool -> bool -> u32 -> u32 -> u32 -> u64 -> u64 -> (u32, u32) / diverge :=
+  | m is_open is_blk line_idx h w q0 q1 -> (
+    let base := line_idx << 3;
+    let (lo, hi) := match is_open with
+      | false -> (match is_blk with
+        | false -> (match true with | _ when (base < 0xfffffff8) ∧ (base + 1 < vec.len m.fk_nl_c) -> (m.fk_nl_c[base], m.fk_nl_c[base + 1]) | _ -> (u64 0, u64 0))
+        | true -> (match true with | _ when (base < 0xfffffff8) ∧ (base + 1 < vec.len m.fk_bk_c) -> (m.fk_bk_c[base], m.fk_bk_c[base + 1]) | _ -> (u64 0, u64 0)))
+      | true -> (match is_blk with
+        | false -> (match true with | _ when (base < 0xfffffff8) ∧ (base + 1 < vec.len m.fk_nl_o) -> (m.fk_nl_o[base], m.fk_nl_o[base + 1]) | _ -> (u64 0, u64 0))
+        | true -> (match true with | _ when (base < 0xfffffff8) ∧ (base + 1 < vec.len m.fk_bk_o) -> (m.fk_bk_o[base], m.fk_bk_o[base + 1]) | _ -> (u64 0, u64 0)));
+    let n := u32 (hi >> 32);
+    let cnt := n & 15;
+    match cnt with
+      | 0 -> (0, n)
+      | _ -> (
+        let b := u64 ((h >> 5) & 0xff);
+        let rep := b * 0x0101010101010101;
+        let d0 := lo ^ rep;
+        let m0 := (d0 - 0x0101010101010101) & ~d0 & 0x8080808080808080;
+        let hbits := h << (id_bits & 31);
+        let r0 := fk_nl_scan_2 m is_open is_blk line_idx hbits w q0 q1 cnt m0 0;
+        match r0 with
+          | 0 -> (match 8 < cnt with
+            | false -> (0, n)
+            | true -> (
+              let d1 := (hi & 0xffffffff) ^ (rep & 0xffffffff);
+              let m1 := (d1 - 0x01010101) & ~d1 & 0x80808080;
+              (fk_nl_scan_2 m is_open is_blk line_idx hbits w q0 q1 cnt m1 8, n)
             ))
           | _ -> (r0, n)
       )

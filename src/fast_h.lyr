@@ -15,8 +15,8 @@ let env.package.const_store_h.(f_lparam, hi_more, safe, sup_bits, sup_ovf, sup_s
 let env.package.const_vec_h.(vec_at_once)
 let env.package.fast_eval.(
   fast_eval_fk_miss, fast_fail, fk_dom_miss, fk_eval_closed_miss, fk_eval_const_miss, fk_eval_open,
-  fk_intern_1, fk_lvl_list_miss, fk_mk_app, fk_mk_closure, fk_mk_const_miss, fk_out_of_steps, fk_reads_far,
-  fk_value, fk_value_miss, htab_grow,
+  fk_intern_1, fk_intern_2, fk_lvl_list_miss, fk_mk_app, fk_mk_closure, fk_mk_const_miss, fk_out_of_steps,
+  fk_reads_far, fk_value, fk_value_miss, htab_grow,
 )
 let env.package.fast_tc.(
   fast_tc_fk_cached_miss, fast_tc_fk_miss_3a, fast_tc_fk_miss_3b, fast_tc_row_tag, fk_type_closed,
@@ -422,24 +422,45 @@ let {pub} fk_mk_const : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, dive
 // V FK::mk_app1(V h, V a)  (fast.h:462)
 let {pub} fk_mk_app1 : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self h a -> (
-    let top := stack_top m;
-    let args := stack_alloc m 36;   // V as[1 + SPARE]
-    st32 m args a;
-    let r := fk_mk_app m self h args 1;
-    stack_release m top;
-    r
+    let hw := val_get_u32 m h 0;
+    let th := hw & 15;
+    match decide_bool ((th = v_lam) ∨ (th = v_app)) with
+      | false -> (
+        let newest := match h < a with | true -> a | false -> h;
+        let word := v_app | (hw & vf_head) | (u32 1 << (vsub_shift & 31));
+        fk_intern_1 m self word ((u64 a << 32) | u64 h) newest
+      )
+      | true -> (
+        let top := stack_top m;
+        let args := stack_alloc m 36;   // V as[1 + SPARE]
+        st32 m args a;
+        let r := fk_mk_app m self h args 1;
+        stack_release m top;
+        r
+      )
   )
 
 // V FK::mk_app2(V h, V a, V b)  (fast.h:467)
 let {pub} fk_mk_app2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self h a b -> (
-    let top := stack_top m;
-    let args := stack_alloc m 40;   // V as[2 + SPARE]
-    st32 m args b;
-    st32 m (args + 4) a;
-    let r := fk_mk_app m self h args 2;
-    stack_release m top;
-    r
+    let hw := val_get_u32 m h 0;
+    let th := hw & 15;
+    match decide_bool ((th = v_lam) ∨ (th = v_app)) with
+      | false -> (
+        let n1 := match h < b with | true -> b | false -> h;
+        let newest := match n1 < a with | true -> a | false -> n1;
+        let word := v_app | (hw & vf_head) | (u32 2 << (vsub_shift & 31));
+        fk_intern_2 m self word ((u64 b << 32) | u64 h) (u64 a) newest
+      )
+      | true -> (
+        let top := stack_top m;
+        let args := stack_alloc m 40;   // V as[2 + SPARE]
+        st32 m args b;
+        st32 m (args + 4) a;
+        let r := fk_mk_app m self h args 2;
+        stack_release m top;
+        r
+      )
   )
 
 // u32 FK::closure_word(u32 t, u32 row, u64 cx)  (fast.h:474)

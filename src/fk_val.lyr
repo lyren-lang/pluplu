@@ -201,6 +201,42 @@ let {pub} val_write_2 : mut ram -> u32 -> u32 -> u64 -> u64 -> () / alloc, state
       )
   )
 
+// Pure native k=2 equality check (zero VM reads, zero / fail escape!)
+let {pub} val_is_2 : mut ram -> u32 -> u32 -> u64 -> u64 -> bool :=
+  | m id w q0 q1 -> (
+    let l0 := u32 (q0 & 0xffffffff);
+    let h0 := u32 (q0 >> 32);
+    let l1 := u32 (q1 & 0xffffffff);
+    let h1 := u32 (q1 >> 32);
+    match id < open_ with
+      | true -> (
+        let b := id << 1;
+        match true with
+          | _ when (b < 0xfffffff6) ∧ (b + 9 < vec.len m.fk_c) -> (
+            let w0 := m.fk_c[b];
+            let a0 := m.fk_c[b + 6];
+            let a1 := m.fk_c[b + 7];
+            let a2 := m.fk_c[b + 8];
+            let a3 := m.fk_c[b + 9];
+            decide_bool ((w0 = w) ∧ (a0 = l0) ∧ (a1 = h0) ∧ (a2 = l1) ∧ (a3 = h1))
+          )
+          | _ -> false
+      )
+      | false -> (
+        let b := (id ^ open_) << 1;
+        match true with
+          | _ when (b < 0xfffffff6) ∧ (b + 9 < vec.len m.fk_o) -> (
+            let w0 := m.fk_o[b];
+            let a0 := m.fk_o[b + 6];
+            let a1 := m.fk_o[b + 7];
+            let a2 := m.fk_o[b + 8];
+            let a3 := m.fk_o[b + 9];
+            decide_bool ((w0 = w) ∧ (a0 = l0) ∧ (a1 = h0) ∧ (a2 = l1) ∧ (a3 = h1))
+          )
+          | _ -> false
+      )
+  )
+
 // Pure native k=1 equality check (zero VM reads, zero / fail escape!)
 let {pub} val_is_1 : mut ram -> u32 -> u32 -> u64 -> bool :=
   | m id w q0 -> (

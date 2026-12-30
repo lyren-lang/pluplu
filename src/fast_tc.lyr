@@ -495,29 +495,21 @@ let fast_tc1_app_type_from : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 /
 // the frame for the binders, and the type behind them  (fast_tc.cpp:172-183)
 let fast_tc1_app_type_open : mut ram -> u64 -> u64 -> u64 -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self as_ save t1 lam row0 row i k -> (
-    let top := stack_top m;
-    let cx := stack_alloc m 8;
     let closed := fk_closed_row m row0;
-    let frame := match closed with
+    let (frame, c) := match closed with
       | true -> (
         let w := fast_tc1_w m self t1;
-        st64 m cx ((u64 k << 32) | u64 (w >> (vsub_shift & 31)));
-        as_ + u64 i * 4           // the arguments lie as the frame does
+        (as_ + u64 i * 4, (u64 k << 32) | u64 (w >> (vsub_shift & 31)))
       )
       | false -> (
-        let f := fk_open_frame m self t1 k cx;
+        let (f, c0) := fk_open_frame m self t1 k;
         let t2 := f - u64 k * 4;
         fast_tc1_copy_cells m t2 (as_ + u64 i * 4) k 0;
-        let c0 := ld64 m cx;
-        st64 m cx (c0 + u64 k * fk_cell);
-        t2
+        (t2, c0 + u64 k * fk_cell)
       );
-    let c := ld64 m cx;
-    let r := match lam with
+    match lam with
       | true -> fk_typed m self row frame c
-      | false -> fk_value m self row frame c;
-    stack_release m top;
-    r
+      | false -> fk_value m self row frame c
   )
 
 // V FK::type_of_app(V v)  (fast_tc.cpp:150)
@@ -848,15 +840,11 @@ let fast_tc1_miss_lam : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, dive
 // case V_PI  (fast_tc.cpp:288-295)
 let fast_tc1_miss_pi : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let top := stack_top m;
     let save := ld64 m (self + fk_fsp);
-    let cx := stack_alloc m 8;
-    let t := fk_open_frame m self v 0 cx;
+    let (t, c) := fk_open_frame m self v 0;
     let a := fast_tc1_a m self v;
-    let c := ld64 m cx;
     let r := fk_type_pi_false m self a t c;   // type_pi<false>
     st64 m (self + fk_fsp) save;
-    stack_release m top;
     r
   )
 
@@ -1489,11 +1477,7 @@ let fast_tc1_app_from :
           // Open consecutive binders in the export. Every argument is checked
           // against its domain at the arguments before it.
           let cod := fast_tc1_cod m self t1;
-          let sp := stack_top m;
-          let tcxp := stack_alloc m 8;
-          let f := fk_open_frame m self t1 i tcxp;
-          let tcx0 := ld64 m tcxp;
-          stack_release m sp;
+          let (f, tcx0) := fk_open_frame m self t1 i;
           let (row2, f2, tcx, i2) := fast_tc1_app_args m self top cx ar vals cod want row_t f tcx0 i;
           let t2 := match cod with
             | 0 -> fast_tc1_app_codomain m self lam row2 f2 tcx
@@ -1557,9 +1541,7 @@ let fast_tc1_app_mentioned :
   mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> bool -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self top cx ar t1 lam want row0 i -> (
     let (row_t, k) := fast_tc1_count_binders m row0 0 i want;
-    let sp := stack_top m;
-    let tcxp := stack_alloc m 8;
-    let f := fk_open_frame m self t1 k tcxp;
+    let (f, tcx0) := fk_open_frame m self t1 k;
     let t := f - u64 k * 4;
     let i2 := i - k;
     let mask0 := fk_reads m self row_t;
@@ -1577,13 +1559,10 @@ let fast_tc1_app_mentioned :
     (match beyond with
       | true -> fast_tc1_values_from m self top cx ar t i2 63 k
       | false -> ());
-    let tcx0 := ld64 m tcxp;
     let tcx := tcx0 + u64 k * fk_cell;
-    let r := match lam with
+    match lam with
       | true -> fk_typed m self row_t t tcx
-      | false -> fk_value m self row_t t tcx;
-    stack_release m sp;
-    r
+      | false -> fk_value m self row_t t tcx
   )
 
 // for (m &= ~(1ull << 63); m; m &= m - 1) { j = ctz(m); t[j] = value(ar[i + j], top, cx); }
@@ -2230,16 +2209,16 @@ let fk_check_fun_count : mut ram -> u32 -> u32 -> u32 -> u32 / alloc, state, div
       )
   )
 
-// the for loop of check_fun (fast_tc.cpp:793-804): row, tr, f, t, cx behind it
-let fk_check_fun_binders : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 -> u64 -> u64 -> (u32, u32, u64, u64, u64) / alloc, state, diverge, fail escape :=
-  | m self k depth f t row tr cx tcx_p -> match k < depth with
-    | false -> (row, tr, f, t, cx)
+// the for loop of check_fun (fast_tc.cpp:793-804): row, tr, f, t, cx, tcx behind it
+let fk_check_fun_binders :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 -> u64 -> u64 -> (u32, u32, u64, u64, u64, u64) / alloc, state, diverge, fail escape :=
+  | m self k depth f t row tr cx tcx -> match k < depth with
+    | false -> (row, tr, f, t, cx, tcx)
     | true -> (
       let ba := fast_tc_2_row_a m row;
       let bb := fast_tc_2_row_b m row;
       let ea := fast_tc_2_row_a m tr;
       let eb := fast_tc_2_row_b m tr;
-      let tcx := ld64 m tcx_p;
       let want := fk_value m self ea t tcx;
       let a := fk_check_dom m self ba f cx want;
       let rb := fk_reads0 m bb;
@@ -2253,38 +2232,32 @@ let fk_check_fun_binders : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> 
       st32 m f2 x;
       let t2 := t - 4;
       st32 m t2 x;
-      let tcx1 := ld64 m tcx_p;
-      st64 m tcx_p (tcx1 + fk_cell);
-      fk_check_fun_binders m self (k + 1) depth f2 t2 bb eb (cx + fk_cell) tcx_p
+      fk_check_fun_binders m self (k + 1) depth f2 t2 bb eb (cx + fk_cell) (tcx + fk_cell)
     )
 
 // the V_PI branch of check_fun (fast_tc.cpp:783-814); p is a V, widened
 let fk_check_fun_pi : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self p row top cx type_ w -> (
     // Both through their binders, each with its own frame.
-    let mark := stack_top m;
     let save := ld64 m (self + fk_fsp);
     let open0 := vec_len m (self + fk_open_ty);
     let tr := val_get_u32 m w 6;
     let depth := fk_check_fun_count m row tr 0;
     let f0 := fk_grow_frame m self top cx depth;
-    let tcx_p := stack_alloc m 8;
-    let t0 := fk_open_frame m self w depth tcx_p;
-    let (row2, tr2, f, t, cx2) := fk_check_fun_binders m self 0 depth f0 t0 row tr cx tcx_p;
-    let tcx := ld64 m tcx_p;
+    let (t0, tcx0) := fk_open_frame m self w depth;
+    let (row2, tr2, f, t, cx2, tcx) := fk_check_fun_binders m self 0 depth f0 t0 row tr cx tcx0;
     let expected := fk_value m self tr2 t tcx;
     st64 m (self + fk_fsp) f;   // the type's frame is dead, the body can extend f in place
     fk_check_row m self row2 f cx2 expected;
     fk_close_locals m self open0;
     st64 m (self + fk_fsp) save;
-    (match p with
+    match p with
       | 0 -> ()
       | _ -> (
         let p32 := u32 (p & 0xffffffff);
         val_set_u32 m p32 5 1;
         fk_put_eq m self p32 type_
-      ));
-    stack_release m mark
+      )
   )
 
 // void FK::check_fun(u32 row, const V* top, u64 cx, V type)  (fast_tc.cpp:775)
@@ -2452,10 +2425,8 @@ let fk_def_eq_binding_count : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 / alloc
 
 // the loop over the binders (fast_tc.cpp:878-900): r
 let fk_def_eq_binding_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self k depth ra rb d ta tb ca_p cb_p -> (
-    let xa := fast_tc_2_row_a m ra;
+  | m self k depth ra rb d ta tb ca0 cb0 -> (
     let xb := fast_tc_2_row_b m ra;
-    let ya := fast_tc_2_row_a m rb;
     let yb := fast_tc_2_row_b m rb;
     let r0 := fk_reads0 m xb;
     let reads := match r0 with
@@ -2468,12 +2439,8 @@ let fk_def_eq_binding_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -
     st32 m ta2 l;
     let tb2 := tb - 4;
     st32 m tb2 l;
-    let ca0 := ld64 m ca_p;
     let ca := ca0 + fk_cell;
-    st64 m ca_p ca;
-    let cb0 := ld64 m cb_p;
     let cb := cb0 + fk_cell;
-    st64 m cb_p cb;
     let fa := first_copy_1 m xb;
     let fb := first_copy_1 m yb;
     let same := match decide_bool (fa = fb) with
@@ -2497,7 +2464,7 @@ let fk_def_eq_binding_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -
             | false -> fk_def_eq m self dx d2;
           match go_on with
             | false -> false
-            | true -> fk_def_eq_binding_from m self (k + 1) depth xb yb d2 ta2 tb2 ca_p cb_p
+            | true -> fk_def_eq_binding_from m self (k + 1) depth xb yb d2 ta2 tb2 ca cb
         ))
   )
 
@@ -2535,16 +2502,12 @@ let fk_def_eq_binding_body : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc
         let ra := val_get_u32 m a 6;
         let rb := val_get_u32 m b 6;
         let depth := fk_def_eq_binding_count m want ra rb 0;
-        let mark := stack_top m;
         let save := ld64 m (self + fk_fsp);
-        let ca_p := stack_alloc m 8;
-        let cb_p := stack_alloc m 8;
-        let ta := fk_open_frame m self a depth ca_p;
-        let tb := fk_open_frame m self b depth cb_p;
-        let r := fk_def_eq_binding_from m self 1 depth ra rb db ta tb ca_p cb_p;
+        let (ta, ca0) := fk_open_frame m self a depth;
+        let (tb, cb0) := fk_open_frame m self b depth;
+        let r := fk_def_eq_binding_from m self 1 depth ra rb db ta tb ca0 cb0;
         fk_close_locals m self open0;
         st64 m (self + fk_fsp) save;
-        stack_release m mark;
         r
       )
   )

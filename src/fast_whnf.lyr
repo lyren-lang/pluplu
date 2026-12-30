@@ -1218,13 +1218,9 @@ let apply_frame : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> (u64, u64) / all
         (top, cx)
       )
       | false -> (
-        let mark := stack_top m;
-        let cxp := stack_alloc m 8;
-        let o := fk_open_frame m self f k cxp;
+        let (o, cx0) := fk_open_frame m self f k;
         let t := o - u64 k * 4;
         fast_whnf_copy_cells m t (as_ + u64 (n - k) * 4) 0 k;
-        let cx0 := ld64 m cxp;
-        stack_release m mark;
         (t, cx0 + u64 k * fk_cell)
       )
   )
