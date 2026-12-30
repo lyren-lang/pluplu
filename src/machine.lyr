@@ -69,6 +69,19 @@ let {pub} ram := (
   fk_nl_o : vec u64,    // native FK open NearLines (8 u64s/line)
   fk_bk_c : vec u64,    // native FK closed overflow block NearLines (8 u64s/line)
   fk_bk_o : vec u64,    // native FK open overflow block NearLines (8 u64s/line)
+  fk_shut_v : vec u64,  // native FK shut cache (2 u64s/slot)
+  fk_named_v : vec u64, // native FK named cache (2 u64s/slot)
+  fk_cvc_v : vec u64,   // native FK cvc cache (2 u64s/slot)
+  fk_llc_v : vec u64,   // native FK llc cache (2 u64s/slot)
+  fk_lvc_v : vec u64,   // native FK lvc cache (2 u64s/slot)
+  fk_eql_v : vec u64,   // native FK eq_last cache (1 u64/slot)
+  fk_loose_v : vec u64, // native FK loose cache (8 u64s/slot)
+  fk_drops : u64,       // packed 6 x u8 drop shifts: shut|loose<<8|level<<16|list<<24|const<<32|equal<<40
+  fk_lmask : u32,       // loose slot mask = (1 << (64 - d_loose)) - 1
+  fk_steps_v : u64,     // native FK::steps
+  fk_shard_v : u64,     // native FK::step_hard
+  fk_sstop_v : u64,     // native FK::step_stop
+  fk_lout_v : u64,      // native FK::left_out
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -146,6 +159,19 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_nl_o := vec.empty (),
       fk_bk_c := vec.empty (),
       fk_bk_o := vec.empty (),
+      fk_shut_v := vec.empty (),
+      fk_named_v := vec.empty (),
+      fk_cvc_v := vec.empty (),
+      fk_llc_v := vec.empty (),
+      fk_lvc_v := vec.empty (),
+      fk_eql_v := vec.empty (),
+      fk_loose_v := vec.empty (),
+      fk_drops := 0,
+      fk_lmask := 4095,
+      fk_steps_v := 0,
+      fk_shard_v := 0,
+      fk_sstop_v := 0,
+      fk_lout_v := 0,
     ));
     grown m;
     set_brk m globals_end;

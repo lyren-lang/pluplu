@@ -129,7 +129,7 @@ let cm_wk_get : mut cmach -> u32 -> u32 :=
 
 let cm_new : mut ram -> u64 -> u64 -> u64 -> bool -> u64 -> u64 -> cmach / alloc, state, diverge, fail escape :=
   | m kernel ar0 ar1 try_r last_ longer_ -> (
-    let steps0 := ld64 m (kernel + fk_steps);
+    let steps0 := m.fk_steps_v;
     let nat_ok_ := ldb m (gv_p + prelude_nat_ok);
     let f0 : u32 := (match try_r with | true -> u32 16 | false -> u32 0)
                   | (match nat_ok_ with | true -> u32 256 | false -> u32 0);
@@ -1333,7 +1333,7 @@ let fk_closed_bool_value : mut ram -> u64 -> u32 -> bool / alloc, state, diverge
         | false -> match ldb m (self + fk_probing) with
           | true -> false
           | false -> (
-            let hard := ld64 m (self + fk_step_hard);
+            let hard := m.fk_shard_v;
             let all := fk_steps_in_all m self;
             match decide_bool (hard = all) with
               | false -> false
@@ -1384,8 +1384,8 @@ let fk_closed_bool_pass : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> i32 / al
       let ar1 := stack_alloc m arena_sizeof;
       arena_ctor m ar0 1048576;
       arena_ctor m ar1 1048576;
-      let steps := ld64 m (self + fk_steps);
-      let hard := ld64 m (self + fk_step_hard);
+      let steps := m.fk_steps_v;
+      let hard := m.fk_shard_v;
       let left_ := match steps < hard with | true -> hard - steps | false -> u64 0;
       let short := match budget < left_ with | true -> budget | false -> left_;
       let wide := budget * 512;
@@ -1398,14 +1398,14 @@ let fk_closed_bool_pass : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> i32 / al
           | 0 -> (match cm.flags & 32 with | 0 -> i32 0 - 2 | _ -> i32 0 - 3)
           | _ -> i32 0 - 1)
         | err e -> (
-          st64 m (self + fk_steps) cm.steps;
+          m.fk_steps_v := cm.steps;
           try_end m mark;
           arena_free_all m ar1;
           arena_free_all m ar0;
           stack_release m top;
           fail e
         );
-      st64 m (self + fk_steps) cm.steps;
+      m.fk_steps_v := cm.steps;
       try_end m mark;
       arena_free_all m ar1;
       arena_free_all m ar0;

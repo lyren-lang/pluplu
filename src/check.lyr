@@ -19,6 +19,7 @@ let env.package.fast_eval.(faststats_print, fk_init, fk_start_over)
 let env.package.fast_h.(faststats_add, faststats_ctor, fk_ctor, fk_totals)
 let env.package.fast_info.(forget_const_info, forget_const_infos)
 let env.package.fast_tc.(fk_check_block, fk_check_decl)
+let env.package.fk_cache.(fkc_restore, fkc_save)
 let env.package.fk_val.(val_restore_tiers, val_save_tiers)
 let env.package.globals.(
   gv_block_in_doubt_known, gv_check_meanwhile_m, gv_early_begin_needed, gv_early_begin_seen, gv_g,
@@ -301,7 +302,7 @@ let {pub} fast_try : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, 
       | true -> (
         st64 m (k + fk_first_try) alone_steps;
         let r := fast_try_f m f;
-        let steps := ld64 m (k + fk_steps);
+        let steps := m.fk_steps_v;
         let more := alone_steps < steps;
         st64 m (k + fk_first_try) 0xffffffffffffffff;
         let done := match decide_bool (r = good) with
@@ -2124,7 +2125,9 @@ let {pub} start_others : mut ram -> () / clock, alloc, state, diverge, fail esca
       | false -> ()
       | true -> (
         let saved := val_save_tiers m;
+        let saved_c := fkc_save m;
         start_others_from m 1;
+        fkc_restore m saved_c;
         val_restore_tiers m saved;
       )
   )
@@ -2327,7 +2330,7 @@ let early_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fa
       | true -> true
       | false -> (
         let fk3 := ld64 m (w + workerstate_f);
-        let steps := ld64 m (fk3 + fk_steps);
+        let steps := m.fk_steps_v;
         let limit := ld64 m (fk3 + fk_step_limit);
         steps ≤ limit
       )

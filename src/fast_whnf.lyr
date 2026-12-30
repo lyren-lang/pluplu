@@ -1233,8 +1233,7 @@ let apply_frame : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> (u64, u64) / all
 let {pub} fk_apply : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f as_ n -> (
     fk_tick m self;
-    let lo := ld64 m (self + fk_left_out);
-    st64 m (self + fk_left_out) (lo + 1);
+    m.fk_lout_v := m.fk_lout_v + 1;
     let f2 := match 2 ≤ n with
       | false -> f
       | true -> (

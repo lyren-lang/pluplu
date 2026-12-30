@@ -35,6 +35,10 @@ let env.package.fast_h.(
 let env.package.fast_info.(const_info, fetch_const_info)
 let env.package.fast_tc.(fk_typed)
 let env.package.fast_whnf.(fk_apply)
+let env.package.fk_cache.(
+  fkc_clear_closed, fkc_clear_open, fkc_cvc_set, fkc_llc_set, fkc_loose_finish_val, fkc_lvc_get,
+  fkc_lvc_set, fkc_named_set, fkc_set_places, fkc_shut_put_val,
+)
 let env.package.fk_intern.(
   fk_bk_alloc, fk_hash_1, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_get_id, fk_nl_get_n, fk_nl_put,
   fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get, fk_tab_init_native, fk_tab_set,
@@ -121,7 +125,7 @@ let {pub} fast_fail : mut ram -> u64 -> () / alloc, state, diverge, fail escape 
 // void FK::out_of_steps()  (fast_eval.cpp:8)
 let {pub} fk_out_of_steps : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
-    let steps := ld64 m (self + fk_steps);
+    let steps := m.fk_steps_v;
     let all := fk_steps_in_all m self;
     (match all < steps with
       | true -> (
@@ -857,12 +861,9 @@ let {pub} fk_hash_of : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fai
 
 // const_place(under(name, list)) = ConstSlot{under(name, list), id, 0};  (fast_eval.cpp:336, 359)
 let fk_mk_const_miss_keep : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self name list id -> (
-    let key := fk_under m name list;
-    let s := fk_const_place m self key;
-    st64 m (s + fkconstslot_key) key;
-    st32 m (s + fkconstslot_val) id;
-    st32 m (s + fkconstslot_pad) 0
+  | m _ name list id -> (
+    let key := (u64 name << 32) | u64 list;
+    fkc_cvc_set m key id
   )
 
 // if (LIKELY(name < G.nnames)) ... fetch_const_info(di);  (fast_eval.cpp:341-347)
@@ -977,11 +978,8 @@ let {pub} fk_eval_const_miss : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, stat
     let gl := u64 rb | (u64 rc << 32);
     let list := fk_lvl_list m self gl sub;
     let v := fk_mk_const m self name list;
-    let key := fk_under m row sub;
-    let s := fk_named_place m self key;
-    st64 m (s + fknamedslot_key) key;
-    st32 m (s + fknamedslot_val) v;
-    st32 m (s + fknamedslot_pad) 0;
+    let key := (u64 row << 32) | u64 sub;
+    fkc_named_set m key v;
     v
   )
 
@@ -1535,20 +1533,9 @@ let fk_lvl_under : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, 
         fast_fail m w
       )
       | _ -> ());
-    let drop := ld32 m (self + fk_drop + fkplaces_level);
-    let at_ := fk_spot m ((u64 sub << 32) | u64 gid) drop;
-    let lvc := ld64 m (self + fk_lvc);
-    let s := lvc + at_ * fklvslot_sizeof;
-    let used := ld32 m (s + fklvslot_used);
-    let hit := match used with
-      | 0 -> false
-      | _ -> (
-        let sg := ld32 m (s + fklvslot_gid);
-        let ss := ld32 m (s + fklvslot_sub);
-        decide_bool ((sg = gid) ∧ (ss = sub))
-      );
+    let (hit, lv) := fkc_lvc_get m gid sub;
     match hit with
-      | true -> ld32 m (s + fklvslot_lv)
+      | true -> lv
       | false -> (
         let l := levels_import m (self + fk_l) gid;
         let x := vec_at m (self + fk_subs) fksub_sizeof sub;
@@ -1565,10 +1552,7 @@ let fk_lvl_under : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, 
         let lp := vec_data m (self + fk_lp);
         let inst := levels_instantiate m (self + fk_l) l names_ (lp + u64 (list + 1) * 4) n;
         let r := levels_normalize m (self + fk_l) inst;
-        st32 m (s + fklvslot_gid) gid;
-        st32 m (s + fklvslot_sub) sub;
-        st32 m (s + fklvslot_lv) r;
-        st32 m (s + fklvslot_used) 1;
+        fkc_lvc_set m gid sub r;
         r
       )
   )
@@ -1627,10 +1611,7 @@ let {pub} fk_lvl_list_miss : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state,
           );
         fk_lvl_list_miss_each m self gl sub res n 0;
         let list := fk_mk_levels m self res n;
-        let s := fk_list_place m self gl sub;
-        st64 m (s + fklistslot_gl) gl;
-        st32 m (s + fklistslot_sub) sub;
-        st32 m (s + fklistslot_list) list;
+        fkc_llc_set m gl sub list;
         vec_dtor m big_;
         stack_release m top;
         list
@@ -2403,11 +2384,11 @@ let {pub} fk_open_frame : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, st
 // V FK::eval_closed_miss(u32 row, u32 sub)  (fast_eval.cpp:904)
 let {pub} fk_eval_closed_miss : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row sub -> (
-    let before := ld64 m (self + fk_left_out);
+    let before := m.fk_lout_v;
     let v := fk_eval_miss m self row 0 (u64 sub);
     let mk := fk_mark m self before;
-    let s := fk_shut_take m self row sub;
-    st32 m (s + fkshut_val) (v | mk);
+    let key := (u64 row << 32) | u64 sub;
+    fkc_shut_put_val m key (v | mk);
     v
   )
 
@@ -2470,8 +2451,7 @@ let fk_eval_miss_switch : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, st
 let {pub} fk_eval_miss : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
     stack_enter m;
-    let steps := ld64 m (self + fk_steps);
-    st64 m (self + fk_steps) (steps + 1);
+    m.fk_steps_v := m.fk_steps_v + 1;
     let v := fk_eval_miss_switch m self row top cx;
     stack_leave m;
     v
@@ -2552,28 +2532,22 @@ let {pub} fk_eval_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, stat
       )
   )
 
-// V FK::value_miss(u32 row, const V* top, u64 cx, FK::Loose* e)  (fast_eval.cpp:996)
-let {pub} fk_value_miss : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx e -> (
-    let before := ld64 m (self + fk_left_out);
+// V FK::value_miss(u32 row, const V* top, u64 cx, slot)  (fast_eval.cpp:996)
+let {pub} fk_value_miss : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx slot -> (
+    let before := m.fk_lout_v;
     let tg := row_get_w m row & 15;
     let v := match decide_bool (tg = t_app) with
       | true -> (
         stack_enter m;
-        let steps := ld64 m (self + fk_steps);
-        st64 m (self + fk_steps) (steps + 1);
+        m.fk_steps_v := m.fk_steps_v + 1;
         let r := fk_eval_app m self row top cx;
         stack_leave m;
         r
       )
       | false -> fk_eval_miss m self row top cx;
-    let had := ld32 m (e + loose_val);
-    (match had with
-      | 0 -> (
-        let mk := fk_mark m self before;
-        st32 m (e + loose_val) (v | mk)
-      )
-      | _ -> ());
+    let mk := fk_mark m self before;
+    fkc_loose_finish_val m slot (v | mk);
     v
   )
 
@@ -2658,8 +2632,7 @@ let fk_eval_let_bind : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> (u32, u64, 
 // V FK::eval_let(u32 row, const V* top, u64 cx)  (fast_eval.cpp:1031)
 let {pub} fk_eval_let : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
-    let left0 := ld64 m (self + fk_left_out);
-    st64 m (self + fk_left_out) (left0 + 1);
+    m.fk_lout_v := m.fk_lout_v + 1;
     let depth := fk_eval_let_depth m row 0;
     let save := ld64 m (self + fk_fsp);
     let t := fk_grow_frame m self top cx depth;
@@ -2827,29 +2800,16 @@ let fk_init_caches : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail e
     let full := self + fk_full;
     let count := ld64 m env_evc;
     fk_cache_bits m full count 0;
-    let b_shut := ld32 m (full + fkplaces_shut);
-    let shut := reserve_pages m (fkshut_sizeof << (u64 b_shut & 63)) true;
-    st64 m (self + fk_shut) shut;
-    let b_loose := ld32 m (full + fkplaces_loose);
-    let loose := reserve_pages m (loose_sizeof << (u64 b_loose & 63)) true;
-    st64 m (self + fk_loose) loose;
-    let b_level := ld32 m (full + fkplaces_level);
-    let lvc := reserve_pages m (fklvslot_sizeof << (u64 b_level & 63)) true;
-    st64 m (self + fk_lvc) lvc;
-    let b_list := ld32 m (full + fkplaces_list);
-    let llc := reserve_pages m (fklistslot_sizeof << (u64 b_list & 63)) true;
-    st64 m (self + fk_llc) llc;
-    let b_const := ld32 m (full + fkplaces_constant);
-    let named := reserve_pages m (fknamedslot_sizeof << (u64 b_const & 63)) true;
-    st64 m (self + fk_named) named;
-    let cvc := reserve_pages m (fkconstslot_sizeof << (u64 b_const & 63)) true;
-    st64 m (self + fk_cvc) cvc;
-    let b_equal := ld32 m (full + fkplaces_equal);
-    let eq_last := reserve_pages m (u64 8 << (u64 b_equal & 63)) true;
-    st64 m (self + fk_eq_last) eq_last;
+    st64 m (self + fk_shut) 0;
+    st64 m (self + fk_loose) 0;
+    st64 m (self + fk_lvc) 0;
+    st64 m (self + fk_llc) 0;
+    st64 m (self + fk_named) 0;
+    st64 m (self + fk_cvc) 0;
+    st64 m (self + fk_eq_last) 0;
     let field_rows := reserve_pages m (fkfieldrow_sizeof * field_rows_count) true;
     st64 m (self + field_rows_offset) field_rows;
-    fk_set_places m self k;
+    let _ := fk_set_places m self k;
     st32 m (self + fk_closed_limit) (u32 3 << 20);      // 24 MB
     st32 m (self + fk_open_limit) (u32 3 << 18);        // 6 MB
     st32 m (self + fk_large) (u32 1 << 23);             // 64 MB
@@ -2949,15 +2909,10 @@ let {pub} fk_start_over : mut ram -> u64 -> () / alloc, state, diverge, fail esc
 // void FK::full_caches()  (fast_eval.cpp:1205)
 let {pub} fk_full_caches : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
-    let top := stack_top m;
-    let had := stack_alloc m fkplaces_sizeof;
-    memcpy m had (self + fk_drop) fkplaces_sizeof;
-    fk_set_places m self 64;
-    let diff := memcmp m had (self + fk_drop) fkplaces_sizeof;
-    stack_release m top;
-    match diff with
-      | 0 -> ()
-      | _ -> (
+    let changed := fk_set_places m self 64;
+    match changed with
+      | false -> ()
+      | true -> (
         fk_clear_open_caches m self;
         fk_clear_closed_caches m self
       )
@@ -2974,56 +2929,25 @@ let fk_set_places_bits : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, f
 
 // As many places as the full caches have, up to two to the power of most.
 // void FK::set_places(u32 most)  (fast_eval.cpp:1213)
-let {pub} fk_set_places : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+let {pub} fk_set_places : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self most -> (
     let full := self + fk_full;
-    let drop := self + fk_drop;
     let b_shut := fk_set_places_bits m most (full + fkplaces_shut);
     let b_loose := fk_set_places_bits m most (full + fkplaces_loose);
     let b_level := fk_set_places_bits m most (full + fkplaces_level);
     let b_list := fk_set_places_bits m most (full + fkplaces_list);
     let b_constant := fk_set_places_bits m most (full + fkplaces_constant);
     let b_equal := fk_set_places_bits m most (full + fkplaces_equal);
-    st32 m (drop + fkplaces_shut) b_shut;
-    st32 m (drop + fkplaces_loose) b_loose;
-    st32 m (drop + fkplaces_level) b_level;
-    st32 m (drop + fkplaces_list) b_list;
-    st32 m (drop + fkplaces_constant) b_constant;
-    st32 m (drop + fkplaces_equal) b_equal;
-    let bytes_ := loose_sizeof << (u64 (64 - b_loose) & 63);
-    st32 m (self + fk_loose_mask) (u32 ((bytes_ - 1) & 0xffffffc0))
+    fkc_set_places m b_shut b_loose b_level b_list b_constant b_equal
   )
 
 // void FK::clear_open_caches()  (fast_eval.cpp:1218)
 let {pub} fk_clear_open_caches : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let eq_last := ld64 m (self + fk_eq_last);
-    let d_eq_last := ld32 m (self + fk_drop + fkplaces_equal);
-    memset m eq_last 0 (u64 8 << (u64 (64 - d_eq_last) & 63));
-    let loose := ld64 m (self + fk_loose);
-    let d_loose := ld32 m (self + fk_drop + fkplaces_loose);
-    memset m loose 255 (loose_sizeof << (u64 (64 - d_loose) & 63))
-  )
+  | m _ -> fkc_clear_open m
 
 // void FK::clear_closed_caches()  (fast_eval.cpp:1222)
 let {pub} fk_clear_closed_caches : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let shut := ld64 m (self + fk_shut);
-    let d_shut := ld32 m (self + fk_drop + fkplaces_shut);
-    memset m shut 255 (fkshut_sizeof << (u64 (64 - d_shut) & 63));
-    let lvc := ld64 m (self + fk_lvc);
-    let d_lvc := ld32 m (self + fk_drop + fkplaces_level);
-    memset m lvc 0 (fklvslot_sizeof << (u64 (64 - d_lvc) & 63));
-    let llc := ld64 m (self + fk_llc);
-    let d_llc := ld32 m (self + fk_drop + fkplaces_list);
-    memset m llc 0 (fklistslot_sizeof << (u64 (64 - d_llc) & 63));
-    let named := ld64 m (self + fk_named);
-    let d_named := ld32 m (self + fk_drop + fkplaces_constant);
-    memset m named 255 (fknamedslot_sizeof << (u64 (64 - d_named) & 63));
-    let cvc := ld64 m (self + fk_cvc);
-    let d_cvc := ld32 m (self + fk_drop + fkplaces_constant);
-    memset m cvc 255 (fkconstslot_sizeof << (u64 (64 - d_cvc) & 63))
-  )
+  | m _ -> fkc_clear_closed m
 
 // void FK::reset_open()  (fast_eval.cpp:1230)
 let {pub} fk_reset_open : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=

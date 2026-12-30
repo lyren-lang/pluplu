@@ -45,6 +45,9 @@ let env.package.fast_info.(row_is_prop)
 let env.package.fast_whnf.(
   fk_ind_reduce, fk_major_induct, fk_reduce_proj_core, fk_string_lit_to_ctor, fk_unfold, fk_whnf,
 )
+let env.package.fk_cache.(
+  fkc_eq_last_has, fkc_eq_last_put, fkc_loose_put_typ, fkc_shut_get_typ, fkc_shut_put_typ,
+)
 let env.package.fk_val.(val_copy_q_to_ram, val_copy_rest_to_ram, val_get_u32, val_get_wa, val_set_u32)
 let env.package.globals.(gv_g, gv_p, gv_well_known_known, gv_wk)
 let env.package.lay_base_h.(arenamark_sizeof, genmap_count, genmap_sizeof, vec_n)
@@ -922,20 +925,14 @@ let {pub} fk_type_of_miss : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge
 // template <bool CHK> type_closed  (fast_tc.cpp:314-324)
 let fast_tc1_type_closed : mut ram -> u64 -> bool -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self chk row sub -> (
-    let key := fk_under m row sub;
-    let s := fk_shut_place m self key;
-    let skey := ld64 m (s + fkshut_key);
-    let typ := ld32 m (s + fkshut_typ);
-    let hit := match decide_bool (skey = key) with
-      | false -> false
-      | true -> (
-        match typ with
-          | 0 -> false
-          | _ -> (
-            match chk with
-              | false -> true
-              | true -> decide_bool ((typ & fk_unchecked) = 0)
-          )
+    let key := (u64 row << 32) | u64 sub;
+    let typ := fkc_shut_get_typ m key;
+    let hit := match typ with
+      | 0 -> false
+      | _ -> (
+        match chk with
+          | false -> true
+          | true -> decide_bool ((typ & fk_unchecked) = 0)
       );
     match hit with
       | true -> (
@@ -944,11 +941,10 @@ let fast_tc1_type_closed : mut ram -> u64 -> bool -> u32 -> u32 -> u32 / alloc, 
       )
       | false -> (
         let r := fast_tc1_type_miss m self chk row 0 (u64 sub);
-        let s2 := fk_shut_take m self row sub;
         let v := match chk with
           | true -> r
           | false -> (r | fk_unchecked);
-        st32 m (s2 + fkshut_typ) v;
+        fkc_shut_put_typ m key v;
         r
       )
   )
@@ -965,24 +961,18 @@ let {pub} fast_tc_fk_miss_3a : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / allo
 let {pub} fast_tc_fk_miss_3b : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fast_tc1_type_miss m self true row top cx
 
-// V FK::type_open<true>(u32 row, const V* top, u64 cx, vec::Kept* wait)  (fast_tc.cpp:329)
-let {pub} fk_type_open : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx wait -> (
+// V FK::type_open<true>(u32 row, const V* top, u64 cx)  (fast_tc.cpp:329)
+let {pub} fk_type_open : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx -> (
     let tag_ := fast_tc_row_tag m row;
     match decide_bool (tag_ = t_lam) with
       | true -> fk_type_lam_true m self row top cx
-      | false -> fk_cached m self row top cx wait            // cached<TYPE_CHECKED>
+      | false -> fk_cached m self row top cx            // cached<TYPE_CHECKED>
   )
 
 // type_row<CHK>(row, top, cx), and typed<CHK>, which is that by a call  (fast.h:790, fast_tc.cpp:334-337)
 let fast_tc1_typed : mut ram -> u64 -> bool -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self chk row top cx -> (
-    let sp := stack_top m;
-    let wait := stack_alloc m veckept_sizeof;
-    let r := fk_type_row_chk m self chk row top cx wait;
-    stack_release m sp;
-    r
-  )
+  | m self chk row top cx -> fk_type_row_chk m self chk row top cx
 
 // V FK::typed<false>(u32 row, const V* top, u64 cx)  (fast_tc.cpp:334)
 let {pub} fk_typed : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
@@ -1132,9 +1122,9 @@ let {pub} fk_type_valued : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> bool ->
 // V FK::check_type(u32 row, const V* top, u64 cx, V* sort)  (fast_tc.cpp:383)
 let {pub} fk_check_type : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx sort -> (
-    let before := ld64 m (self + fk_left_out);
+    let before := m.fk_lout_v;
     let x := fk_value m self row top cx;
-    let after := ld64 m (self + fk_left_out);
+    let after := m.fk_lout_v;
     let all := decide_bool (after = before);
     let tx := fk_type_valued m self row top cx x all;
     let s := fk_ensure_sort m self tx;
@@ -1164,25 +1154,25 @@ let fast_tc1_check_arg_var : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u64 -
 
 // else if (t == T_LAM) return check_lam_arg(...); else ...  (fast_tc.cpp:403-405)
 let fast_tc1_check_arg_other :
-  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx dom_row dtop dcx need known wait t -> match decide_bool (t = t_lam) with
+  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx dom_row dtop dcx need known t -> match decide_bool (t = t_lam) with
     | true -> fk_check_lam_arg m self row top cx dom_row dtop dcx need known
-    | false -> fast_tc1_check_arg_row m self row top cx dom_row dtop dcx need known wait t
+    | false -> fast_tc1_check_arg_row m self row top cx dom_row dtop dcx need known t
 
 // the else branch of check_arg  (fast_tc.cpp:406-423)
 let fast_tc1_check_arg_row :
-  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx dom_row dtop dcx need known wait t -> (
+  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx dom_row dtop dcx need known t -> (
     let wanted := match known with
       | 0 -> need
       | _ -> true;
     let (x, all, ty) := match wanted with
       | true -> (
-        let before := ld64 m (self + fk_left_out);
+        let before := m.fk_lout_v;
         let x1 := match known with
           | 0 -> fk_eval m self row top cx
           | _ -> known;
-        let after := ld64 m (self + fk_left_out);
+        let after := m.fk_lout_v;
         let all1 := decide_bool (after = before);
         let ty1 := fast_tc1_ty m self x1;
         (x1, all1, ty1)
@@ -1198,7 +1188,7 @@ let fast_tc1_check_arg_row :
       )
       | false -> (
         fast_tc1_show m self row x all;
-        let ar1 := fk_type_row_chk m self true row top cx wait;
+        let ar1 := fk_type_row_chk m self true row top cx;
         st32 m (self + fk_shown) 0;
         (match all with
           | true -> fast_tc1_note_type m self x ar1
@@ -1208,26 +1198,20 @@ let fast_tc1_check_arg_row :
     fast_tc1_check_arg_dom m self row dom_row dtop dcx x ar
   )
 
-// (fast_tc.cpp:397-427), with the Kept of the caller
+// (fast_tc.cpp:397-427)
 let fast_tc1_check_arg_body :
-  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx dom_row dtop dcx need known wait -> (
+  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx dom_row dtop dcx need known -> (
     let (w, a) := row_get_wa m row;
     let t := w & 15;
     match decide_bool (t = t_bvar) with
       | true -> fast_tc1_check_arg_var m self row top a dom_row dtop dcx
-      | false -> fast_tc1_check_arg_other m self row top cx dom_row dtop dcx need known wait t
+      | false -> fast_tc1_check_arg_other m self row top cx dom_row dtop dcx need known t
   )
 
 // V FK::check_arg(u32 row, const V* top, u64 cx, u32 dom_row, const V* dtop, u64 dcx, bool need, V known)  (fast_tc.cpp:395)
 let {pub} fk_check_arg : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx dom_row dtop dcx need known -> (
-    let sp := stack_top m;
-    let wait := stack_alloc m veckept_sizeof;
-    let r := fast_tc1_check_arg_body m self row top cx dom_row dtop dcx need known wait;
-    stack_release m sp;
-    r
-  )
+  | m self row top cx dom_row dtop dcx need known -> fast_tc1_check_arg_body m self row top cx dom_row dtop dcx need known
 
 // V FK::check_lam_arg(u32 row, const V* top, u64 cx, u32 dom_row, const V* dtop, u64 dcx, bool need, V known)  (fast_tc.cpp:429)
 let {pub} fk_check_lam_arg : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -1444,10 +1428,7 @@ let fast_tc1_type_app_rest :
     let vals := match shows with
       | true -> whole
       | false -> u32 0;
-    let sp := stack_top m;
-    let wait := stack_alloc m veckept_sizeof;
-    let t := fk_type_row_chk m self chk fn top cx wait;
-    stack_release m sp;
+    let t := fk_type_row_chk m self chk fn top cx;
     // For f : A -> A -> B and the very same lambda in both positions, one
     // check suffices. Require the same domain row and no loose variables
     // in either A or B, so the two binders cannot change their meaning.
@@ -1639,9 +1620,10 @@ let {pub} fk_type_app_call : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc,
 // FK::Loose is { u32 key[14], val, typ; }: the offset of typ (layouts.txt has none)
 let fast_tc1_loose_typ : u64 := 60
 
-// V FK::cached_miss<(FK::Kind)2>(u32 row, const V* top, u64 cx, FK::Loose* e, const vec::Kept* wait)  (fast_tc.cpp:578)
-let {pub} fast_tc_fk_cached_miss : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx e wait -> (
+// V FK::cached_miss<(FK::Kind)2>(u32 row, const V* top, u64 cx, slot, key)  (fast_tc.cpp:578)
+let {pub} fast_tc_fk_cached_miss :
+  mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx slot key -> (
     let k := fast_tc_row_tag m row;
     let v := match decide_bool (k = t_app) with
       | true -> (
@@ -1652,31 +1634,23 @@ let {pub} fast_tc_fk_cached_miss : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 ->
         r
       )
       | false -> fast_tc1_type_miss m self true row top cx;
-    let sp := stack_top m;
-    let key := stack_alloc m veckey_sizeof;
-    vec_kept m wait key;
-    let same := vec_is_key m e key;
-    (match same with
-      | true -> ()
-      | false -> vec_put_key m e key);
-    st32 m (e + fast_tc1_loose_typ) v;
-    stack_release m sp;
+    fkc_loose_put_typ m slot key v;
     v
   )
 
 // V FK::check_dom(u32 row, const V* top, u64 cx, V D)  (fast_tc.cpp:597)
 let {pub} fk_check_dom : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx d -> (
-    let before := ld64 m (self + fk_left_out);
+    let before := m.fk_lout_v;
     let ar := fk_value m self row top cx;
-    let after := ld64 m (self + fk_left_out);
+    let after := m.fk_lout_v;
     let whole := match decide_bool (ar = d) with
       | false -> false
       | true -> decide_bool (after = before);
     match whole with
       | true -> ar
       | false -> (
-        let now := ld64 m (self + fk_left_out);
+        let now := m.fk_lout_v;
         let all := decide_bool (now = before);
         let tx := fk_type_valued m self row top cx ar all;
         let _ := fk_ensure_sort m self tx;
@@ -2399,15 +2373,10 @@ let fk_eq_yes_of : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, 
 let {pub} fk_known_eq : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self a b -> (
     let k := fast_tc_pair_key m a b;
-    let drop := ld32 m (self + fk_drop + fkplaces_equal);
-    let i := fk_spot m k drop;
-    let last := ld64 m (self + fk_eq_last);
-    let had := ld64 m (last + i * 8);
-    match decide_bool (had = k) with
+    match fkc_eq_last_has m k with
       | true -> true
       | false -> (
-        let steps := ld64 m (self + fk_steps);
-        match steps < fk_eq_all with
+        match m.fk_steps_v < fk_eq_all with
           | true -> false
           | false -> (
             let g := fk_eq_yes_of m self a b;
@@ -2420,12 +2389,8 @@ let {pub} fk_known_eq : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, div
 let {pub} fk_put_eq : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self a b -> (
     let k := fast_tc_pair_key m a b;
-    let drop := ld32 m (self + fk_drop + fkplaces_equal);
-    let i := fk_spot m k drop;
-    let last := ld64 m (self + fk_eq_last);
-    st64 m (last + i * 8) k;
-    let steps := ld64 m (self + fk_steps);
-    match steps < fk_eq_all with
+    fkc_eq_last_put m k;
+    match m.fk_steps_v < fk_eq_all with
       | true -> ()
       | false -> (
         let g := fk_eq_yes_of m self a b;
@@ -2830,8 +2795,8 @@ let fk_guess_args_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> bo
                 | 0 -> false
                 | _ -> (
                   let h := ld32 m had;
-                  let stop_ := ld64 m (self + fk_step_stop);
-                  let steps := ld64 m (self + fk_steps);
+                  let stop_ := m.fk_sstop_v;
+                  let steps := m.fk_steps_v;
                   match u64 h < stop_ - steps with
                     | true -> false
                     | false -> true
@@ -2843,7 +2808,7 @@ let fk_guess_args_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> bo
               false
             )
             | false -> (
-              let from := ld64 m (self + fk_steps);
+              let from := m.fk_steps_v;
               let eq := fk_def_eq m self x y;
               match eq with
                 | true -> fk_guess_args_from m self a b skip n (i + 1)
@@ -2852,7 +2817,7 @@ let fk_guess_args_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> bo
                   (match out_ with
                     | false -> ()
                     | true -> (
-                      let steps := ld64 m (self + fk_steps);
+                      let steps := m.fk_steps_v;
                       let k := steps - from;
                       let v := match 0xFFFFFFFF < k with
                         | true -> u32 0xFFFFFFFF
@@ -2915,18 +2880,18 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
   | m self key budget which a b -> (
     let probes := ld64 m (self + fk_st + faststats_probes);
     st64 m (self + fk_st + faststats_probes) (probes + 1);
-    let from := ld64 m (self + fk_steps);
-    let hard0 := ld64 m (self + fk_step_hard);
+    let from := m.fk_steps_v;
+    let hard0 := m.fk_shard_v;
     let stk0 := vec_len m (self + fk_stk);
     let open0 := vec_len m (self + fk_open_ty);
     let fsp0 := ld64 m (self + fk_fsp);
     let eager0 := ldb m (self + fk_eager_reduce);
     let limit := ld64 m (self + fk_step_limit);
     (match budget < limit - from with
-      | true -> st64 m (self + fk_step_stop) (from + budget)
+      | true -> (m.fk_sstop_v := from + budget;)
       | false -> ());
     (match budget + whnf_slack < hard0 - from with
-      | true -> st64 m (self + fk_step_hard) (from + budget + whnf_slack)
+      | true -> (m.fk_shard_v := from + budget + whnf_slack;)
       | false -> ());
     stb m (self + fk_probing) true;
     stb m (self + fk_cut) false;
@@ -2949,12 +2914,12 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
         st64 m (self + fk_st + faststats_thrown) (n + 1)
       ));
     stb m (self + fk_probing) false;
-    st64 m (self + fk_step_stop) 0xffffffffffffffff;
-    st64 m (self + fk_step_hard) hard0;
+    m.fk_sstop_v := 0xffffffffffffffff;
+    m.fk_shard_v := hard0;
     let ended := match 0 ≤ r with
       | true -> true
       | false -> ldb m (self + fk_cut);
-    let steps := ld64 m (self + fk_steps);
+    let steps := m.fk_steps_v;
     (match ended with
       | true -> probebudget_ended m (self + fk_probe) (steps - from)
       | false -> (
@@ -2986,7 +2951,7 @@ let fk_guess_of : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / all
       | false -> (
         let budget2 := match budget with
           | 0 -> (
-            let steps := ld64 m (self + fk_steps);
+            let steps := m.fk_steps_v;
             probebudget_next m (self + fk_probe) steps
           )
           | _ -> budget;
@@ -3273,14 +3238,14 @@ let fk_step_on_budget_run : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool -
         1
       )
       | false -> (
-        let hard0 := ld64 m (self + fk_step_hard);
+        let hard0 := m.fk_shard_v;
         let stk0 := vec_len m (self + fk_stk);
         let open0 := vec_len m (self + fk_open_ty);
         let fsp0 := ld64 m (self + fk_fsp);
         let eager0 := ldb m (self + fk_eager_reduce);
-        let steps := ld64 m (self + fk_steps);
+        let steps := m.fk_steps_v;
         (match budget < hard0 - steps with
-          | true -> st64 m (self + fk_step_hard) (steps + budget)
+          | true -> (m.fk_shard_v := steps + budget;)
           | false -> ());
         let here := attempt_begin m (self + fk_run_out);
         let thrown := match with attempt (fk_step_on_budget_go m self v u_p out_ field_ far) with
@@ -3299,7 +3264,7 @@ let fk_step_on_budget_run : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool -
             st64 m (self + fk_st + faststats_waited) (waited + 1);
             i32 0 - 1
           );
-        st64 m (self + fk_step_hard) hard0;
+        m.fk_shard_v := hard0;
         r
       )
   )
@@ -3421,7 +3386,7 @@ let fk_decide_from : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state,
         | 1 -> true
         | _ -> false)
       | false -> (
-        let steps := ld64 m (self + fk_steps);
+        let steps := m.fk_steps_v;
         let limit := ld64 m (self + fk_step_limit);
         match limit ≤ steps with
           | true -> false
@@ -5461,11 +5426,11 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
       | true -> fk_forget_reads m self
       | false -> ());
     st32 m (self + fk_rd_depth) 0;
-    st64 m (self + fk_steps) 0;
+    m.fk_steps_v := 0;
     let all : u64 := 0xffffffffffffffff;
-    st64 m (self + fk_step_stop) all;
+    m.fk_sstop_v := all;
     let in_all := fk_steps_in_all m self;
-    st64 m (self + fk_step_hard) in_all;
+    m.fk_shard_v := in_all;
     stb m (self + fk_probing) false;
     probebudget_begin m (self + fk_probe) 0;
     genmap_clear m (self + fk_eq_no);
@@ -5486,7 +5451,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
       | err e -> fail e;
     attempt_end m here;
     st64 m (self + fk_why) why;
-    let steps := ld64 m (self + fk_steps);
+    let steps := m.fk_steps_v;
     let total := ld64 m (self + fk_st + faststats_steps);
     st64 m (self + fk_st + faststats_steps) (total + steps);
     match why with
@@ -5656,7 +5621,7 @@ let fk_check_block_decls :
         match early with
           | false -> fk_check_block_decls m self early at_ count (i + 1) ok2 spent_
           | true -> (
-            let steps := ld64 m (self + fk_steps);
+            let steps := m.fk_steps_v;
             let spent2 := spent_ + steps;
             let limit := ld64 m (self + fk_step_limit);
             let ok3 := match limit < spent2 with
