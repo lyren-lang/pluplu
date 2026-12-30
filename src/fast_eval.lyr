@@ -379,9 +379,15 @@ let {pub} fk_clear_tier : mut ram -> u64 -> u64 -> () / alloc, state, diverge, f
     let is_open := open_ ≤ first;
     let used := tier_used m t;
     let large := ld32 m (self + fk_large);
-    (match large < used with
-      | true -> st32 m (t + tier_lim) first
-      | false -> ());
+    let nl0 := match is_open with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
+    let lim_now := match large < used with
+      | true -> (
+        st32 m (t + tier_lim) first;
+        first
+      )
+      | false -> u32 (nl0 >> 32);
+    let nl1 := (u64 lim_now << 32) | u64 first;
+    (match is_open with | false -> (m.fk_cn_lim := nl1;) | true -> (m.fk_on_lim := nl1;));
     st32 m (t + tier_n) first;
     val_clear_tier m first;
     fk_nl_clear m is_open;
@@ -400,8 +406,10 @@ let {pub} fk_clear_tier : mut ram -> u64 -> u64 -> () / alloc, state, diverge, f
 // void FK::more_room(Tier* T, u32 units)  (fast_eval.cpp:169)
 let {pub} fk_more_room : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self t units -> (
-    let lim0 := ld32 m (t + tier_lim);
     let first0 := ld32 m (t + tier_first);
+    let is_open := open_ ≤ first0;
+    let nl0 := match is_open with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
+    let lim0 := u32 (nl0 >> 32);
     (match decide_bool (lim0 = first0) with
       | true -> ()
       | false -> (
@@ -409,13 +417,11 @@ let {pub} fk_more_room : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, dive
         (match modest with
           | true -> fk_large_pages m self
           | false -> ());
-        let lim1 := ld32 m (t + tier_lim);
-        let first1 := ld32 m (t + tier_first);
-        match div32 large_units 2 < lim1 - first1 with
+        match div32 large_units 2 < lim0 - first0 with
           | true -> fk_full_caches m self          // there is much to compute
           | false -> ()
       ));
-    let n := ld32 m (t + tier_n);
+    let n := u32 (nl0 & 0xffffffff);
     let end_ := ld32 m (t + tier_end);
     (match end_ < n + units with
       | true -> (
@@ -427,20 +433,32 @@ let {pub} fk_more_room : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, dive
     let to := match end_ < up with
       | true -> end_
       | false -> up;
+    let nl1 := (u64 to << 32) | u64 n;
+    (match is_open with | false -> (m.fk_cn_lim := nl1;) | true -> (m.fk_on_lim := nl1;));
     st32 m (t + tier_lim) to
   )
 
-// Reserve a fresh value id of size 3 + k units in tier T
+// Reserve a fresh value id of size 3 + k units in tier T (zero VM ops on fast path!)
 let fk_alloc_id : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t k -> (
-    let n := ld32 m (t + tier_n);
-    let lim := ld32 m (t + tier_lim);
-    (match lim < n + 8 + k with
-      | true -> fk_more_room m self t (8 + k)
-      | false -> ());
-    let id := ld32 m (t + tier_n);
-    st32 m (t + tier_n) (id + 3 + k);
-    id
+    let is_open := decide_bool (t = self + fk_tier + tier_sizeof);
+    let nl := match is_open with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
+    let n := u32 (nl & 0xffffffff);
+    let lim := u32 (nl >> 32);
+    match lim < n + 8 + k with
+      | false -> (
+        let nl2 := (nl & 0xffffffff00000000) | u64 (n + 3 + k);
+        (match is_open with | false -> (m.fk_cn_lim := nl2;) | true -> (m.fk_on_lim := nl2;));
+        n
+      )
+      | true -> (
+        fk_more_room m self t (8 + k);
+        let nl1 := match is_open with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
+        let id := u32 (nl1 & 0xffffffff);
+        let nl2 := (nl1 & 0xffffffff00000000) | u64 (id + 3 + k);
+        (match is_open with | false -> (m.fk_cn_lim := nl2;) | true -> (m.fk_on_lim := nl2;));
+        id
+      )
   )
 
 // V FK::add_value(Tier* T, u32 w, const u64* q, u32 k)  (fast_eval.cpp:184)
@@ -2952,6 +2970,9 @@ let fk_init_tier : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     let bits := ld32 m (t + tier_base_bits);
     tab_init m t bits;
     let first := ld32 m (t + tier_first);
+    let is_open := open_ ≤ first;
+    let nl := (u64 first << 32) | u64 first;
+    (match is_open with | false -> (m.fk_cn_lim := nl;) | true -> (m.fk_on_lim := nl;));
     st32 m (t + tier_lim) first;
     st32 m (t + tier_n) first
   )
@@ -3095,6 +3116,7 @@ let {pub} fk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     st64 m (self + fk_fend) 0;
     st64 m (self + fk_fsp) 0;
     m.fk_fsp_v := 0;
+    m.fk_decls_p := ld64 m (gv_g + store_decls);
     fk_init_caches m self k
   )
 
@@ -3214,6 +3236,7 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     let resets := ld64 m (st + faststats_resets);
     st64 m (st + faststats_resets) (resets + 1);
     st32 m (self + fk_tasks_seen) 0;
+    m.fk_decls_p := ld64 m (gv_g + store_decls);
     fk_reset_open m self;
     let t := self + fk_tier;
     let made := ld32 m (t + tier_made);

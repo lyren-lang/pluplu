@@ -18,17 +18,8 @@ let grow_frame_zeros : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail 
   | xs want -> match vec.len xs < want with
     | false -> ()
     | true -> (
-      let tile : array u32 256 := [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      ];
-      match vec.append tile[0..256] xs with
+      let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      match vec.append tile[0..16] xs with
         | ok _ -> grow_frame_zeros xs want
         | err _ -> fail (declined "out of memory")
     )
@@ -226,16 +217,18 @@ let copy_u32_vec : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, d
   )
   | _ _ _ -> ()
 
-let {pub} fkf_save : mut ram -> (vec u32, u32) / alloc, state, diverge, fail escape :=
+let {pub} fkf_save : mut ram -> (vec u32, u32, u64, u64) / alloc, state, diverge, fail escape :=
   | m -> (
     let out := mut (vec.empty ());
     copy_u32_vec m.fk_frame 0 out;
-    (out, m.fk_fsp_v)
+    (out, m.fk_fsp_v, m.fk_cn_lim, m.fk_on_lim)
   )
 
-let {pub} fkf_restore : mut ram -> (vec u32, u32) -> () / alloc, state, diverge, fail escape :=
-  | m (fr, fsp) -> (
+let {pub} fkf_restore : mut ram -> (vec u32, u32, u64, u64) -> () / alloc, state, diverge, fail escape :=
+  | m (fr, fsp, cn, on) -> (
     vec.truncate 0 m.fk_frame;
     copy_u32_vec fr 0 m.fk_frame;
     m.fk_fsp_v := fsp;
+    m.fk_cn_lim := cn;
+    m.fk_on_lim := on;
   )

@@ -104,9 +104,9 @@ let {pub} htab_added : mut ram -> u64 -> () / alloc, state, diverge, fail escape
 // u32 Tier::used()  (fast.h:179)
 let {pub} tier_used : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
-    let n := ld32 m (self + tier_n);
     let first := ld32 m (self + tier_first);
-    n - first
+    let nl := match open_ ≤ first with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
+    u32 (nl & 0xffffffff) - first
   )
 
 // void FastStats::FastStats()  (fast.h:190)
@@ -292,7 +292,8 @@ let {pub} fk_is_id : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail
       | 4 -> true   // PH
       | _ -> (
         let first := ld32 m (t + tier_first);
-        let n := ld32 m (t + tier_n);
+        let nl := match open with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
+        let n := u32 (nl & 0xffffffff);
         match true with
           | _ when (first ≤ v) ∧ (v ≤ n) -> true
           | _ -> false
@@ -373,10 +374,7 @@ let {pub} fk_decl_of : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fai
     let di := val_get_u32 m c 2;
     match di with
       | 0 -> 0
-      | _ -> (
-        let decls := ld64 m (gv_g + store_decls);
-        decls + u64 (di - 1) * decl_sizeof
-      )
+      | _ -> m.fk_decls_p + u64 (di - 1) * decl_sizeof
   )
 
 // V FK::keep(V of, V known)  (fast.h:415)
@@ -823,8 +821,7 @@ let {pub} fk_find : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail e
           | false -> match (di - hidden_at) < hidden_n with
             | true -> 0
             | false -> (
-              let decls := ld64 m (gv_g + store_decls);
-              let d := decls + u64 di * decl_sizeof;
+              let d := m.fk_decls_p + u64 di * decl_sizeof;
               let safety := ld8 m (d + decl_safety);
               match decide_bool (safety = safe) with
                 | true -> d
@@ -906,8 +903,7 @@ let {pub} fk_is_delta : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fa
 // const FK::FieldFn* FK::field_fn(const Decl* d)  (fast.h:733)
 let {pub} fk_field_fn : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self d -> (
-    let decls := ld64 m (gv_g + store_decls);
-    let i := ((d - decls) >> 6) & 511;   // Decl is 64 bytes
+    let i := ((d - m.fk_decls_p) >> 6) & 511;   // Decl is 64 bytes
     let f := self + fk_field_fns + i * fkfieldfn_sizeof;
     let fd := ld64 m (f + fkfieldfn_d);
     (match decide_bool (fd = d) with
@@ -920,8 +916,7 @@ let {pub} fk_field_fn : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fa
 let {pub} fk_field_row : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self d sname idx -> (
     let rows := ld64 m (self + fk_off_field_rows);
-    let decls := ld64 m (gv_g + store_decls);
-    let di := u32 (((d - decls) >> 6) & 0xffffffff);   // Decl is 64 bytes
+    let di := u32 (((d - m.fk_decls_p) >> 6) & 0xffffffff);   // Decl is 64 bytes
     let i := (di * 0x9E3779B1 + idx * 0x85EBCA77) >> 22;
     let f := rows + u64 i * fkfieldrow_sizeof;
     let fd := ld64 m (f + fkfieldrow_d);

@@ -89,6 +89,9 @@ let {pub} ram := (
   fk_gm_d : vec u64,    // native FK eq_no / eq_out / lcount (tagged in bits 28..29)
   fk_gm_meta : vec u32, // 3 x [mask, gen, count, grow_at]
   fk_open_ty_v : vec u32, // native FK open_ty stack
+  fk_cn_lim : u64,      // packed (closed tier_lim << 32) | closed tier_n
+  fk_on_lim : u64,      // packed (open tier_lim << 32) | open tier_n
+  fk_decls_p : u64,     // cached G.decls VM pointer
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -186,6 +189,9 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_gm_d := vec.empty (),
       fk_gm_meta := vec.empty (),
       fk_open_ty_v := vec.empty (),
+      fk_cn_lim := 0,
+      fk_on_lim := 0,
+      fk_decls_p := 0,
     ));
     grown m;
     set_brk m globals_end;
