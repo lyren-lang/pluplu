@@ -15,7 +15,7 @@ let env.package.const_store_h.(f_lparam, hi_more, safe, sup_bits, sup_ovf, sup_s
 let env.package.const_vec_h.(vec_at_once)
 let env.package.fast_eval.(
   fast_eval_fk_miss, fast_fail, fk_dom_miss, fk_eval_closed_miss, fk_eval_const_miss, fk_eval_open,
-  fk_intern, fk_lvl_list_miss, fk_mk_app, fk_mk_closure, fk_mk_const_miss, fk_out_of_steps, fk_reads_far,
+  fk_intern, fk_intern_1, fk_lvl_list_miss, fk_mk_app, fk_mk_closure, fk_mk_const_miss, fk_out_of_steps, fk_reads_far,
   fk_value, fk_value_miss, htab_grow,
 )
 let env.package.fast_tc.(
@@ -396,18 +396,7 @@ let {pub} fk_two : mut ram -> u32 -> u32 -> u64 :=
 
 // V FK::intern1(u32 w, u32 a, u32 b, V newest)  (fast.h:434)
 let {pub} fk_intern1 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self w a b newest -> (
-    let top := stack_top m;
-    let q := stack_alloc m 32;   // vec::AT_ONCE words
-    let ab := fk_two m a b;
-    st64 m q ab;
-    st64 m (q + 8) 0;
-    st64 m (q + 16) 0;
-    st64 m (q + 24) 0;
-    let r := fk_intern m self w q 1 newest;
-    stack_release m top;
-    r
-  )
+  | m self w a b newest -> fk_intern_1 m self w ((u64 b << 32) | u64 a) newest
 
 // bool FK::is_value(V id, u32 w, const u64* q, u32 k)  (fast.h:439)
 let {pub} fk_is_value : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=

@@ -1,6 +1,6 @@
 // Port of pluplu's fast_eval.cpp (lines 6 to 591).
 let env.package.base.(
-  arena_reset, genmap_clear, hash_bytes, populate_pages, renew_pages, reserve_pages, want_large_pages,
+  arena_reset, genmap_clear, hash_bytes, reserve_pages,
 )
 let env.package.base_h.(
   genmap_find, genmap_put, load64, vec_append, vec_at, vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32,
@@ -11,7 +11,7 @@ let env.package.bignum_h.(bn_eq, bn_fits_u64, bn_low)
 let env.package.closed.(stop)
 let env.package.const_base_h.(none_)
 let env.package.const_closed.(row)
-let env.package.const_fast_eval.(app_inline, block_bytes, large_units, line_bytes, value_bytes)
+let env.package.const_fast_eval.(app_inline, large_units)
 let env.package.const_fast_h.(
   block_bits, block_lines, ci_known, ci_native, fk_cell, fk_rd_listed, fk_rd_masks, fk_rd_more, fk_rd_most,
   id_bits, id_mask, line_shift, nearline_places, op_add, op_get, op_none, op_size, op_succ, open_, ph,
@@ -23,7 +23,7 @@ let env.package.const_store_h.(
   dk_def, dk_induct, dk_quot, dk_rec, f_x, hi_more, l_param, lv_param, sup_bits, sup_ovf, t_app, t_lam,
   t_let, t_pi, t_sort,
 )
-let env.package.const_vec_h.(vec_at_once, vec_step)
+let env.package.const_vec_h.(vec_at_once)
 let env.package.const_wk_h.(wki_count)
 let env.package.fast_h.(
   fk_body_row, fk_cached_value, fk_closure_word, fk_const_place, fk_decl_of, fk_eval, fk_eval_const,
@@ -35,9 +35,14 @@ let env.package.fast_h.(
 let env.package.fast_info.(const_info, fetch_const_info)
 let env.package.fast_tc.(fk_typed)
 let env.package.fast_whnf.(fk_apply)
+let env.package.fk_intern.(
+  fk_bk_alloc, fk_hash_1, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_get_id, fk_nl_get_n, fk_nl_put,
+  fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get, fk_tab_init_native, fk_tab_set,
+  fk_tab_zero_native,
+)
 let env.package.fk_val.(
   val_clear_tier, val_copy_q_to_ram, val_copy_rest_to_ram, val_get_u32, val_get_u64, val_get_wa,
-  val_init_tiers, val_set_u32, val_spread_rest, val_write_new,
+  val_init_tiers, val_is_1, val_set_u32, val_spread_rest, val_write_1, val_write_2, val_write_new,
 )
 let env.package.globals.(gv_g, gv_g_stack_limit, gv_p, gv_wk)
 let env.package.lay_base_h.(genmap_sizeof, str_len, str_s, vec_d, vec_n, vec_sizeof)
@@ -90,7 +95,9 @@ let env.package.store_h.(
   first_copy_1, node_sup, node_tag, row_at, row_get_a, row_get_b, row_get_c, row_get_const_levels,
   row_get_hi, row_get_u64, row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at,
 )
-let env.package.vec_h.(vec_collect_3, vec_collect_4, vec_copy_words, vec_hash_words, vec_spread, vec_which)
+let env.package.vec_h.(vec_collect_3, vec_collect_4, vec_hash_words, vec_spread)
+let env.core.array.(vec)
+let env.std.(vec)
 let env.core.arith.(div, mod)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -299,46 +306,31 @@ let {pub} fk_words : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail 
 // void tab_init(Tier* T, u32 bits)  (fast_eval.cpp:100)
 let {pub} tab_init : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m t bits -> (
-    let cap := u64 1 << (u64 bits & 63);
-    let tab := xmalloc m (cap * 4);
-    st64 m (t + tier_tab) tab;
-    memset m tab 0 (cap * 4);
+    let cap32 := u32 1 << (bits & 31);
+    let cap := u64 cap32;
+    let is_open := open_ ≤ ld32 m (t + tier_first);
+    fk_tab_init_native m is_open cap32;
+    st64 m (t + tier_tab) 0;
     st32 m (t + tier_shift) (32 - bits);
-    st32 m (t + tier_mask) (u32 ((cap - 1) & 0xffffffff));
+    st32 m (t + tier_mask) (cap32 - 1);
     st32 m (t + tier_count) 0;
     st32 m (t + tier_grow_at) (u32 (div (cap * 5) 8 & 0xffffffff))
   )
 
-// while (T.tab[i]) i = (i + 1) & T.mask;  (fast_eval.cpp:124)
-let fk_grow_tab_free : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m t i -> (
-    let tab := ld64 m (t + tier_tab);
-    let x := ld32 m (tab + u64 i * 4);
-    match x with
-      | 0 -> i
-      | _ -> (
-        let mask := ld32 m (t + tier_mask);
-        fk_grow_tab_free m t ((i + 1) & mask)
-      )
-  )
-
-// the loop of grow_tab  (fast_eval.cpp:117-126); `ahead` only serves the prefetches
-let fk_grow_tab_move : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self t old cap j -> match j ≤ u64 cap with
+// the loop of grow_tab  (fast_eval.cpp:117-126)
+let fk_grow_tab_move : mut ram -> u64 -> u64 -> bool -> vec u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self t is_open old mask shift j -> match j < vec.len old with
     | false -> ()
     | true -> (
-      let x := ld32 m (old + j * 4);
+      let x := old[j];
       (match x with
         | 0 -> ()
         | _ -> (
           let h := fk_hash_of m self (x & id_mask);
-          let shift := ld32 m (t + tier_shift);
-          let i := fk_grow_tab_free m t (h >> (shift & 31));
-          let tab := ld64 m (t + tier_tab);
-          let y := ld32 m (old + j * 4);
-          st32 m (tab + u64 i * 4) y
+          let i := fk_tab_free_slot m is_open mask (h >> (shift & 31));
+          fk_tab_set m is_open i x
         ));
-      fk_grow_tab_move m self t old cap (j + 1)
+      fk_grow_tab_move m self t is_open old mask shift (j + 1)
     )
 
 // void FK::grow_tab(Tier* T)  (fast_eval.cpp:109)
@@ -352,13 +344,14 @@ let {pub} fk_grow_tab : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
         let w := lit m "table too large";
         fast_fail m w
       ));
-    let old := ld64 m (t + tier_tab);
-    let cap := ld32 m (t + tier_mask);
+    let is_open := open_ ≤ ld32 m (t + tier_first);
+    let old := fk_tab_clone_native m is_open;
     let count := ld32 m (t + tier_count);
     tab_init m t (bits + 1);
     st32 m (t + tier_count) count;
-    fk_grow_tab_move m self t old cap 0;
-    xfree m old
+    let mask2 := ld32 m (t + tier_mask);
+    let shift2 := ld32 m (t + tier_shift);
+    fk_grow_tab_move m self t is_open old mask2 shift2 0
   )
 
 // size_t lines_between(u32 from, u32 to)  (fast_eval.cpp:131)
@@ -373,46 +366,24 @@ let {pub} lines_between : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, 
 // void FK::clear_tier(Tier* T)  (fast_eval.cpp:135)
 let {pub} fk_clear_tier : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self t -> (
-    let near := ld64 m (self + fk_near_lines);
     let first := ld32 m (t + tier_first);
-    let lines := near + u64 (first >> (line_shift & 31)) * nearline_bytes;
-    let n := ld32 m (t + tier_n);
-    let nlines := lines_between m first n;
+    let is_open := open_ ≤ first;
     let used := tier_used m t;
     let large := ld32 m (self + fk_large);
     (match large < used with
-      | true -> (
-        // One declaration made it large: give the memory back. The first line is
-        // read before there is a value, so it is written to at once: see
-        // populate_pages.
-        renew_pages m lines (nlines * nearline_bytes);
-        memset m lines 0 nearline_bytes;
-        st32 m (t + tier_lim) first
-      )
-      | false -> memset m lines 0 (nlines * nearline_bytes));
-    let nblocks := ld32 m (t + tier_nblocks);
-    (match (large >> 6) < nblocks with
-      | true -> (
-        let blocks := ld64 m (t + tier_blocks);
-        renew_pages m blocks (u64 nblocks * nearline_bytes)
-      )
+      | true -> st32 m (t + tier_lim) first
       | false -> ());
     st32 m (t + tier_n) first;
     val_clear_tier m first;
+    fk_nl_clear m is_open;
     st32 m (t + tier_made) 0;
     st32 m (t + tier_nblocks) 0;
     let shift := ld32 m (t + tier_shift);
     let base_bits := ld32 m (t + tier_base_bits);
     match (base_bits + 1) < (32 - shift) with
-      | true -> (
-        let tab := ld64 m (t + tier_tab);
-        xfree m tab;
-        tab_init m t base_bits
-      )
+      | true -> tab_init m t base_bits
       | false -> (
-        let tab := ld64 m (t + tier_tab);
-        let mask := ld32 m (t + tier_mask);
-        memset m tab 0 ((u64 mask + 1) * 4);
+        fk_tab_zero_native m is_open;
         st32 m (t + tier_count) 0
       )
   )
@@ -447,16 +418,12 @@ let {pub} fk_more_room : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, dive
     let to := match end_ < up with
       | true -> end_
       | false -> up;
-    let lim := ld32 m (t + tier_lim);
-    let near := ld64 m (self + fk_near_lines);
-    let nl := lines_between m lim to;
-    populate_pages m (near + u64 (lim >> (line_shift & 31)) * nearline_bytes) (nl * nearline_bytes);
     st32 m (t + tier_lim) to
   )
 
-// V FK::add_value(Tier* T, u32 w, const u64* q, u32 k)  (fast_eval.cpp:184)
-let {pub} fk_add_value : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t w q k -> (
+// Reserve a fresh value id of size 3 + k units in tier T
+let fk_alloc_id : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t k -> (
     let n := ld32 m (t + tier_n);
     let lim := ld32 m (t + tier_lim);
     (match lim < n + 8 + k with
@@ -464,71 +431,54 @@ let {pub} fk_add_value : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 / all
       | false -> ());
     let id := ld32 m (t + tier_n);
     st32 m (t + tier_n) (id + 3 + k);
+    id
+  )
+
+// V FK::add_value(Tier* T, u32 w, const u64* q, u32 k)  (fast_eval.cpp:184)
+let {pub} fk_add_value : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t w q k -> (
+    let id := fk_alloc_id m self t k;
     val_write_new m id w q k;
     id
   )
 
-// for (u64 m = which & used; m; m &= m - 1) ...  (fast_eval.cpp:203-206)
-let fk_find_near_from : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | _ _ _ _ _ _ _ 0 -> 0
-  | m self line hbits w q k mask -> (
-    let s := ld32 m (line + nearline_id + u64 (div32 (ctz64 mask) vec_step) * 4);
-    let same := match (s ^ hbits) >> (id_bits & 31) with
-      | 0 -> fk_is_value m self (s & id_mask) w q k
-      | _ -> false;
-    match same with
-      | true -> s & id_mask
-      | false -> fk_find_near_from m self line hbits w q k (mask & (mask - 1))
+let fk_add_value_1 : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t w q0 -> (
+    let id := fk_alloc_id m self t 1;
+    val_write_1 m id w q0;
+    id
   )
 
-// V FK::find_near(const NearLine* L, u32 h, u32 w, const u64* q, u32 k)  (fast_eval.cpp:200)
-let {pub} fk_find_near : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self line h w q k -> (
-    let hbits := h << (id_bits & 31);
-    let n := ld32 m (line + nearline_n);
-    let used := (u64 1 << (u64 ((n & 15) * vec_step) & 63)) - 1;
-    let found := vec_which m (line + nearline_tag) (u8 ((h >> 5) & 0xff));
-    fk_find_near_from m self line hbits w q k (found & used)
+let fk_add_value_2 : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t w q0 q1 -> (
+    let id := fk_alloc_id m self t 2;
+    val_write_2 m id w q0 q1;
+    id
   )
 
-// void FK::put_near(NearLine* L, u32 h, V id)  (fast_eval.cpp:209)
-let {pub} fk_put_near : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m line h id -> (
-    let n := ld32 m (line + nearline_n);
-    st32 m (line + nearline_n) (n + 1);
-    st8 m (line + nearline_tag + u64 n) (u8 ((h >> 5) & 0xff));
-    st32 m (line + nearline_id + u64 n * 4) (id | (h << (id_bits & 31)))
-  )
-
-// NearLine* block_line(Tier* T, u32 n, u32 h)  (fast_eval.cpp:214)
-let {pub} block_line : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m t n h -> (
-    let blocks := ld64 m (t + tier_blocks);
-    let i := (n >> 9) + ((h >> 13) & ((u32 1 << ((n >> 4) & 31)) - 1));
-    blocks + u64 i * nearline_bytes
-  )
+let fk_block_idx : u32 -> u32 -> u32 :=
+  | n h -> (n >> 9) + ((h >> 13) & ((u32 1 << ((n >> 4) & 31)) - 1))
 
 // V FK::intern_here(u32 w, const u64* q, u32 k, V newest)  (fast_eval.cpp:218)
 let {pub} fk_intern_here : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q k newest -> (
-    let t := match newest < open_ with
-      | true -> self + fk_tier
-      | false -> self + fk_tier + tier_sizeof;
+    let is_open := open_ ≤ newest;
+    let t := match is_open with
+      | false -> self + fk_tier
+      | true -> self + fk_tier + tier_sizeof;
     let h := vec_hash_words m w q k;
     match ph < newest with
       | false -> fk_intern_far m self t h w q k
       | true -> (
-        let near := ld64 m (self + fk_near_lines);
-        let line := near + u64 (newest >> (line_shift & 31)) * nearline_bytes;
-        let found := fk_find_near m self line h w q k;
+        let line_idx := (match is_open with | false -> newest | true -> newest ^ open_) >> (line_shift & 31);
+        let (found, n) := fk_nl_find m is_open false line_idx h w q k;
         match found with
           | 0 -> (
-            let n := ld32 m (line + nearline_n);
             match n < nearline_places with
-              | false -> fk_intern_block m self t line h w q k
+              | false -> fk_intern_block m self t is_open line_idx h w q k
               | true -> (
                 let id := fk_add_value m self t w q k;
-                fk_put_near m line h id;
+                fk_nl_put m is_open false line_idx h id;
                 id
               )
           )
@@ -540,32 +490,54 @@ let {pub} fk_intern_here : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / a
 let {pub} fk_intern : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q k newest -> fk_intern_here m self w q k newest
 
-// if (!larger_block(T, L)) return intern_far(...); and round again  (fast_eval.cpp:242)
-let fk_intern_block_more : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t line h w q k -> (
-    let larger := fk_larger_block m self t line;
-    match larger with
-      | false -> fk_intern_far m self t h w q k
-      | true -> fk_intern_block m self t line h w q k
+// Fast zero-stack_alloc k=1 interning directly from registers (w, q0)
+let fk_intern_far_1_from :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open mask hbits w q0 i -> (
+    let s := fk_tab_get m is_open i;
+    match s with
+      | 0 -> (
+        let id := fk_add_value_1 m self t w q0;
+        fk_put_far m self t i hbits id
+      )
+      | _ -> (
+        let same := match (s ^ hbits) >> (id_bits & 31) with
+          | 0 -> val_is_1 m (s & id_mask) w q0
+          | _ -> false;
+        match same with
+          | true -> s & id_mask
+          | false -> fk_intern_far_1_from m self t is_open mask hbits w q0 ((i + 1) & mask)
+      )
   )
 
-// V FK::intern_block(Tier* T, NearLine* L, u32 h, u32 w, const u64* q, u32 k)  (fast_eval.cpp:231)
-let {pub} fk_intern_block : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t line h w q k -> (
-    let n := ld32 m (line + nearline_n);
+let fk_intern_far_1 : mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open h w q0 -> (
+    let hbits := h << (id_bits & 31);
+    let shift := ld32 m (t + tier_shift);
+    let mask := ld32 m (t + tier_mask);
+    fk_intern_far_1_from m self t is_open mask hbits w q0 (h >> (shift & 31))
+  )
+
+let fk_intern_block_1 :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open line_idx h w q0 -> (
+    let n := fk_nl_get_n m is_open false line_idx;
     match n >> 4 with
-      | 0 -> fk_intern_block_more m self t line h w q k
+      | 0 -> (match fk_larger_block m self t is_open line_idx with
+        | false -> fk_intern_far_1 m self t is_open h w q0
+        | true -> fk_intern_block_1 m self t is_open line_idx h w q0)
       | _ -> (
-        let bl := block_line m t n h;
-        let found := fk_find_near m self bl h w q k;
+        let bi := fk_block_idx n h;
+        let (found, bn) := fk_nl_find_1 m is_open true bi h w q0;
         match found with
           | 0 -> (
-            let bn := ld32 m (bl + nearline_n);
             match bn < nearline_places with
-              | false -> fk_intern_block_more m self t line h w q k
+              | false -> (match fk_larger_block m self t is_open line_idx with
+                | false -> fk_intern_far_1 m self t is_open h w q0
+                | true -> fk_intern_block_1 m self t is_open line_idx h w q0)
               | true -> (
-                let id := fk_add_value m self t w q k;
-                fk_put_near m bl h id;
+                let id := fk_add_value_1 m self t w q0;
+                fk_nl_put m is_open true bi h id;
                 id
               )
           )
@@ -573,71 +545,119 @@ let {pub} fk_intern_block : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 ->
       )
   )
 
-// for (u32 i = 0; i < lines; i++) to[i].n = 0;  (fast_eval.cpp:251)
-let fk_larger_block_empty : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m to lines i -> match i < lines with
-    | false -> ()
-    | true -> (
-      st32 m (to + u64 i * nearline_bytes + nearline_n) 0;
-      fk_larger_block_empty m to lines (i + 1)
-    )
+let {pub} fk_intern_1 : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self w q0 newest -> (
+    let is_open := open_ ≤ newest;
+    let t := match is_open with
+      | false -> self + fk_tier
+      | true -> self + fk_tier + tier_sizeof;
+    let h := fk_hash_1 w q0;
+    match ph < newest with
+      | false -> fk_intern_far_1 m self t is_open h w q0
+      | true -> (
+        let line_idx := (match is_open with | false -> newest | true -> newest ^ open_) >> (line_shift & 31);
+        let (found, n) := fk_nl_find_1 m is_open false line_idx h w q0;
+        match found with
+          | 0 -> (
+            match n < nearline_places with
+              | false -> fk_intern_block_1 m self t is_open line_idx h w q0
+              | true -> (
+                let id := fk_add_value_1 m self t w q0;
+                fk_nl_put m is_open false line_idx h id;
+                id
+              )
+          )
+          | _ -> found
+      )
+  )
+
+// if (!larger_block(T, L)) return intern_far(...); and round again  (fast_eval.cpp:242)
+let fk_intern_block_more :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open line_idx h w q k -> (
+    let larger := fk_larger_block m self t is_open line_idx;
+    match larger with
+      | false -> fk_intern_far m self t h w q k
+      | true -> fk_intern_block m self t is_open line_idx h w q k
+  )
+
+// V FK::intern_block(Tier* T, NearLine* L, u32 h, u32 w, const u64* q, u32 k)  (fast_eval.cpp:231)
+let {pub} fk_intern_block :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open line_idx h w q k -> (
+    let n := fk_nl_get_n m is_open false line_idx;
+    match n >> 4 with
+      | 0 -> fk_intern_block_more m self t is_open line_idx h w q k
+      | _ -> (
+        let bi := fk_block_idx n h;
+        let (found, bn) := fk_nl_find m is_open true bi h w q k;
+        match found with
+          | 0 -> (
+            match bn < nearline_places with
+              | false -> fk_intern_block_more m self t is_open line_idx h w q k
+              | true -> (
+                let id := fk_add_value m self t w q k;
+                fk_nl_put m is_open true bi h id;
+                id
+              )
+          )
+          | _ -> found
+      )
+  )
 
 // for (u32 j = 0; j < from[i].n; j++)  (fast_eval.cpp:257-261)
-let fk_larger_block_line : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self t line src j -> (
-    let n := ld32 m (src + nearline_n);
+let fk_larger_block_line : mut ram -> u64 -> bool -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self is_open ln src_idx j -> (
+    let n := fk_nl_get_n m is_open true src_idx;
     match j < n with
       | false -> ()
       | true -> (
-        let x := ld32 m (src + nearline_id + u64 j * 4);
+        let x := fk_nl_get_id m is_open true src_idx j;
         let id := x & id_mask;
         let h := fk_hash_of m self id;
-        let ln := ld32 m (line + nearline_n);
-        let bl := block_line m t ln h;
-        fk_put_near m bl h id;
-        fk_larger_block_line m self t line src (j + 1)
+        let bi := fk_block_idx ln h;
+        fk_nl_put m is_open true bi h id;
+        fk_larger_block_line m self is_open ln src_idx (j + 1)
       )
   )
 
 // for (u32 i = 0; i < lines / 4; i++)  (fast_eval.cpp:256)
-let fk_larger_block_move : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self t line src count i -> match i < count with
+let fk_larger_block_move : mut ram -> u64 -> bool -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self is_open ln src_base count i -> match i < count with
     | false -> ()
     | true -> (
-      fk_larger_block_line m self t line (src + u64 i * nearline_bytes) 0;
-      fk_larger_block_move m self t line src count (i + 1)
+      fk_larger_block_line m self is_open ln (src_base + i) 0;
+      fk_larger_block_move m self is_open ln src_base count (i + 1)
     )
 
 // bool FK::larger_block(Tier* T, NearLine* L)  (fast_eval.cpp:247)
-let {pub} fk_larger_block : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self t line -> (
-    let had := ld32 m (line + nearline_n);
+let {pub} fk_larger_block : mut ram -> u64 -> u64 -> bool -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t is_open line_idx -> (
+    let had := fk_nl_get_n m is_open false line_idx;
     let bits := ((had >> 4) & 31) + 2;
     let lines := u32 1 << (bits & 31);
     let nblocks := ld32 m (t + tier_nblocks);
     match (block_bits < bits) ∨ (block_lines < nblocks + lines) with
       | true -> false
       | false -> (
-        let blocks := ld64 m (t + tier_blocks);
-        let to := blocks + u64 nblocks * nearline_bytes;
-        fk_larger_block_empty m to lines 0;
-        st32 m (line + nearline_n) ((had & 15) | (bits << 4) | (nblocks << 9));
+        fk_bk_alloc m is_open nblocks lines;
+        let ln := (had & 15) | (bits << 4) | (nblocks << 9);
+        fk_nl_set_n m is_open false line_idx ln;
         st32 m (t + tier_nblocks) (nblocks + lines);
         match had >> 4 with
           | 0 -> true
           | _ -> (
-            let b2 := ld64 m (t + tier_blocks);
-            let src := b2 + u64 (had >> 9) * nearline_bytes;
-            fk_larger_block_move m self t line src (lines >> 2) 0;
+            fk_larger_block_move m self is_open ln (had >> 9) (lines >> 2) 0;
             true
           )
       )
   )
 
-// the loop of intern_far  (fast_eval.cpp:269-274), hoisted tab and mask
-let fk_intern_far_from : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t tab mask hbits w q k i -> (
-    let s := ld32 m (tab + u64 i * 4);
+// the loop of intern_far  (fast_eval.cpp:269-274)
+let fk_intern_far_from :
+  mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t is_open mask hbits w q k i -> (
+    let s := fk_tab_get m is_open i;
     match s with
       | 0 -> (
         let id := fk_add_value m self t w q k;
@@ -649,25 +669,25 @@ let fk_intern_far_from : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u6
           | _ -> false;
         match same with
           | true -> s & id_mask
-          | false -> fk_intern_far_from m self t tab mask hbits w q k ((i + 1) & mask)
+          | false -> fk_intern_far_from m self t is_open mask hbits w q k ((i + 1) & mask)
       )
   )
 
 // V FK::intern_far(Tier* T, u32 h, u32 w, const u64* q, u32 k)  (fast_eval.cpp:266)
 let {pub} fk_intern_far : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t h w q k -> (
+    let is_open := open_ ≤ ld32 m (t + tier_first);
     let hbits := h << (id_bits & 31);
     let shift := ld32 m (t + tier_shift);
-    let tab := ld64 m (t + tier_tab);
     let mask := ld32 m (t + tier_mask);
-    fk_intern_far_from m self t tab mask hbits w q k (h >> (shift & 31))
+    fk_intern_far_from m self t is_open mask hbits w q k (h >> (shift & 31))
   )
 
 // V FK::put_far(Tier* T, u32 i, u32 hbits, V id)  (fast_eval.cpp:277)
 let {pub} fk_put_far : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t i hbits id -> (
-    let tab := ld64 m (t + tier_tab);
-    st32 m (tab + u64 i * 4) (id | hbits);
+    let is_open := open_ ≤ ld32 m (t + tier_first);
+    fk_tab_set m is_open i (id | hbits);
     let count := ld32 m (t + tier_count);
     st32 m (t + tier_count) (count + 1);
     let grow_at := ld32 m (t + tier_grow_at);
@@ -897,14 +917,7 @@ let fk_mk_const_miss_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> 
           | 0 -> f0
           | _ -> (f0 | vf_nat | (op << (vsub_shift & 31)))
       );
-    let top := stack_top m;
-    let q := stack_alloc m 32;
-    st64 m q first;
-    st64 m (q + 8) ci;
-    st64 m (q + 16) 0;
-    st64 m (q + 24) 0;
-    let id := fk_add_value m self t (v_const | f) q 2;
-    stack_release m top;
+    let id := fk_add_value_2 m self t (v_const | f) first ci;
     let v := fk_put_far m self t i hbits id;
     (match d with
       | 0 -> ()
@@ -917,10 +930,10 @@ let fk_mk_const_miss_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> 
     v
   )
 
-// the loop of mk_const_miss over the table  (fast_eval.cpp:330-340), hoisted tab and mask
-let fk_mk_const_miss_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self name list t tab mask first i hbits -> (
-    let s := ld32 m (tab + u64 i * 4);
+// the loop of mk_const_miss over the table  (fast_eval.cpp:330-340), hoisted mask
+let fk_mk_const_miss_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name list t mask first i hbits -> (
+    let s := fk_tab_get m false i;
     match s with
       | 0 -> fk_mk_const_miss_new m self name list t first i hbits
       | _ -> (
@@ -941,7 +954,7 @@ let fk_mk_const_miss_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 ->
             fk_mk_const_miss_keep m self name list id;
             id
           )
-          | false -> fk_mk_const_miss_from m self name list t tab mask first ((i + 1) & mask) hbits
+          | false -> fk_mk_const_miss_from m self name list t mask first ((i + 1) & mask) hbits
       )
   )
 
@@ -953,9 +966,8 @@ let {pub} fk_mk_const_miss : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state,
     let h := const_hash m first;
     let hbits := h << (id_bits & 31);
     let shift := ld32 m (t + tier_shift);
-    let tab := ld64 m (t + tier_tab);
     let mask := ld32 m (t + tier_mask);
-    fk_mk_const_miss_from m self name list t tab mask first (h >> (shift & 31)) hbits
+    fk_mk_const_miss_from m self name list t mask first (h >> (shift & 31)) hbits
   )
 
 // V FK::eval_const_miss(u32 row, u32 sub)  (fast_eval.cpp:363)
@@ -2738,15 +2750,7 @@ let {pub} fk_inst : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge,
 
 // void FK::large_pages()  (fast_eval.cpp:1098)
 let {pub} fk_large_pages : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    stb m (self + fk_modest) false;
-    let near := ld64 m (self + fk_near_lines);
-    want_large_pages m near line_bytes;
-    let b0 := ld64 m (self + fk_tier + tier_blocks);
-    want_large_pages m b0 block_bytes;
-    let b1 := ld64 m (self + fk_tier + tier_sizeof + tier_blocks);
-    want_large_pages m b1 block_bytes
-  )
+  | m self -> stb m (self + fk_modest) false
 
 // while (k < 24 && G.nnodes >> k) k++ (fast_eval.cpp:1130)
 let fk_init_size : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -2889,12 +2893,9 @@ let {pub} fk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     let modest := nnodes < 65536;
     stb m (self + fk_modest) modest;
     st64 m (self + fk_mem) 0;
-    let near := reserve_pages m line_bytes false;
-    st64 m (self + fk_near_lines) near;
-    let blocks0 := reserve_pages m block_bytes false;
-    st64 m (self + fk_tier + tier_blocks) blocks0;
-    let blocks1 := reserve_pages m block_bytes false;
-    st64 m (self + fk_tier + tier_sizeof + tier_blocks) blocks1;
+    st64 m (self + fk_near_lines) 0;
+    st64 m (self + fk_tier + tier_blocks) 0;
+    st64 m (self + fk_tier + tier_sizeof + tier_blocks) 0;
     let skip : u32 := 0;
     let first0 : u32 := 8;             // below: "none" and the placeholder
     st32 m (self + fk_tier + tier_first) first0;
@@ -2902,6 +2903,8 @@ let {pub} fk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     st32 m (self + fk_tier + tier_sizeof + tier_first) (open_ + skip);
     st32 m (self + fk_tier + tier_sizeof + tier_end) (u32 1 << (id_bits & 31));
     val_init_tiers m;
+    fk_nl_clear m false;
+    fk_nl_clear m true;
     (match modest with
       | true -> ()
       | false -> fk_large_pages m self);

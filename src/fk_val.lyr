@@ -21,13 +21,17 @@ let fk_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
   | xs want -> match vec.len xs < want with
     | false -> ()
     | true -> (
-      let tile : array u32 64 := [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      let tile : array u32 256 := [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       ];
-      match vec.append tile[0..64] xs with
+      match vec.append tile[0..256] xs with
         | ok _ -> fk_zero_grow xs want
         | err _ -> fail (declined "out of memory")
     )
@@ -56,21 +60,175 @@ let copy_vec_u32 : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, d
   )
   | _ _ _ -> ()
 
-let {pub} val_save_tiers : mut ram -> (vec u32, vec u32) / alloc, state, diverge, fail escape :=
+let copy_vec_u64 : ref (vec u64) -> u32 -> mut (vec u64) -> () / alloc, state, diverge, fail escape :=
+  | src i dst when i < vec.len src -> (
+    match vec.push src[i] dst with
+      | ok _ -> copy_vec_u64 src (i + 1) dst
+      | err _ -> fail (declined "out of memory")
+  )
+  | _ _ _ -> ()
+
+let {pub} val_save_tiers :
+  mut ram -> (vec u32, vec u32, vec u32, vec u32, vec u64, vec u64, vec u64, vec u64) / alloc, state, diverge, fail escape :=
   | m -> (
     let sc := mut (vec.empty ());
     let so := mut (vec.empty ());
+    let tc := mut (vec.empty ());
+    let to_ := mut (vec.empty ());
+    let nc := mut (vec.empty ());
+    let no_ := mut (vec.empty ());
+    let bc := mut (vec.empty ());
+    let bo := mut (vec.empty ());
     copy_vec_u32 m.fk_c 0 sc;
     copy_vec_u32 m.fk_o 0 so;
-    (sc, so)
+    copy_vec_u32 m.fk_tab_c 0 tc;
+    copy_vec_u32 m.fk_tab_o 0 to_;
+    copy_vec_u64 m.fk_nl_c 0 nc;
+    copy_vec_u64 m.fk_nl_o 0 no_;
+    copy_vec_u64 m.fk_bk_c 0 bc;
+    copy_vec_u64 m.fk_bk_o 0 bo;
+    (sc, so, tc, to_, nc, no_, bc, bo)
   )
 
-let {pub} val_restore_tiers : mut ram -> (vec u32, vec u32) -> () / alloc, state, diverge, fail escape :=
-  | m (sc, so) -> (
+let {pub} val_restore_tiers :
+  mut ram -> (vec u32, vec u32, vec u32, vec u32, vec u64, vec u64, vec u64, vec u64) -> () / alloc, state, diverge, fail escape :=
+  | m (sc, so, tc, to_, nc, no_, bc, bo) -> (
     vec.truncate 0 m.fk_c;
     vec.truncate 0 m.fk_o;
+    vec.truncate 0 m.fk_tab_c;
+    vec.truncate 0 m.fk_tab_o;
+    vec.truncate 0 m.fk_nl_c;
+    vec.truncate 0 m.fk_nl_o;
+    vec.truncate 0 m.fk_bk_c;
+    vec.truncate 0 m.fk_bk_o;
     copy_vec_u32 sc 0 m.fk_c;
     copy_vec_u32 so 0 m.fk_o;
+    copy_vec_u32 tc 0 m.fk_tab_c;
+    copy_vec_u32 to_ 0 m.fk_tab_o;
+    copy_vec_u64 nc 0 m.fk_nl_c;
+    copy_vec_u64 no_ 0 m.fk_nl_o;
+    copy_vec_u64 bc 0 m.fk_bk_c;
+    copy_vec_u64 bo 0 m.fk_bk_o;
+  )
+
+// Write a newly allocated k=1 Val directly from register q0 (zero VM reads!)
+let {pub} val_write_1 : mut ram -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m id w q0 -> (
+    let lo := u32 (q0 & 0xffffffff);
+    let hi := u32 (q0 >> 32);
+    match id < open_ with
+      | true -> (
+        let base := id << 1;
+        let need := base + 8;
+        (match vec.len m.fk_c < need with | true -> fk_zero_grow m.fk_c need | false -> ());
+        match true with
+          | _ when (base < 0xfffffff8) ∧ (base + 7 < vec.len m.fk_c) -> (
+            m.fk_c[base] := w;
+            m.fk_c[base + 1] := 0;
+            m.fk_c[base + 2] := 0;
+            m.fk_c[base + 3] := 0;
+            m.fk_c[base + 4] := 0;
+            m.fk_c[base + 5] := 0;
+            m.fk_c[base + 6] := lo;
+            m.fk_c[base + 7] := hi;
+          )
+          | _ -> ()
+      )
+      | false -> (
+        let base := (id ^ open_) << 1;
+        let need := base + 8;
+        (match vec.len m.fk_o < need with | true -> fk_zero_grow m.fk_o need | false -> ());
+        match true with
+          | _ when (base < 0xfffffff8) ∧ (base + 7 < vec.len m.fk_o) -> (
+            m.fk_o[base] := w;
+            m.fk_o[base + 1] := 0;
+            m.fk_o[base + 2] := 0;
+            m.fk_o[base + 3] := 0;
+            m.fk_o[base + 4] := 0;
+            m.fk_o[base + 5] := 0;
+            m.fk_o[base + 6] := lo;
+            m.fk_o[base + 7] := hi;
+          )
+          | _ -> ()
+      )
+  )
+
+// Write a newly allocated k=2 Val directly from registers q0, q1 (zero VM reads!)
+let {pub} val_write_2 : mut ram -> u32 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m id w q0 q1 -> (
+    let l0 := u32 (q0 & 0xffffffff);
+    let h0 := u32 (q0 >> 32);
+    let l1 := u32 (q1 & 0xffffffff);
+    let h1 := u32 (q1 >> 32);
+    match id < open_ with
+      | true -> (
+        let base := id << 1;
+        let need := base + 10;
+        (match vec.len m.fk_c < need with | true -> fk_zero_grow m.fk_c need | false -> ());
+        match true with
+          | _ when (base < 0xfffffff6) ∧ (base + 9 < vec.len m.fk_c) -> (
+            m.fk_c[base] := w;
+            m.fk_c[base + 1] := 0;
+            m.fk_c[base + 2] := 0;
+            m.fk_c[base + 3] := 0;
+            m.fk_c[base + 4] := 0;
+            m.fk_c[base + 5] := 0;
+            m.fk_c[base + 6] := l0;
+            m.fk_c[base + 7] := h0;
+            m.fk_c[base + 8] := l1;
+            m.fk_c[base + 9] := h1;
+          )
+          | _ -> ()
+      )
+      | false -> (
+        let base := (id ^ open_) << 1;
+        let need := base + 10;
+        (match vec.len m.fk_o < need with | true -> fk_zero_grow m.fk_o need | false -> ());
+        match true with
+          | _ when (base < 0xfffffff6) ∧ (base + 9 < vec.len m.fk_o) -> (
+            m.fk_o[base] := w;
+            m.fk_o[base + 1] := 0;
+            m.fk_o[base + 2] := 0;
+            m.fk_o[base + 3] := 0;
+            m.fk_o[base + 4] := 0;
+            m.fk_o[base + 5] := 0;
+            m.fk_o[base + 6] := l0;
+            m.fk_o[base + 7] := h0;
+            m.fk_o[base + 8] := l1;
+            m.fk_o[base + 9] := h1;
+          )
+          | _ -> ()
+      )
+  )
+
+// Pure native k=1 equality check (zero VM reads, zero / fail escape!)
+let {pub} val_is_1 : mut ram -> u32 -> u32 -> u64 -> bool :=
+  | m id w q0 -> (
+    let lo := u32 (q0 & 0xffffffff);
+    let hi := u32 (q0 >> 32);
+    match id < open_ with
+      | true -> (
+        let b := id << 1;
+        match true with
+          | _ when (b < 0xfffffff8) ∧ (b + 7 < vec.len m.fk_c) -> (
+            let w0 := m.fk_c[b];
+            let l0 := m.fk_c[b + 6];
+            let h0 := m.fk_c[b + 7];
+            decide_bool ((w0 = w) ∧ (l0 = lo) ∧ (h0 = hi))
+          )
+          | _ -> false
+      )
+      | false -> (
+        let b := (id ^ open_) << 1;
+        match true with
+          | _ when (b < 0xfffffff8) ∧ (b + 7 < vec.len m.fk_o) -> (
+            let w0 := m.fk_o[b];
+            let l0 := m.fk_o[b + 6];
+            let h0 := m.fk_o[b + 7];
+            decide_bool ((w0 = w) ∧ (l0 = lo) ∧ (h0 = hi))
+          )
+          | _ -> false
+      )
   )
 
 // Write a newly allocated Val at id with header (w, 0, 0, 0, 0, 0) and k u64 words from q.
