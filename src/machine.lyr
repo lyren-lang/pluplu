@@ -1,0 +1,1548 @@
+// The machine that the port runs on: one flat memory, and what a C program
+// takes from its compiler and from libc. Pool and the allocation wrappers follow base.cpp.
+//
+// pluplu keeps its data behind raw pointers: into arenas, into the middle of
+// arrays, and to the same words read once as u32 and once as u64. So the port
+// keeps every object in one memory, at the offsets that g++ gives the C++
+// structs (scripts/layouts.py writes them), and a pointer is the u64 address
+// of a byte. Address 0 is the null pointer; nothing below 64 can be read.
+//
+//   C++                       here
+//   p->field                  ld32 m (p + rk_field)
+//   p->field = v              st32 m (p + rk_field) v
+//   T buf[8] (a local)        let buf := stack_alloc m 32;
+//   malloc / free             xmalloc / xfree
+//   "text" (a const char*)    lit m "text"
+//   decline("...")            let e := decline m "...";  fail e
+//   throw KernelError{msg}    fail (rejected msg)
+//
+// notes/port-guide.md has all of it.
+let env.package.const_base.(pool_capacity, pool_least, pool_most, pool_unit)
+let env.package.const_fast_h.(spare)
+let env.package.lay_base.(pool_kept, pool_room, pool_size_of, pool_sizeof, pool_used, poolblock_next)
+let env.core.arith.(div, mod)
+let env.core.array.(array, slice, vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, state)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(f64, i32, i64, u8, u16, u32, u64, u128)
+let env.core.option.(none, some)
+let env.core.result.(err, ok)
+let env.core.text.(str, string)
+let env.std.(num.u64, vec)
+
+// Why a computation was left: the exceptions of C++, leave(), and the ends of
+// the process. One type for all of them, so that a place which catches one
+// kind can pass the others on:  | err e -> fail e
+let {pub} escape := (
+  | quit u32            // _exit(code): main writes what waits for stdout and stderr and ends with this status
+  | declined string     // the machine itself has no room: main prints "declined: <text>", status 2
+  | left (u64, u64)     // leave(way, why): the attempt that waits (what attempt_begin gave), and why (a C string)
+  | rejected u64        // throw KernelError{msg}: msg (a C string)
+  | need_names          // throw NeedNames{}
+  | out_of_fuel         // throw OutOfFuel{}
+  | parse_error         // throw ParseError()
+  | unknown             // throw Unknown{}
+  | bug string          // CHECK failed, or the port went wrong: "internal error: <text>", status 134
+)
+
+let {pub} ram := (
+  w : vec u64,          // the words that have been written, in pages of 8192; the first page stays zero
+  pt : vec u32,         // for each 64 KiB of addresses the first word of its page in w, 0 while nothing is written
+  spare : vec u32,      // pages of w that were given back
+  t : vec u8,           // the file as main read it, until file_load has put it into the memory
+  e : vec u8,           // text for stderr that is not written yet
+  o : vec u8,           // text for stdout that is not written yet
+  file : u64,           // where the file is in the memory,
+  file_len : u64,       // and how many bytes it has
+  brk : u64,            // end of the addresses that have been given out
+  sp : u64,             // scratch stack: next free byte,
+  sb : u64,             // its block,
+  sl : u64,             // and the end of that
+  depth : u32,          // calls between enter and leave that have not returned
+  most : u32,           // "recursion too deep" beyond so many
+  cached_nodes_p : u64, // cached G.nodes.p (gv_g + store_nodes + rows_p)
+  cached_fk_mem : u64,  // cached active FK::mem
+)
+
+// The low addresses hold the variables that are global in C++, each at an
+// address fixed in the module that owns it; see notes/port-guide.md.
+let {pub} g_pool : u64 := 0x10000
+let {pub} globals_end : u64 := g_pool + pool_sizeof
+let free_lists : u64 := 64            // 128 heads of the allocator's lists
+let lit_table : u64 := 0x700          // where the table of lit is, and how many strings it has
+let lit_slots : u64 := 8192
+// thread_local Escape* g_escape  (base.cpp:12): the attempt that decline() leaves to, 0 if none
+let {pub} g_escape : u64 := 0x710
+// thread_local char g_decline_msg[160]  (base.cpp:13)
+let {pub} g_decline_msg : u64 := 0x720
+let stack_block : u64 := 65536
+
+// n zeros behind the items of a vec; false if there is no room. env.std.vec.fill is
+// a set of clauses that the type of the item chooses from, and the direct compiler
+// does not take a call of it (next_coda: unsupported clauses), so the unit would
+// go to the generator and its limits. n is a multiple of 16 in zeros64.
+let zeros64 : u32 -> mut (vec u64) -> bool / alloc, state, diverge :=
+  | 0 _ -> true
+  | n xs -> (
+    let tile : array u64 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    match vec.append tile[0..16] xs with
+      | ok _ -> zeros64 (n - 16) xs
+      | err _ -> false
+  )
+
+let zeros32 : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
+  | 0 _ -> true
+  | n xs -> match vec.push 0 xs with
+    | ok _ -> zeros32 (n - 1) xs
+    | err _ -> false
+
+let grown : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> match zeros64 8192 m.w with
+    | true -> ()
+    | false -> fail (declined "out of memory")
+
+// Gives out the addresses up to `to`.
+let set_brk : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m to when to < 0x7ffffff00 -> (
+    let pages := u32 (((to + 65535) >> 16) & 0xffffffff);
+    match vec.len m.pt < pages with
+      | false -> ()
+      | true -> match zeros32 (pages - vec.len m.pt) m.pt with
+        | true -> ()
+        | false -> fail (declined "out of memory");
+    m.brk := to;
+  )
+  | _ _ -> fail (declined "out of memory")
+
+let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
+  | () -> (
+    let m := mut (ram (
+      w := vec.empty (),
+      pt := vec.empty (),
+      spare := vec.empty (),
+      t := vec.empty (),
+      e := vec.empty (),
+      o := vec.empty (),
+      file := 0,
+      file_len := 0,
+      brk := 0,
+      sp := 0,
+      sb := 0,
+      sl := 0,
+      depth := 0,
+      most := 1000000,
+      cached_nodes_p := 0,
+      cached_fk_mem := 0,
+    ));
+    grown m;
+    set_brk m globals_end;
+    m
+  )
+
+// ---- loads and stores
+
+// Addresses that were given out but never written read as zero and take no
+// room, like pages of mmap: they all show the first page of w. The first store
+// to 64 KiB of addresses gives them a page of their own.
+let put_page : mut ram -> u32 -> u32 -> () / state, fail escape :=
+  | m vp page when vp < vec.len m.pt -> (m.pt[vp] := page;)
+  | _ vp _ -> fail (bug "page ${vp}")
+
+let {pub} map_get : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m vp -> (
+    let page := match vec.pop m.spare with
+      | some page -> page
+      | none -> (
+        let page := vec.len m.w;
+        grown m;
+        page
+      );
+    put_page m vp page;
+    page
+  )
+
+let fail_load : u64 -> escape :=
+  | a -> bug "load at ${a}"
+
+let fail_store : u64 -> escape :=
+  | a -> bug "store at ${a}"
+
+let fail_word : u32 -> escape :=
+  | i -> bug "word ${i}"
+
+let fail_ld64 : u64 -> u64 / fail escape :=
+  | a -> fail (fail_load a)
+
+let fail_ld32 : u64 -> u32 / fail escape :=
+  | a -> fail (fail_load a)
+
+let fail_ld8 : u64 -> u8 / fail escape :=
+  | a -> fail (fail_load a)
+
+let fail_st : u64 -> () / fail escape :=
+  | a -> fail (fail_store a)
+
+let fail_wd64 : u32 -> u64 / fail escape :=
+  | i -> fail (fail_word i)
+
+let fail_wd32 : u32 -> u32 / fail escape :=
+  | i -> fail (fail_word i)
+
+let fail_wd8 : u32 -> u8 / fail escape :=
+  | i -> fail (fail_word i)
+
+let fail_wd_unit : u32 -> () / fail escape :=
+  | i -> fail (fail_word i)
+
+let fail_ld_bool : u64 -> bool / fail escape :=
+  | a -> fail (fail_load a)
+
+let fail_wd_bool : u32 -> bool / fail escape :=
+  | i -> fail (fail_word i)
+
+let st64_slow : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m a v vp -> (
+    let page := map_get m vp;
+    let i := page + u32 (((a - 64) >> 3) & 8191);
+    match true with
+      | _ when i < vec.len m.w -> (m.w[i] := v;)
+      | _ -> fail_wd_unit i
+  )
+
+let st32_slow : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m a v vp -> (
+    let page := map_get m vp;
+    let i := page + u32 (((a - 64) >> 3) & 8191);
+    match true with
+      | _ when i < vec.len m.w -> (
+        let was := m.w[i];
+        match a & 4 with
+          | 0 -> (m.w[i] := (was & 0xffffffff00000000) | u64 v;)
+          | _ -> (m.w[i] := (was & 0x00000000ffffffff) | (u64 v << 32);)
+      )
+      | _ -> fail_wd_unit i
+  )
+
+
+let st8_slow : mut ram -> u64 -> u8 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m a v vp -> (
+    let page := map_get m vp;
+    let i := page + u32 (((a - 64) >> 3) & 8191);
+    match true with
+      | _ when i < vec.len m.w -> (
+        let s := (a & 7) << 3;
+        let was := m.w[i];
+        m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
+      )
+      | _ -> fail_wd_unit i
+  )
+
+let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        let i := page + u32 ((off >> 3) & 8191);
+        match true with
+          | _ when i < vec.len m.w -> m.w[i]
+          | _ -> fail_wd64 i
+      )
+      | _ -> fail_ld64 a
+  )
+
+let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        let i := page + u32 ((off >> 3) & 8191);
+        match true with
+          | _ when i < vec.len m.w -> (
+            let w := m.w[i];
+            match off & 4 with
+              | 0 -> u32 (w & 0xffffffff)
+              | _ -> u32 (w >> 32)
+          )
+          | _ -> fail_wd32 i
+      )
+      | _ -> fail_ld32 a
+  )
+
+let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
+  | m a -> (
+    let lo := ld8 m a;
+    let hi := ld8 m (a + 1);
+    u16 lo | (u16 hi << 8)
+  )
+
+let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        let i := page + u32 ((off >> 3) & 8191);
+        match true with
+          | _ when i < vec.len m.w -> u8 ((m.w[i] >> ((off & 7) << 3)) & 0xff)
+          | _ -> fail_wd8 i
+      )
+      | _ -> fail_ld8 a
+  )
+
+let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m a v -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        match page with
+          | 0 -> st64_slow m a v vp
+          | _ -> (
+            let i := page + u32 ((off >> 3) & 8191);
+            match true with
+              | _ when i < vec.len m.w -> (m.w[i] := v;)
+              | _ -> fail_wd_unit i
+          )
+      )
+      | _ -> fail_st a
+  )
+
+let {pub} st32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m a v -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        match page with
+          | 0 -> st32_slow m a v vp
+          | _ -> (
+            let i := page + u32 ((off >> 3) & 8191);
+            match true with
+              | _ when i < vec.len m.w -> (
+                let was := m.w[i];
+                match off & 4 with
+                  | 0 -> (m.w[i] := (was & 0xffffffff00000000) | u64 v;)
+                  | _ -> (m.w[i] := (was & 0x00000000ffffffff) | (u64 v << 32);)
+              )
+              | _ -> fail_wd_unit i
+          )
+      )
+      | _ -> fail_st a
+  )
+
+let {pub} st16 : mut ram -> u64 -> u16 -> () / alloc, state, diverge, fail escape :=
+  | m a v -> (
+    st8 m a (u8 (v & 0xff));
+    st8 m (a + 1) (u8 (v >> 8))
+  )
+
+let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
+  | m a v -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        match page with
+          | 0 -> st8_slow m a v vp
+          | _ -> (
+            let i := page + u32 ((off >> 3) & 8191);
+            match true with
+              | _ when i < vec.len m.w -> (
+                let s := (off & 7) << 3;
+                let was := m.w[i];
+                m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
+              )
+              | _ -> fail_wd_unit i
+          )
+      )
+      | _ -> fail_st a
+  )
+
+// ld64 and ld32 read the word or half that holds the address, so the address
+// must be a multiple of 8 or 4. These two take any address (C++: load64, load32,
+// or a memcpy into an integer).
+let {pub} ld64u : mut ram -> u64 -> u64 / fail escape :=
+  | m a when (a & 7) = 0 -> ld64 m a
+  | m a -> (
+    let s := (a & 7) << 3;
+    let base := a & 0xfffffffffffffff8;
+    let lo := ld64 m base;
+    let hi := ld64 m (base + 8);
+    (lo >> s) | (hi << ((64 - s) & 63))
+  )
+
+let {pub} ld32u : mut ram -> u64 -> u32 / fail escape :=
+  | m a when (a & 3) = 0 -> ld32 m a
+  | m a -> u32 (ld64u m a & 0xffffffff)
+
+// A bool field is one byte.
+let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        let i := page + u32 ((off >> 3) & 8191);
+        match true with
+          | _ when i < vec.len m.w -> (match (m.w[i] >> ((off & 7) << 3)) & 0xff with
+            | 0 -> false
+            | _ -> true)
+          | _ -> fail_wd_bool i
+      )
+      | _ -> fail_ld_bool a
+  )
+
+let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m a b -> (
+    let v : u8 := match b with
+      | true -> 1
+      | false -> 0;
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        match page with
+          | 0 -> st8_slow m a v vp
+          | _ -> (
+            let i := page + u32 ((off >> 3) & 8191);
+            match true with
+              | _ when i < vec.len m.w -> (
+                let s := (off & 7) << 3;
+                let was := m.w[i];
+                m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
+              )
+              | _ -> fail_wd_unit i
+          )
+      )
+      | _ -> fail_st a
+  )
+
+// ---- memcpy and its kin
+
+let fill_words : mut (vec u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w i end_ v when (i < end_) ∧ (i < vec.len w) -> (
+    w[i] := v;
+    fill_words w (i + 1) end_ v
+  )
+  | _ _ _ _ -> ()
+
+let copy_words : mut (vec u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w di si end_ when (di < end_) ∧ (di < vec.len w) ∧ (si < vec.len w) -> (
+    w[di] := w[si];
+    copy_words w (di + 1) (si + 1) end_
+  )
+  | _ _ _ _ -> ()
+
+let cmp_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | w ai bi k when (0 < k) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
+    match decide_bool (w[ai] = w[bi]) with
+      | true -> cmp_words w (ai + 1) (bi + 1) (k - 1)
+      | false -> k
+  )
+  | _ _ _ k -> k
+
+let copy_up_bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n when 0 < n -> (
+    let x := ld8 m s;
+    st8 m d x;
+    copy_up_bytes m (d + 1) (s + 1) (n - 1)
+  )
+  | _ _ _ _ -> ()
+
+let copy_up_aligned : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n when 8 ≤ n -> (
+    let doff := d - 64;
+    let soff := s - 64;
+    let dvp := u32 ((doff >> 16) & 0xffffffff);
+    let svp := u32 ((soff >> 16) & 0xffffffff);
+    match true with
+      | _ when (doff < 0x7ffffff00) ∧ (soff < 0x7ffffff00) ∧ (dvp < vec.len m.pt) ∧ (svp < vec.len m.pt) -> (
+        let dwi := u32 ((doff >> 3) & 8191);
+        let swi := u32 ((soff >> 3) & 8191);
+        let nw := n >> 3;
+        let drem := u64 (8192 - dwi);
+        let srem := u64 (8192 - swi);
+        let rem := match drem < srem with | true -> drem | false -> srem;
+        let cnt := u32 ((match nw < rem with | true -> nw | false -> rem) & 0xffffffff);
+        let sp := m.pt[svp];
+        let dp0 := m.pt[dvp];
+        (match sp | dp0 with
+          | 0 -> ()
+          | _ -> (
+            let dp := match dp0 with
+              | 0 -> map_get m dvp
+              | _ -> dp0;
+            match sp with
+              | 0 -> fill_words m.w (dp + dwi) (dp + dwi + cnt) 0
+              | _ -> copy_words m.w (dp + dwi) (sp + swi) (dp + dwi + cnt)
+          ));
+        let bytes := u64 cnt << 3;
+        copy_up_aligned m (d + bytes) (s + bytes) (n - bytes)
+      )
+      | _ -> fail (bug "copy at ${d}")
+  )
+  | m d s n -> copy_up_bytes m d s n
+
+let copy_up : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n when (((d | s) & 7) = 0) ∧ (8 ≤ n) -> copy_up_aligned m d s n
+  | m d s n -> copy_up_bytes m d s n
+
+let copy_down : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n when (((d | s | n) & 7) = 0) ∧ (8 ≤ n) -> (
+    let x := ld64 m (s + n - 8);
+    st64 m (d + n - 8) x;
+    copy_down m d s (n - 8)
+  )
+  | m d s n when 0 < n -> (
+    let x := ld8 m (s + n - 1);
+    st8 m (d + n - 1) x;
+    copy_down m d s (n - 1)
+  )
+  | _ _ _ _ -> ()
+
+// memcpy(d, s, n); the two may not overlap, except that d below s is fine.
+let {pub} memcpy : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n -> copy_up m d s n
+
+// memmove(d, s, n)
+let {pub} memmove : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n when (s < d) ∧ (d < s + n) -> copy_down m d s n
+  | m d s n -> copy_up m d s n
+
+let memset_bytes : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d x n when 0 < n -> (
+    st8 m d x;
+    memset_bytes m (d + 1) x (n - 1)
+  )
+  | _ _ _ _ -> ()
+
+let memset_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d x fill n when 8 ≤ n -> (
+    let off := d - 64;
+    let vp := u32 ((off >> 16) & 0xffffffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let wi := u32 ((off >> 3) & 8191);
+        let nw := n >> 3;
+        let rem := u64 (8192 - wi);
+        let cnt := u32 ((match nw < rem with | true -> nw | false -> rem) & 0xffffffff);
+        let page0 := m.pt[vp];
+        (match page0 | u32 x with
+          | 0 -> ()
+          | _ -> (
+            let page := match page0 with
+              | 0 -> map_get m vp
+              | _ -> page0;
+            fill_words m.w (page + wi) (page + wi + cnt) fill
+          ));
+        let bytes := u64 cnt << 3;
+        memset_aligned m (d + bytes) x fill (n - bytes)
+      )
+      | _ -> fail (bug "store at ${d}")
+  )
+  | m d x _ n -> memset_bytes m d x n
+
+let memset_head : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d x n when ((d & 7) = 0) ∧ (8 ≤ n) -> memset_aligned m d x (u64 x * 0x0101010101010101) n
+  | m d x n when 0 < n -> (
+    st8 m d x;
+    memset_head m (d + 1) x (n - 1)
+  )
+  | _ _ _ _ -> ()
+
+// memset(d, x, n)
+let {pub} memset : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d x n -> memset_head m d x n
+
+// memcmp(a, b, n): negative, zero or positive
+let memcmp_aligned : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
+  | m a b n when 8 ≤ n -> (
+    let aoff := a - 64;
+    let boff := b - 64;
+    let avp := u32 ((aoff >> 16) & 0xffffffff);
+    let bvp := u32 ((boff >> 16) & 0xffffffff);
+    match true with
+      | _ when (aoff < 0x7ffffff00) ∧ (boff < 0x7ffffff00) ∧ (avp < vec.len m.pt) ∧ (bvp < vec.len m.pt) -> (
+        let awi := u32 ((aoff >> 3) & 8191);
+        let bwi := u32 ((boff >> 3) & 8191);
+        let nw := n >> 3;
+        let arem := u64 (8192 - awi);
+        let brem := u64 (8192 - bwi);
+        let rem := match arem < brem with | true -> arem | false -> brem;
+        let cnt := u32 ((match nw < rem with | true -> nw | false -> rem) & 0xffffffff);
+        let ap := m.pt[avp];
+        let bp := m.pt[bvp];
+        let left_ := cmp_words m.w (ap + awi) (bp + bwi) cnt;
+        match left_ with
+          | 0 -> (
+            let bytes := u64 cnt << 3;
+            memcmp_aligned m (a + bytes) (b + bytes) (n - bytes)
+          )
+          | _ -> (
+            let skip := u64 (cnt - left_) << 3;
+            memcmp_bytes m (a + skip) (b + skip) 8
+          )
+      )
+      | _ -> fail (bug "load at ${a}")
+  )
+  | m a b n -> memcmp_bytes m a b n
+
+let {pub} memcmp : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
+  | m a b n when (((a | b) & 7) = 0) ∧ (8 ≤ n) -> memcmp_aligned m a b n
+  | m a b n -> memcmp_bytes m a b n
+
+let memcmp_bytes : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
+  | m a b n when 0 < n -> (
+    let x := ld8 m a;
+    let y := ld8 m b;
+    match decide_bool (x = y) with
+      | true -> memcmp_bytes m (a + 1) (b + 1) (n - 1)
+      | false -> match x < y with
+        | true -> 0 - 1
+        | false -> 1
+  )
+  | _ _ _ _ -> 0
+
+// Sets the n bytes at p to zero and gives back the pages that lie wholly in
+// them (C++: renew_pages, and madvise(MADV_DONTNEED)).
+let {pub} zero_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p n when (((p - 64) & 65535) = 0) ∧ (65536 ≤ n) -> (
+    unmap m (u32 (((p - 64) >> 16) & 0xffffffff));
+    zero_pages m (p + 65536) (n - 65536)
+  )
+  | m p n when 0 < n -> (
+    let room := 65536 - ((p - 64) & 65535);
+    let k := match n < room with
+      | true -> n
+      | false -> room;
+    (match mapped m (u32 (((p - 64) >> 16) & 0xffffffff)) with
+      | true -> memset m p 0 k
+      | false -> ());
+    zero_pages m (p + k) (n - k)
+  )
+  | _ _ _ -> ()
+
+let mapped : mut ram -> u32 -> bool / fail escape :=
+  | m vp when vp < vec.len m.pt -> (
+    match m.pt[vp] with
+      | 0 -> false
+      | _ -> true
+  )
+  | _ vp -> fail (bug "page ${vp}")
+
+let unmap : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m vp when vp < vec.len m.pt -> (
+    match m.pt[vp] with
+      | 0 -> ()
+      | page -> (
+        wipe m page 8192;
+        put_page m vp 0;
+        match vec.push page m.spare with
+          | ok _ -> ()
+          | err _ -> fail (declined "out of memory")
+      )
+  )
+  | _ vp -> fail (bug "page ${vp}")
+
+let wipe : mut ram -> u32 -> u32 -> () / state, diverge, fail escape :=
+  | m i n -> fill_words m.w i (i + n) 0
+
+// ---- malloc
+
+// Sizes go 16, 32, 48, then four steps to each power of two: 64, 80, 96, 112,
+// 128, 160, ... A block has 16 bytes before it that hold its size class, and
+// a free block holds the next free one of its class in its first word.
+let class_of : u64 -> u64 :=
+  | n when n ≤ 16 -> 0
+  | n when n ≤ 32 -> 1
+  | n when n ≤ 48 -> 2
+  | n when n ≤ 64 -> 3
+  | n -> (
+    let x := n - 1;
+    let e := 63 - u64 (u64.leading_zeros x);
+    let j := (x >> ((e - 2) & 63)) & 3;
+    4 * (e - 4) + j + 1 - 5
+  )
+
+let class_bytes : u64 -> u64 :=
+  | c when c < 3 -> 16 * (c + 1)
+  | c -> (4 + ((c + 5) & 3)) << ((((c + 5) >> 2) + 2) & 63)
+
+// malloc(n). The block is not cleared. Its address is a multiple of 16.
+let {pub} heap_malloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n when n < 0x400000000 -> (
+    let c := class_of n;
+    let head := free_lists + 8 * c;
+    let p := ld64 m head;
+    match decide_bool (p = 0) with
+      | false -> (
+        let next_ := ld64 m p;
+        st64 m head next_;
+        p
+      )
+      | true -> (
+        let q := m.brk + 16;
+        match (q + class_bytes c) < 0x800000000 with
+          | false -> fail (declined "out of memory")
+          | true -> (
+            set_brk m (q + class_bytes c);
+            st64 m (q - 16) c;
+            q
+          )
+      )
+  )
+  | _ _ -> fail (declined "out of memory")
+
+// free(p); p may be null.
+let {pub} heap_free : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | _ 0 -> ()
+  | m p -> (
+    let head := free_lists + 8 * ld64 m (p - 16);
+    let first := ld64 m head;
+    st64 m p first;
+    st64 m head p
+  )
+
+// Pool (base.cpp:60-110). All allocation paths run on the same worker.
+// The normal build leaves fresh and freed blocks unpoisoned.
+let {pub} pool_bytes_of : mut ram -> u32 -> u64 :=
+  | _ size -> (pool_unit * (4 + u64 (mod size 4))) << (u64 (div size 4) & 63)
+
+let {pub} pool_is_for : mut ram -> u64 -> u64 -> bool / fail escape :=
+  | m self n when (pool_least ≤ n) ∧ (n ≤ pool_most) -> (
+    let room := ld64 m (self + pool_room);
+    0 < room
+  )
+  | _ _ _ -> false
+
+let {pub} pool_has : mut ram -> u64 -> u64 -> bool / fail escape :=
+  | m self p -> match ld64 m (self + pool_room) with
+    | 0 -> false
+    | room -> (p - room) < pool_capacity
+
+let {pub} pool_spoil : mut ram -> u64 -> u32 -> () :=
+  | _ _ _ -> ()
+
+let pool_size_for : mut ram -> u64 -> u32 -> u32 / diverge :=
+  | m n size -> match pool_bytes_of m size < n with
+    | true -> pool_size_for m n (size + 1)
+    | false -> size
+
+// void* Pool::take(size_t n) (base.cpp:83)
+let {pub} pool_take : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self n -> (
+    let size := pool_size_for m n 0;
+    let head := self + pool_kept + u64 size * 8;
+    match ld64 m head with
+      | 0 -> (
+        let at := ld64 m (self + pool_used);
+        let bytes := pool_bytes_of m size;
+        match (pool_capacity - at) < bytes with
+          | true -> 0
+          | false -> (
+            st64 m (self + pool_used) (at + bytes);
+            st8 m (self + pool_size_of + (at >> 16)) (u8 (size & 255));
+            let room := ld64 m (self + pool_room);
+            pool_spoil m (room + at) size;
+            room + at
+          )
+      )
+      | b -> (
+        let next_ := ld64 m (b + poolblock_next);
+        st64 m head next_;
+        pool_spoil m b size;
+        b
+      )
+  )
+
+// void Pool::give(void* p) (base.cpp:99)
+let {pub} pool_give : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self p -> (
+    let room := ld64 m (self + pool_room);
+    let at := p - room;
+    let size := u32 (ld8 m (self + pool_size_of + (at >> 16)));
+    pool_spoil m p size;
+    let head := self + pool_kept + u64 size * 8;
+    let b := ld64 m head;
+    st64 m (p + poolblock_next) b;
+    st64 m head p
+  )
+
+// Reserve a permanent, sparse 16 GiB range without rounding it up to a malloc class.
+let {pub} pool_reserve : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let room := (m.brk + 0x1fffff) & 0xffffffffffe00000;
+    set_brk m (room + pool_capacity + 4096);
+    room
+  )
+
+let {pub} xmalloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let p := match pool_is_for m g_pool n with
+      | true -> pool_take m g_pool n
+      | false -> 0;
+    match p with
+      | 0 -> heap_malloc m n
+      | _ -> p
+  )
+
+let {pub} xfree : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | _ 0 -> ()
+  | m p -> match pool_has m g_pool p with
+    | true -> pool_give m g_pool p
+    | false -> heap_free m p
+
+// How many bytes the block at p can hold.
+let {pub} xsize : mut ram -> u64 -> u64 / fail escape :=
+  | _ 0 -> 0
+  | m p -> match pool_has m g_pool p with
+    | false -> class_bytes (ld64 m (p - 16))
+    | true -> (
+      let room := ld64 m (g_pool + pool_room);
+      let size := ld8 m (g_pool + pool_size_of + ((p - room) >> 16));
+      pool_bytes_of m (u32 size)
+    )
+
+// realloc(p, n), where only the first `had` bytes need to be kept (pluplu's xrealloc).
+let {pub} xrealloc : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m 0 _ n -> xmalloc m n
+  | m p had n -> (
+    let room := xsize m p;
+    let pooled := pool_has m g_pool p;
+    let target := pool_is_for m g_pool n;
+    match (n ≤ room) ∧ (decide_bool (pooled = false)) ∧ (decide_bool (target = false)) with
+      | true -> p
+      | false -> (
+        let q := xmalloc m n;
+        let keep := match had < n with
+          | true -> had
+          | false -> n;
+        memcpy m q p keep;
+        xfree m p;
+        q
+      )
+  )
+
+// ---- the scratch stack: local arrays and local structs of C++
+
+// let top := stack_top m;  let buf := stack_alloc m 64;  ...  stack_release m top;
+// What stack_alloc gives is not cleared and does not move. Every way out of the
+// function releases; a place that catches a failure releases to the top it saw
+// before the attempt.
+let {pub} stack_top : mut ram -> u64 :=
+  | m -> m.sp
+
+let stack_alloc_slow : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m aligned -> (
+    // a block: the block before it, the top that one had, this block's end
+    let size := stack_block + aligned + 32;
+    let b := xmalloc m size;
+    st64 m b m.sb;
+    st64 m (b + 8) m.sp;
+    st64 m (b + 16) (b + size);
+    m.sb := b;
+    m.sp := b + 32 + aligned;
+    m.sl := b + size;
+    b + 32
+  )
+
+let {pub} stack_alloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let aligned := (n + 15) & 0xfffffffffffffff0;
+    let p := m.sp;
+    let next_ := p + aligned;
+    match (next_ ≤ m.sl) ∧ (0 < m.sb) with
+      | true -> (
+        m.sp := next_;
+        p
+      )
+      | false -> stack_alloc_slow m aligned
+  )
+
+let stack_release_slow : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m top -> (
+    let b := m.sb;
+    m.sb := ld64 m b;
+    m.sp := ld64 m (b + 8);
+    m.sl := match decide_bool (m.sb = 0) with
+      | true -> 0
+      | false -> ld64 m (m.sb + 16);
+    xfree m b;
+    stack_release m top
+  )
+
+let {pub} stack_release : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m top when (m.sb = 0) ∨ ((m.sb + 32 ≤ top) ∧ (top ≤ m.sl)) -> (m.sp := top;)
+  | m top -> stack_release_slow m top
+
+// ---- CHECK_STACK
+
+// C++ compares the address of a local with a limit. Here a function that has
+// CHECK_STACK() counts itself:  stack_enter m;  let r := (the body);  stack_leave m;  r
+// A place that catches a failure sets the depth back to what it was.
+let stack_enter_slow : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    // void stack_exhausted()  (base.cpp:45)
+    let e := decline m "recursion too deep";
+    fail e
+  )
+
+let {pub} stack_enter : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m when m.depth < m.most -> (m.depth := m.depth + 1;)
+  | m -> stack_enter_slow m
+
+let {pub} stack_leave : mut ram -> () / state :=
+  | m -> (m.depth := m.depth - 1;)
+
+// ---- text
+
+// A string of the program as bytes in memory, with a zero behind it: what a
+// "literal" is in C++. It is on the scratch stack: cstr m "Nat"
+let lit_from : mut ram -> u64 -> slice u8 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m p s i when i < slice.len s -> (
+    st8 m (p + u64 i) s[i];
+    lit_from m p s (i + 1)
+  )
+  | m p s i -> st8 m (p + u64 i) 0
+
+let {pub} cstr : mut ram -> str -> u64 / alloc, state, diverge, fail escape :=
+  | m s -> (
+    let p := stack_alloc m (u64 (str.len s) + 1);
+    lit_from m p (str.bytes s) 0;
+    p
+  )
+
+// strlen(p)
+let strlen_scan : mut (vec u64) -> u32 -> u32 -> u32 / diverge :=
+  | w i end_ when (i < end_) ∧ (i < vec.len w) -> (
+    let x := w[i];
+    let has0 := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
+    match has0 with
+      | 0 -> strlen_scan w (i + 1) end_
+      | _ -> i
+  )
+  | _ i _ -> i
+
+let strlen_aligned : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m p n -> (
+    let off := p - 64;
+    let vp := u32 ((off >> 16) & 0xffffffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let wi := u32 ((off >> 3) & 8191);
+        let page := m.pt[vp];
+        let start := page + wi;
+        let end_ := page + 8192;
+        let hit := strlen_scan m.w start end_;
+        let adv := u64 (hit - start) << 3;
+        match decide_bool (hit = end_) with
+          | true -> strlen_aligned m (p + adv) (n + adv)
+          | false -> strlen_from m (p + adv) (n + adv)
+      )
+      | _ -> fail (bug "load at ${p}")
+  )
+
+let {pub} strlen : mut ram -> u64 -> u64 / diverge, fail escape :=
+  | m p -> strlen_head m p 0
+
+let strlen_head : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m p n when (p & 7) = 0 -> strlen_aligned m p n
+  | m p n -> match ld8 m p with
+    | 0 -> n
+    | _ -> strlen_head m (p + 1) (n + 1)
+
+let strlen_from : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m p n -> match ld8 m p with
+    | 0 -> n
+    | _ -> strlen_from m (p + 1) (n + 1)
+
+// ---- libc and the compiler's builtins
+
+// strcmp(a, b): negative, zero or positive
+let {pub} strcmp : mut ram -> u64 -> u64 -> i32 / diverge, fail escape :=
+  | m a b -> (
+    let x := ld8 m a;
+    let y := ld8 m b;
+    match decide_bool (x = y) with
+      | false -> (match x < y with
+        | true -> 0 - 1
+        | false -> 1)
+      | true -> match x with
+        | 0 -> 0
+        | _ -> strcmp m (a + 1) (b + 1)
+  )
+
+// strncmp(a, b, n)
+let {pub} strncmp : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
+  | _ _ _ 0 -> 0
+  | m a b n -> (
+    let x := ld8 m a;
+    let y := ld8 m b;
+    match decide_bool (x = y) with
+      | false -> (match x < y with
+        | true -> 0 - 1
+        | false -> 1)
+      | true -> match x with
+        | 0 -> 0
+        | _ -> strncmp m (a + 1) (b + 1) (n - 1)
+  )
+
+// memchr(p, c, n): the address of the first byte c, or 0
+let memchr_bytes : mut ram -> u64 -> u8 -> u64 -> u64 / diverge, fail escape :=
+  | _ _ _ 0 -> 0
+  | m p c n -> (
+    let x := ld8 m p;
+    match decide_bool (x = c) with
+      | true -> p
+      | false -> memchr_bytes m (p + 1) c (n - 1)
+  )
+
+let memchr_scan : mut (vec u64) -> u32 -> u32 -> u64 -> u32 / diverge :=
+  | w i end_ pat when (i < end_) ∧ (i < vec.len w) -> (
+    let x := w[i] ^ pat;
+    let has0 := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
+    match has0 with
+      | 0 -> memchr_scan w (i + 1) end_ pat
+      | _ -> i
+  )
+  | _ i _ _ -> i
+
+let memchr_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m p c pat n when 8 ≤ n -> (
+    let off := p - 64;
+    let vp := u32 ((off >> 16) & 0xffffffff);
+    match off < 0x7ffffff00 with
+      | true when vp < vec.len m.pt -> (
+        let wi := u32 ((off >> 3) & 8191);
+        let nw := n >> 3;
+        let rem := u64 (8192 - wi);
+        let cnt := u32 ((match nw < rem with | true -> nw | false -> rem) & 0xffffffff);
+        let page := m.pt[vp];
+        let start := page + wi;
+        let end_ := start + cnt;
+        let hit := memchr_scan m.w start end_ pat;
+        let adv := u64 (hit - start) << 3;
+        match decide_bool (hit = end_) with
+          | true -> memchr_aligned m (p + adv) c pat (n - adv)
+          | false -> memchr_bytes m (p + adv) c 8
+      )
+      | _ -> fail (bug "load at ${p}")
+  )
+  | m p c _ n -> memchr_bytes m p c n
+
+let memchr_head : mut ram -> u64 -> u8 -> u64 -> u64 / diverge, fail escape :=
+  | m p c n when ((p & 7) = 0) ∧ (8 ≤ n) -> memchr_aligned m p c (u64 c * 0x0101010101010101) n
+  | _ _ _ 0 -> 0
+  | m p c n -> (
+    let x := ld8 m p;
+    match decide_bool (x = c) with
+      | true -> p
+      | false -> memchr_head m (p + 1) c (n - 1)
+  )
+
+let {pub} memchr : mut ram -> u64 -> u8 -> u64 -> u64 / diverge, fail escape :=
+  | m p c n -> memchr_head m p c n
+
+// strchr(p, c): the address of the first byte c of the string, or 0
+let {pub} strchr : mut ram -> u64 -> u8 -> u64 / diverge, fail escape :=
+  | m p c -> (
+    let x := ld8 m p;
+    match decide_bool (x = c) with
+      | true -> p
+      | false -> match x with
+        | 0 -> 0
+        | _ -> strchr m (p + 1) c
+  )
+
+// a / b and a % b where b is not a literal: Lyren wants to see that b is not 0.
+// (With a literal divisor write div a 10, mod a 10.)
+let {pub} div64 : u64 -> u64 -> u64 / fail escape :=
+  | a b when 0 < b -> div a b
+  | _ _ -> fail (bug "division by zero")
+
+let {pub} mod64 : u64 -> u64 -> u64 / fail escape :=
+  | a b when 0 < b -> mod a b
+  | _ _ -> fail (bug "division by zero")
+
+let {pub} div32 : u32 -> u32 -> u32 / fail escape :=
+  | a b when 0 < b -> div a b
+  | _ _ -> fail (bug "division by zero")
+
+let {pub} mod32 : u32 -> u32 -> u32 / fail escape :=
+  | a b when 0 < b -> mod a b
+  | _ _ -> fail (bug "division by zero")
+
+// A cast between signed and unsigned of the same width keeps the bits, as in C++:
+// (u32)x is u32_of_i32 x, (int)x is i32_of_u32 x, (u64)x is u64_of_i64 x, (i64)x is i64_of_u64 x.
+let small_u32 : i32 -> u32 / fail escape :=
+  | x when 0 ≤ x -> u32 x
+  | _ -> fail (bug "sign")
+
+let small_i32 : u32 -> i32 / fail escape :=
+  | x when x < 0x80000000 -> i32 x
+  | _ -> fail (bug "sign")
+
+let small_u64 : i64 -> u64 / fail escape :=
+  | x when 0 ≤ x -> u64 x
+  | _ -> fail (bug "sign")
+
+let small_i64 : u64 -> i64 / fail escape :=
+  | x when x < 0x8000000000000000 -> i64 x
+  | _ -> fail (bug "sign")
+
+let {pub} u32_of_i32 : i32 -> u32 / fail escape :=
+  | x when 0 ≤ x -> u32 x
+  | x -> 0xFFFFFFFF - small_u32 (0 - 1 - x)
+
+let {pub} i32_of_u32 : u32 -> i32 / fail escape :=
+  | x when x < 0x80000000 -> i32 x
+  | x -> 0 - 1 - small_i32 (0xFFFFFFFF - x)
+
+let {pub} u64_of_i64 : i64 -> u64 / fail escape :=
+  | x when 0 ≤ x -> u64 x
+  | x -> 0xFFFFFFFFFFFFFFFF - small_u64 (0 - 1 - x)
+
+let {pub} i64_of_u64 : u64 -> i64 / fail escape :=
+  | x when x < 0x8000000000000000 -> i64 x
+  | x -> 0 - 1 - small_i64 (0xFFFFFFFFFFFFFFFF - x)
+
+// __builtin_ctzll(x), __builtin_clzll(x), __builtin_popcountll(x); x is not 0 for the first two
+let {pub} ctz64 : u64 -> u32 :=
+  | x -> u64.trailing_zeros x
+
+let {pub} clz64 : u64 -> u32 :=
+  | x -> u64.leading_zeros x
+
+let {pub} popcount64 : u64 -> u32 :=
+  | x -> u64.count_ones x
+
+// __builtin_ctz(x), __builtin_clz(x) for 32 bits
+let {pub} ctz32 : u32 -> u32 :=
+  | x -> u64.trailing_zeros (u64 x)
+
+let {pub} clz32 : u32 -> u32 :=
+  | x -> u64.leading_zeros (u64 x) - 32
+
+// __builtin_bswap32(x), __builtin_bswap64(x)
+let {pub} bswap32 : u32 -> u32 :=
+  | x -> (((x & 0xff) << 24) | ((x & 0xff00) << 8) | ((x >> 8) & 0xff00) | (x >> 24))
+
+let {pub} bswap64 : u64 -> u64 :=
+  | x -> ((u64 (bswap32 (u32 (x & 0xffffffff))) << 32) | u64 (bswap32 (u32 (x >> 32))))
+
+// ---- the file
+
+// C++ maps the file and reads it through pointers. Here main reads it into
+// m.t (the only place with fs.read), and file_load moves it into the memory:
+// file_base m is what mmap would have returned, file_size m what fstat would.
+// 4096 zero bytes follow the file, so a read of a few bytes past its end is harmless.
+let {pub} file_load : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let n := u64 (vec.len m.t);
+    let p := xmalloc m (n + 4096);
+    zero_pages m (p + n) 4096;
+    file_pages m p 0;
+    m.file := p;
+    m.file_len := n;
+    m.t := vec.empty ();
+  )
+
+let file_pack_words : mut (vec u64) -> ref (vec u8) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w t di si end_ when (di < end_) ∧ (di < vec.len w) ∧ (si < 0xfffffff8) ∧ (si + 7 < vec.len t) -> (
+    let b0 := u64 t[si];
+    let b1 := u64 t[si + 1];
+    let b2 := u64 t[si + 2];
+    let b3 := u64 t[si + 3];
+    let b4 := u64 t[si + 4];
+    let b5 := u64 t[si + 5];
+    let b6 := u64 t[si + 6];
+    let b7 := u64 t[si + 7];
+    w[di] := b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56);
+    file_pack_words w t (di + 1) (si + 8) end_
+  )
+  | _ _ _ _ _ -> ()
+
+let file_pages : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m p i -> (
+    let len := vec.len m.t;
+    match (i < 0xfffffff8) ∧ (i + 8 ≤ len) with
+      | true -> (
+        let d := p + u64 i;
+        let off := d - 64;
+        let vp := u32 ((off >> 16) & 0xffffffff);
+        match off < 0x7ffffff00 with
+          | true when vp < vec.len m.pt -> (
+            let wi := u32 ((off >> 3) & 8191);
+            let rem := 8192 - wi;
+            let avail := (len - i) >> 3;
+            let cnt := match avail < rem with | true -> avail | false -> rem;
+            let page0 := m.pt[vp];
+            let page := match page0 with
+              | 0 -> map_get m vp
+              | _ -> page0;
+            file_pack_words m.w m.t (page + wi) i (page + wi + cnt);
+            file_pages m p (i + (cnt << 3))
+          )
+          | _ -> fail (bug "store at ${d}")
+      )
+      | false -> match i < len with
+        | true -> (
+          let w := file_word m i 0 0;
+          st64 m (p + u64 i) w
+        )
+        | false -> ()
+  )
+
+let file_word : mut ram -> u32 -> u32 -> u64 -> u64 / diverge :=
+  | m i k w when (k < 8) ∧ ((i + k) < vec.len m.t) -> (
+    let b := m.t[i + k];
+    file_word m i (k + 1) (w | (u64 b << (u64 k << 3)))
+  )
+  | _ _ _ w -> w
+
+let {pub} file_base : mut ram -> u64 :=
+  | m -> m.file
+
+let {pub} file_size : mut ram -> u64 :=
+  | m -> m.file_len
+
+// ---- stdout and stderr
+
+// A FILE* of C++ is 1 for stdout and 2 for stderr. The text waits in m.o and
+// m.e until main writes it.
+//
+//   fprintf(f, "record %u: %s\n", t, n)     out m f "record ${t}: ";  out_cstr m f n;  out m f "\n"
+//   fprintf(stderr, ...)                    say m "...";  say_cstr m p;  say_bytes m p n
+//   printf(...)                             tell m "...";  tell_cstr m p;  tell_bytes m p n
+//   fwrite(p, 1, n, f)                      out_bytes m f p n
+//   %016llx                                 out_hex16 m f x
+//   %.2f                                    out_f64 m f x 2
+let {pub} stdout_ : u64 := 1
+let {pub} stderr_ : u64 := 2
+
+let out_byte : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
+  | m 1 c -> (match vec.push c m.o with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory"))
+  | m _ c -> (match vec.push c m.e with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory"))
+
+let {pub} out : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+  | m 1 s -> (match vec.append (str.bytes (string.view s)) m.o with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory"))
+  | m _ s -> (match vec.append (str.bytes (string.view s)) m.e with
+    | ok _ -> ()
+    | err _ -> fail (declined "out of memory"))
+
+// The n bytes at p.
+let {pub} out_bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m f p n when 0 < n -> (
+    let c := ld8 m p;
+    out_byte m f c;
+    out_bytes m f (p + 1) (n - 1)
+  )
+  | _ _ _ _ -> ()
+
+// The string at p up to its zero byte: %s
+let {pub} out_cstr : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m f p -> (
+    let n := strlen m p;
+    out_bytes m f p n
+  )
+
+// %016llx
+let {pub} out_hex16 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m f x -> out_hex_from m f x 16
+
+let out_hex_from : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | _ _ _ 0 -> ()
+  | m f x left_ -> (
+    let d := u8 ((x >> (((left_ - 1) << 2) & 63)) & 15);
+    (match d < 10 with
+      | true -> out_byte m f (d + 48)
+      | false -> out_byte m f (d + 87));
+    out_hex_from m f x (left_ - 1)
+  )
+
+// %.<digits>f of a number that is not negative and below 1e18
+let {pub} out_f64 : mut ram -> u64 -> f64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f x digits -> (
+    let y := x + half_unit digits 0.5;
+    let top := top_power y 1.0;
+    out_whole m f y top;
+    match digits with
+      | 0 -> ()
+      | _ -> (
+        out_byte m f 46;
+        out_part m f (part_of y top) digits
+      )
+  )
+
+let half_unit : u32 -> f64 -> f64 :=
+  | 0 h -> h
+  | n h -> half_unit (n - 1) (h / 10.0)
+
+// the largest power of ten that is not above y, or 1
+let top_power : f64 -> f64 -> f64 / diverge :=
+  | y p when (p * 10.0) ≤ y -> top_power y (p * 10.0)
+  | _ p -> p
+
+// how many times p is in y, at most 9 times
+let digit_of : f64 -> f64 -> u8 -> u8 / diverge :=
+  | y p d when (p ≤ y) ∧ (d < 9) -> digit_of (y - p) p (d + 1)
+  | _ _ d -> d
+
+let less_digit : f64 -> f64 -> u8 -> f64 / diverge :=
+  | y _ 0 -> y
+  | y p d -> less_digit (y - p) p (d - 1)
+
+let out_whole : mut ram -> u64 -> f64 -> f64 -> () / alloc, state, diverge, fail escape :=
+  | m f y p -> (
+    let d := digit_of y p 0;
+    out_byte m f (d + 48);
+    match p < 10.0 with
+      | true -> ()
+      | false -> out_whole m f (less_digit y p d) (p / 10.0)
+  )
+
+// what is left of y below 1
+let part_of : f64 -> f64 -> f64 / diverge :=
+  | y p -> (
+    let d := digit_of y p 0;
+    match p < 10.0 with
+      | true -> less_digit y p d
+      | false -> part_of (less_digit y p d) (p / 10.0)
+  )
+
+let out_part : mut ram -> u64 -> f64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | _ _ _ 0 -> ()
+  | m f y digits -> (
+    let d := digit_of (y * 10.0) 1.0 0;
+    out_byte m f (d + 48);
+    out_part m f (less_digit (y * 10.0) 1.0 d) (digits - 1)
+  )
+
+let {pub} say : mut ram -> string -> () / alloc, state, diverge, fail escape :=
+  | m s -> out m 2 s
+
+let {pub} say_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p n -> out_bytes m 2 p n
+
+let {pub} say_cstr : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p -> out_cstr m 2 p
+
+let {pub} tell : mut ram -> string -> () / alloc, state, diverge, fail escape :=
+  | m s -> out m 1 s
+
+let {pub} tell_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p n -> out_bytes m 1 p n
+
+let {pub} tell_cstr : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p -> out_cstr m 1 p
+
+// ---- string literals
+
+// A "literal" of C++ where a const char* is wanted: the address of the bytes of
+// the text with a zero behind them. The same text gives the same address every
+// time, and it stays for good, so it can be kept in a struct.
+let {pub} lit : mut ram -> str -> u64 / alloc, state, diverge, fail escape :=
+  | m s -> (
+    let had := ld64 m lit_table;
+    let t := match had with
+      | 0 -> (
+        let fresh := xmalloc m (lit_slots * 16);
+        memset m fresh 0 (lit_slots * 16);
+        st64 m lit_table fresh;
+        fresh
+      )
+      | _ -> had;
+    let h := lit_hash (str.bytes s) 0 0xcbf29ce484222325 | 1;
+    lit_find m t s h (h & (lit_slots - 1))
+  )
+
+let lit_hash : slice u8 -> u32 -> u64 -> u64 / diverge :=
+  | s i h when i < slice.len s -> lit_hash s (i + 1) ((h ^ u64 s[i]) * 0x100000001b3)
+  | _ _ h -> h
+
+let lit_find : mut ram -> u64 -> str -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t s h i -> (
+    let e := t + (i << 4);
+    let eh := ld64 m e;
+    match eh with
+      | 0 -> (
+        let count := ld64 m (lit_table + 8);
+        (match (count << 1) < lit_slots with
+          | true -> ()
+          | false -> fail (bug "too many string literals"));
+        st64 m (lit_table + 8) (count + 1);
+        let p := xmalloc m (u64 (str.len s) + 1);
+        lit_from m p (str.bytes s) 0;
+        st64 m e h;
+        st64 m (e + 8) p;
+        p
+      )
+      | _ -> (
+        let p := ld64 m (e + 8);
+        let same := match decide_bool (eh = h) with
+          | true -> lit_same m p (str.bytes s) 0
+          | false -> false;
+        match same with
+          | true -> p
+          | false -> lit_find m t s h ((i + 1) & (lit_slots - 1))
+      )
+  )
+
+let lit_same : mut ram -> u64 -> slice u8 -> u32 -> bool / diverge, fail escape :=
+  | m p s i when i < slice.len s -> (
+    let c := ld8 m (p + u64 i);
+    match decide_bool (c = s[i]) with
+      | true -> lit_same m p s (i + 1)
+      | false -> false
+  )
+  | m p s i -> (
+    let c := ld8 m (p + u64 i);
+    match c with
+      | 0 -> true
+      | _ -> false
+  )
+
+// snprintf(dst, room, "%s<rest>", p): the string at p (nothing if p is 0), then
+// rest, cut to room - 1 bytes, and a zero.
+let {pub} text_into : mut ram -> u64 -> u64 -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+  | m dst room p rest -> (
+    let n := match p with
+      | 0 -> 0
+      | _ -> text_copy m dst (room - 1) p 0;
+    let end_ := text_rest m dst (room - 1) (str.bytes (string.view rest)) n 0;
+    st8 m (dst + end_) 0
+  )
+
+let text_copy : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m dst most p n when n < most -> (
+    let c := ld8 m (p + n);
+    match c with
+      | 0 -> n
+      | _ -> (
+        st8 m (dst + n) c;
+        text_copy m dst most p (n + 1)
+      )
+  )
+  | _ _ _ _ n -> n
+
+let {pub} text_rest : mut ram -> u64 -> u64 -> slice u8 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m dst most s n i when (i < slice.len s) ∧ (n < most) -> (
+    st8 m (dst + n) s[i];
+    text_rest m dst most s (n + 1) (i + 1)
+  )
+  | _ _ _ _ n _ -> n
+
+// ---- the ways out
+
+// void decline(const char* fmt, ...)  (base.cpp:21)
+// C++ does not come back from it. Here it gives the way out, and the caller takes it:
+//   let e := decline m "array too large";
+//   fail e
+// With numbers in the text:  decline m "cannot reserve ${bytes} bytes"
+let {pub} decline : mut ram -> string -> escape / alloc, state, diverge, fail escape :=
+  | m text -> decline_cstr m 0 text
+
+// decline("%s<rest>", p)
+let {pub} decline_cstr : mut ram -> u64 -> string -> escape / alloc, state, diverge, fail escape :=
+  | m p rest -> (
+    let way := ld64 m g_escape;
+    match way with
+      | 0 -> (
+        // nobody waits: the process ends
+        say m "declined: ";
+        (match p with
+          | 0 -> ()
+          | _ -> say_cstr m p);
+        say m rest;
+        say m "\n";
+        quit 2
+      )
+      | _ -> (
+        text_into m g_decline_msg 160 p rest;
+        let why := lit m "declined";
+        left (way, why)
+      )
+  )
+
+// void leave(Escape* way, const char* why)  (base.cpp:15)
+// way is what the variable holds that the attempt set (attempt_begin): g_escape,
+// or FK::run_out.  let way := ld64 m g_escape;  let e := leave m way why;  fail e
+let {pub} leave : mut ram -> u64 -> u64 -> escape / alloc, state, diverge, fail escape :=
+  | m 0 why -> decline_cstr m why ""
+  | _ way why -> left (way, why)
+
+// const char* why = attempt(way, [&] { BODY });   (base.h:44)
+//
+//   let here := attempt_begin m (the address of the variable `way`);
+//   let why := match with attempt (BODY) with
+//     | ok _ -> 0
+//     | err (left (w, why)) when w = here -> why
+//     | err e -> fail e;
+//   attempt_end m here;
+//
+// attempt_begin notes what the variable held, the top of the scratch stack and
+// the depth of calls; attempt_end puts all three back. A leave that goes
+// further out does not come past attempt_end, as in C++.
+let {pub} attempt_begin : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m way -> (
+    let depth := m.depth;
+    let here := stack_alloc m 32;
+    let outer := ld64 m way;
+    st64 m here outer;
+    st64 m (here + 8) way;
+    st32 m (here + 16) depth;
+    st64 m way here;
+    here
+  )
+
+let {pub} attempt_end : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m here -> (
+    let outer := ld64 m here;
+    let way := ld64 m (here + 8);
+    let depth := ld32 m (here + 16);
+    st64 m way outer;
+    m.depth := depth;
+    stack_release m here
+  )
+
+// try { BODY } catch (KernelError& e) { HANDLER }
+//
+//   let mark := try_begin m;
+//   let msg := match with attempt (BODY) with
+//     | ok _ -> 0
+//     | err (rejected msg) -> msg
+//     | err e -> fail e;
+//   try_end m mark;
+//
+// try_end puts the top of the scratch stack and the depth of calls back.
+let {pub} try_begin : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let depth := m.depth;
+    let mark := stack_alloc m 16;
+    st32 m mark depth;
+    mark
+  )
+
+let {pub} try_end : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m mark -> (
+    let depth := ld32 m mark;
+    m.depth := depth;
+    stack_release m mark
+  )

@@ -1,0 +1,264 @@
+// Port of pluplu's ref_dbg.cpp: printing terms of a worker's store, for debugging.
+let env.package.base_h.(vec_at, vec_ctor, vec_dtor, vec_get32, vec_len, vec_push32)
+let env.package.const_closed.(num)
+let env.package.const_store_h.(l_zero, nk_num)
+let env.package.lay_base_h.(vec_sizeof)
+let env.package.lay_level_h.(lent_a, lent_b, lent_kind, lent_sizeof, levels_v)
+let env.package.lay_ref_h.(
+  fvardecl_name_info, fvardecl_sizeof, rstore_fvars, rstore_lv, rstore_n, rstore_names,
+)
+let env.package.lay_store_h.(
+  nameent_num, nameent_pre, nameent_str, node_a, node_b, node_c, node_sizeof, node_w,
+)
+let env.package.level_h.(levels_base, levels_offset, names_ent)
+let env.package.machine.(
+  escape, ld32, ld64, out, out_bytes, ram, say, say_cstr, stack_alloc, stack_release, stack_top, stderr_,
+)
+let env.package.ref_h.(rstore_const_lvls, rstore_lbr, rstore_nat_is_small, rstore_nat_small)
+let env.package.ref_term.(rstore_get_app_args)
+let env.package.store_h.(name_kind, name_len)
+let env.core.bool.(decide_bool, false, true)
+let env.core.text.(string)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u32, u64)
+
+// the loop that collects the components of a name, last first (ref_dbg.cpp:9)
+let put_name_collect : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s parts c -> match c with
+    | 0 -> ()
+    | _ -> (
+      vec_push32 m parts c;
+      let en := names_ent m (s + rstore_names) c;
+      let pre := ld32 m (en + nameent_pre);
+      put_name_collect m s parts pre
+    )
+
+// for (u32 i = parts.n; i-- > 0;)  (ref_dbg.cpp:10-15); i is the count still to print
+let put_name_parts : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s parts f n -> match n with
+    | 0 -> ()
+    | _ -> (
+      let i := n - 1;
+      let id := vec_get32 m parts i;
+      let en := names_ent m (s + rstore_names) id;
+      let count := vec_len m parts;
+      (match decide_bool (i + 1 = count) with
+        | true -> ()
+        | false -> out m f ".");
+      let kind := name_kind m en;
+      (match decide_bool (kind = nk_num) with
+        | true -> (
+          let num := ld64 m (en + nameent_num);
+          out m f "${num}"
+        )
+        | false -> (
+          let chars := ld64 m (en + nameent_str);
+          let len := name_len m en;
+          out_bytes m f chars (u64 len)
+        ));
+      put_name_parts m s parts f i
+    )
+
+// void put_name(RStore* S, u32 id, FILE* f)  (ref_dbg.cpp:6)
+let {pub} put_name : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s id f -> match id with
+    | 0 -> out m f "[anon]"
+    | _ -> (
+      let top := stack_top m;
+      let parts := stack_alloc m vec_sizeof;
+      vec_ctor m parts;
+      put_name_collect m s parts id;
+      let n := vec_len m parts;
+      put_name_parts m s parts f n;
+      vec_dtor m parts;
+      stack_release m top
+    )
+
+// void put_level(RStore* S, Lv l, FILE* f)  (ref_dbg.cpp:18)
+let {pub} put_level : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s l f -> (
+    let lv := s + rstore_lv;
+    let e := vec_at m (lv + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    match kind with
+      | 0 -> out m f "0"   // L_ZERO
+      | 1 -> (   // L_SUCC
+        let k := levels_offset m lv l;
+        let b := levels_base m lv l;
+        let eb := vec_at m (lv + levels_v) lent_sizeof b;
+        let bkind := ld32 m (eb + lent_kind);
+        match decide_bool (bkind = l_zero) with
+          | true -> out m f "${k}"
+          | false -> (
+            put_level m s b f;
+            out m f "+${k}"
+          )
+      )
+      | 2 -> (   // L_MAX
+        out m f "max(";
+        let a := ld32 m (e + lent_a);
+        put_level m s a f;
+        out m f ",";
+        let b := ld32 m (e + lent_b);
+        put_level m s b f;
+        out m f ")"
+      )
+      | 3 -> (   // L_IMAX
+        out m f "imax(";
+        let a := ld32 m (e + lent_a);
+        put_level m s a f;
+        out m f ",";
+        let b := ld32 m (e + lent_b);
+        put_level m s b f;
+        out m f ")"
+      )
+      | _ -> (
+        let a := ld32 m (e + lent_a);
+        put_name m s a f
+      )
+  )
+
+// for (u32 i = 0; i < ls[0]; i++) of case T_CONST
+let put_const_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s ls f i -> (
+    let n := ld32 m ls;
+    match i < n with
+      | false -> ()
+      | true -> (
+        (match i with
+          | 0 -> ()
+          | _ -> out m f ",");
+        let l := ld32 m (ls + 4 + u64 i * 4);
+        put_level m s l f;
+        put_const_levels m s ls f (i + 1)
+      )
+  )
+
+// for (u32 i = 0; i < args.n; i++) of case T_APP
+let put_args : mut ram -> u64 -> u64 -> u64 -> i32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s args f depth i -> (
+    let n := vec_len m args;
+    match i < n with
+      | false -> ()
+      | true -> (
+        out m f " ";
+        let a := vec_get32 m args i;
+        put m s a f (depth + 1);
+        put_args m s args f depth (i + 1)
+      )
+  )
+
+// void put(RStore* S, E e, FILE* f, int depth)  (ref_dbg.cpp:35)
+let {pub} put : mut ram -> u64 -> u32 -> u64 -> i32 -> () / alloc, state, diverge, fail escape :=
+  | m s e f depth -> match 40 < depth with
+    | true -> out m f "..."
+    | false -> (
+      let x := vec_at m (s + rstore_n) node_sizeof e;
+      let w := ld32 m (x + node_w);
+      let xa := ld32 m (x + node_a);
+      let xb := ld32 m (x + node_b);
+      let xc := ld32 m (x + node_c);
+      let tg := w & 15;
+      match tg with
+        | 0 -> out m f "#${xa}"   // T_BVAR
+        | 1 -> (   // T_SORT
+          out m f "Sort ";
+          put_level m s xa f
+        )
+        | 2 -> (   // T_CONST
+          put_name m s xa f;
+          let ls := rstore_const_lvls m s e;
+          let count := ld32 m ls;
+          match count with
+            | 0 -> ()
+            | _ -> (
+              out m f ".{";
+              put_const_levels m s ls f 0;
+              out m f "}"
+            )
+        )
+        | 3 -> (   // T_APP
+          let top := stack_top m;
+          let args := stack_alloc m vec_sizeof;
+          vec_ctor m args;
+          let h := rstore_get_app_args m s e args;
+          out m f "(";
+          put m s h f (depth + 1);
+          put_args m s args f depth 0;
+          out m f ")";
+          vec_dtor m args;
+          stack_release m top
+        )
+        | 4 -> put_binder m s "(fun " xa xb xc f depth   // T_LAM
+        | 5 -> put_binder m s "(Pi " xa xb xc f depth    // T_PI
+        | 6 -> (   // T_LET
+          out m f "(let _ : ";
+          put m s xa f (depth + 1);
+          out m f " := ";
+          put m s xb f (depth + 1);
+          out m f "; ";
+          put m s xc f (depth + 1);
+          out m f ")"
+        )
+        | 7 -> (   // T_PROJ
+          out m f "(";
+          put m s xc f (depth + 1);
+          out m f ").";
+          put_name m s xa f;
+          out m f ".${xb}"
+        )
+        | 8 -> (   // T_NAT
+          let small := rstore_nat_is_small m s e;
+          match small with
+            | true -> (
+              let v := rstore_nat_small m s e;
+              out m f "${v}"
+            )
+            | false -> out m f "<bignat>"
+        )
+        | 9 -> out m f "<str>"      // T_STR
+        | 10 -> out m f "<bytes>"   // T_BYTES
+        | 11 -> (   // T_MDATA
+          out m f "(mdata ";
+          put m s xa f (depth + 1);
+          out m f ")"
+        )
+        | 12 -> (   // T_FVAR
+          out m f "@${xa}:";
+          let fv := vec_at m (s + rstore_fvars) fvardecl_sizeof xa;
+          let info := ld32 m (fv + fvardecl_name_info);
+          put_name m s (info & 0x3FFFFFFF) f
+        )
+        | _ -> out m f "?"
+    )
+
+// case T_LAM: case T_PI (ref_dbg.cpp:62-70); head is "(fun " or "(Pi "
+let put_binder : mut ram -> u64 -> string -> u32 -> u32 -> u32 -> u64 -> i32 -> () / alloc, state, diverge, fail escape :=
+  | m s head xa xb xc f depth -> (
+    out m f head;
+    put_name m s (xc & 0x3FFFFFFF) f;
+    out m f " : ";
+    put m s xa f (depth + 1);
+    out m f ", ";
+    put m s xb f (depth + 1);
+    out m f ")"
+  )
+
+// void dbg_term(RStore* S, const char* label, E e)  (ref_dbg.cpp:100)
+let {pub} dbg_term : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s label e -> (
+    let bvars := rstore_lbr m s e;
+    say_cstr m label;
+    say m " [${e}, lbr ${bvars}]: ";
+    put m s e stderr_ 0;
+    say m "\n"
+  )
+
+// Called once by main before anything else of ref_dbg.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_g_trace : bool  (ref_dbg.cpp:4 g_trace)
+// g_trace starts as false, which is zero: nothing to do.
+let {pub} ref_dbg_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | _ -> ()

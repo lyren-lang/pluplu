@@ -1,0 +1,639 @@
+// Port of pluplu's ref.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.base.(genmap_clear)
+let env.package.base_h.(
+  arena_ctor, genmap_ctor, genmap_dtor, genmap_find, genmap_put, idtable_ctor, idtable_dtor, vec_at,
+  vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32, vec_get64, vec_len, vec_push64,
+)
+let env.package.const_base_h.(none_)
+let env.package.const_ref_h.(local_task, rstore_all)
+let env.package.const_store_h.(f_fvar, f_lparam, f_x, lbr_shift, t_app, t_const, t_lam, t_nat, t_pi, t_sort)
+let env.package.lay_base_h.(genmap_sizeof, vec_d)
+let env.package.lay_ref_h.(
+  fvardecl_at, fvardecl_run, fvardecl_sizeof, lit_p, lit_sizeof, overlay_by_name, overlay_ds, rk_c_failure,
+  rk_c_infer, rk_c_major, rk_c_replace, rk_c_rule, rk_c_success, rk_c_unequal, rk_c_unfold, rk_c_unit_like,
+  rk_c_visit, rk_c_whnf, rk_c_whnf_core, rk_check_lparams, rk_cur_block, rk_cur_is_block, rk_cur_task,
+  rk_eager_reduce, rk_early, rk_env, rk_failed_decl, rk_format, rk_fuel, rk_hidden, rk_list_size,
+  rk_lparams, rk_lstk, rk_marks, rk_nlparams, rk_ov_main, rk_ov_new, rk_ov_tmp, rk_quot_init, rk_s,
+  rk_saw_forward_ref, rk_sized_list, rk_stk, rk_typed, rkblocknames_autoparam, rkblocknames_nested,
+  rkblocknames_optparam, rkblocknames_outparam, rkblocknames_semioutparam, rklambdas_doms, rklambdas_fvs,
+  rklambdas_lps, rklambdas_nlps, rstore_abs_n, rstore_abs_run, rstore_arena, rstore_cls, rstore_cons,
+  rstore_cons_cls, rstore_first_app, rstore_fvars, rstore_has_idx, rstore_imp, rstore_lcons,
+  rstore_let_name, rstore_litcons, rstore_lits, rstore_lpool, rstore_lv, rstore_memo_abs, rstore_memo_has,
+  rstore_memo_inst, rstore_memo_lift, rstore_memo_lower, rstore_memo_lp, rstore_most, rstore_n,
+  rstore_names, rstore_names_matter, rstore_shift_d, rstore_shift_start, rstore_sub, rstore_sub_n,
+  rstore_sub_rev, rstore_sub_start, rstore_when_long, rstorebinders_fv, rstorebinders_types,
+)
+let env.package.lay_store_h.(
+  decl_name, decl_task, decl_type, decl_value, node_a, node_b, node_c, node_sizeof, node_w,
+)
+let env.package.level_h.(levels_ctor, levels_dtor, names_ctor, names_dtor)
+let env.package.machine.(
+  bug, escape, ld32, ld64, ldb, memcpy, out_of_fuel, ram, st32, st64, stack_alloc, stack_release, stack_top,
+  stb,
+)
+let env.package.ref_tc_1.(rk_ensure_sort_core, rk_infer_type_core, rk_whnf_core_cached)
+let env.package.ref_term.(rstore_import, rstore_instantiate_core, rstore_mk_binder, rstore_rebuild)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+
+// void FVarDecl::FVarDecl()  (ref.h:15)
+let {pub} fvardecl_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    st32 m (self + fvardecl_run) 0;
+    st32 m (self + fvardecl_at) 0
+  )
+
+// void RStore::RStore()  (ref.h:40)
+let {pub} rstore_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    arena_ctor m (self + rstore_arena) 262144;   // (size_t)1 << 18
+    names_ctor m (self + rstore_names);
+    levels_ctor m (self + rstore_lv);
+    vec_ctor m (self + rstore_n);
+    vec_ctor m (self + rstore_first_app);
+    idtable_ctor m (self + rstore_cons);
+    stb m (self + rstore_names_matter) false;
+    vec_ctor m (self + rstore_cls);
+    vec_ctor m (self + rstore_let_name);
+    idtable_ctor m (self + rstore_cons_cls);
+    vec_ctor m (self + rstore_lpool);
+    idtable_ctor m (self + rstore_lcons);
+    vec_ctor m (self + rstore_lits);
+    idtable_ctor m (self + rstore_litcons);
+    vec_ctor m (self + rstore_fvars);
+    genmap_ctor m (self + rstore_imp);
+    genmap_ctor m (self + rstore_memo_inst);
+    genmap_ctor m (self + rstore_memo_lift);
+    genmap_ctor m (self + rstore_memo_lower);
+    genmap_ctor m (self + rstore_memo_abs);
+    genmap_ctor m (self + rstore_memo_lp);
+    genmap_ctor m (self + rstore_memo_has);
+    st64 m (self + rstore_sub) 0;
+    st32 m (self + rstore_sub_n) 0;
+    st32 m (self + rstore_sub_start) 0;
+    stb m (self + rstore_sub_rev) false;
+    st32 m (self + rstore_shift_start) 0;
+    st32 m (self + rstore_shift_d) 0;
+    st32 m (self + rstore_abs_run) 0;
+    st32 m (self + rstore_abs_n) 0;
+    st32 m (self + rstore_has_idx) 0;
+    st32 m (self + rstore_most) rstore_all;
+    st64 m (self + rstore_when_long) 0
+  )
+
+// void RStore::~RStore()  (ref.h:40)
+let {pub} rstore_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    genmap_dtor m (self + rstore_memo_has);
+    genmap_dtor m (self + rstore_memo_lp);
+    genmap_dtor m (self + rstore_memo_abs);
+    genmap_dtor m (self + rstore_memo_lower);
+    genmap_dtor m (self + rstore_memo_lift);
+    genmap_dtor m (self + rstore_memo_inst);
+    genmap_dtor m (self + rstore_imp);
+    vec_dtor m (self + rstore_fvars);
+    idtable_dtor m (self + rstore_litcons);
+    vec_dtor m (self + rstore_lits);
+    idtable_dtor m (self + rstore_lcons);
+    vec_dtor m (self + rstore_lpool);
+    idtable_dtor m (self + rstore_cons_cls);
+    vec_dtor m (self + rstore_let_name);
+    vec_dtor m (self + rstore_cls);
+    idtable_dtor m (self + rstore_cons);
+    vec_dtor m (self + rstore_first_app);
+    vec_dtor m (self + rstore_n);
+    levels_dtor m (self + rstore_lv);
+    names_dtor m (self + rstore_names)
+  )
+
+// u32 RStore::word(E e)  (ref.h:83)
+let {pub} rstore_word : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_w)
+  )
+
+// u32 RStore::tag(E e)  (ref.h:87)
+let {pub} rstore_tag : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_w) & 15
+  )
+
+// u32 RStore::lbr(E e)  (ref.h:88)
+let {pub} rstore_lbr : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_w) >> (lbr_shift & 31)
+  )
+
+// bool RStore::has_loose_bvars(E e)  (ref.h:89)
+let {pub} rstore_has_loose_bvars : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    let w := ld32 m (d + u64 e * node_sizeof + node_w);
+    match w >> (lbr_shift & 31) with
+      | 0 -> false
+      | _ -> true
+  )
+
+// bool RStore::has_lparam(E e)  (ref.h:90)
+let {pub} rstore_has_lparam : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    match ld32 m (d + u64 e * node_sizeof + node_w) & f_lparam with
+      | 0 -> false
+      | _ -> true
+  )
+
+// bool RStore::has_fvar(E e)  (ref.h:91)
+let {pub} rstore_has_fvar : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    match ld32 m (d + u64 e * node_sizeof + node_w) & f_fvar with
+      | 0 -> false
+      | _ -> true
+  )
+
+// const Node* RStore::of(E e, u32 t)  (ref.h:92)
+let {pub} rstore_of : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e _ -> ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof
+
+// const Node* RStore::of_binder(E e)  (ref.h:96)
+let {pub} rstore_of_binder : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e -> ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof
+
+// u32 RStore::key(E e)  (ref.h:101)
+let {pub} rstore_key : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let nm := ldb m (self + rstore_names_matter);
+    match nm with
+      | true -> (
+        let cls := ld64 m (self + rstore_cls + vec_d);
+        ld32 m (cls + u64 e * 4)
+      )
+      | false -> e
+  )
+
+// bool RStore::eq(E a, E b)  (ref.h:102)
+let {pub} rstore_eq : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b -> (
+    match decide_bool (a = b) with
+      | true -> true
+      | false -> (
+        let nm := ldb m (self + rstore_names_matter);
+        match nm with
+          | false -> false
+          | true -> (
+            let cls := ld64 m (self + rstore_cls + vec_d);
+            let ca := ld32 m (cls + u64 a * 4);
+            let cb := ld32 m (cls + u64 b * 4);
+            decide_bool (ca = cb)
+          )
+      )
+  )
+
+// bool RStore::is_app(E e)  (ref.h:103)
+let {pub} rstore_is_app : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    let w := ld32 m (d + u64 e * node_sizeof + node_w);
+    decide_bool ((w & 15) = t_app)
+  )
+
+// E RStore::app_fn(E e)  (ref.h:104)
+let {pub} rstore_app_fn : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_a)
+  )
+
+// E RStore::app_arg(E e)  (ref.h:105)
+let {pub} rstore_app_arg : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_b)
+  )
+
+// E RStore::bind_dom(E e)  (ref.h:106)
+let {pub} rstore_bind_dom : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_a)
+  )
+
+// E RStore::bind_body(E e)  (ref.h:107)
+let {pub} rstore_bind_body : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_b)
+  )
+
+// u32 RStore::bind_ni(E e)  (ref.h:108)
+let {pub} rstore_bind_ni : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_c)
+  )
+
+// u32 RStore::const_name(E e)  (ref.h:109)
+let {pub} rstore_const_name : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_a)
+  )
+
+// const u32* RStore::const_lvls(E e)  (ref.h:110)
+let {pub} rstore_const_lvls : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let lp := ld64 m (self + rstore_lpool + vec_d);
+    let nd := ld64 m (self + rstore_n + vec_d);
+    let b := ld32 m (nd + u64 e * node_sizeof + node_b);
+    lp + u64 b * 4
+  )
+
+// Lv RStore::sort_level(E e)  (ref.h:111)
+let {pub} rstore_sort_level : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    ld32 m (d + u64 e * node_sizeof + node_a)
+  )
+
+// bool RStore::is_const(E e, u32 name)  (ref.h:112)
+let {pub} rstore_is_const : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e name -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    let wa := ld64 m (d + u64 e * node_sizeof);
+    match decide_bool ((u32 (wa & 0xffffffff) & 15) = t_const) with
+      | false -> false
+      | true -> decide_bool (u32 (wa >> 32) = name)
+  )
+
+// bool RStore::is_const0(E e, u32 name)  (ref.h:113)
+let {pub} rstore_is_const0 : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e name -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    let x := d + u64 e * node_sizeof;
+    let wa := ld64 m x;
+    match decide_bool ((u32 (wa & 0xffffffff) & 15) = t_const) ∧ decide_bool (u32 (wa >> 32) = name) with
+      | false -> false
+      | true -> (
+        let b := ld32 m (x + node_b);
+        let lp := ld64 m (self + rstore_lpool + vec_d);
+        let k := ld32 m (lp + u64 b * 4);
+        decide_bool (k = 0)
+      )
+  )   // without universe levels
+
+let rstore_get_app_fn_loop : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m nd e -> (
+    let wa := ld64 m (nd + u64 e * node_sizeof);
+    match decide_bool ((u32 (wa & 0xffffffff) & 15) = t_app) with
+      | false -> e
+      | true -> rstore_get_app_fn_loop m nd (u32 (wa >> 32))
+  )
+
+// E RStore::get_app_fn(E e)  (ref.h:114)
+let {pub} rstore_get_app_fn : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let nd := ld64 m (self + rstore_n + vec_d);
+    rstore_get_app_fn_loop m nd e
+  )
+
+// the loop of get_app_num_args
+let rstore_get_app_num_args_loop : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m nd e k -> (
+    let wa := ld64 m (nd + u64 e * node_sizeof);
+    match decide_bool ((u32 (wa & 0xffffffff) & 15) = t_app) with
+      | false -> k
+      | true -> rstore_get_app_num_args_loop m nd (u32 (wa >> 32)) (k + 1)
+  )
+
+// u32 RStore::get_app_num_args(E e)  (ref.h:118)
+let {pub} rstore_get_app_num_args : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let nd := ld64 m (self + rstore_n + vec_d);
+    rstore_get_app_num_args_loop m nd e 0
+  )
+
+// bool RStore::is_nat_lit(E e)  (ref.h:128)
+let {pub} rstore_is_nat_lit : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    let w := ld32 m (d + u64 e * node_sizeof + node_w);
+    decide_bool ((w & 15) = t_nat)
+  )
+
+// bool RStore::nat_is_small(E e)  (ref.h:129)
+let {pub} rstore_nat_is_small : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    match ld32 m (d + u64 e * node_sizeof + node_w) & f_x with
+      | 0 -> true
+      | _ -> false
+  )
+
+// u64 RStore::nat_small(E e)  (ref.h:130)
+let {pub} rstore_nat_small : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let d := ld64 m (self + rstore_n + vec_d);
+    let x := d + u64 e * node_sizeof;
+    let a := ld32 m (x + node_a);
+    let b := ld32 m (x + node_b);
+    u64 a | (u64 b << 32)
+  )
+
+// const BN* RStore::nat_big(E e)  (ref.h:134)
+let {pub} rstore_nat_big : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let x := vec_at m (self + rstore_n) node_sizeof e;
+    let a := ld32 m (x + node_a);
+    let l := vec_at m (self + rstore_lits) lit_sizeof a;
+    ld64 m (l + lit_p)
+  )
+
+// const Str* RStore::str_value(E e)  (ref.h:140)
+let {pub} rstore_str_value : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let x := vec_at m (self + rstore_n) node_sizeof e;
+    let a := ld32 m (x + node_a);
+    let l := vec_at m (self + rstore_lits) lit_sizeof a;
+    ld64 m (l + lit_p)
+  )
+
+// E RStore::mk_lam(u32 name_info, E dom, E body)  (ref.h:153)
+let {pub} rstore_mk_lam : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self name_info dom body -> rstore_mk_binder m self t_lam name_info dom body
+
+// E RStore::mk_pi(u32 name_info, E dom, E body)  (ref.h:154)
+let {pub} rstore_mk_pi : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self name_info dom body -> rstore_mk_binder m self t_pi name_info dom body
+
+// const FVarDecl* RStore::local(E fvar)  (ref.h:165)
+let {pub} rstore_local : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self fvar -> (
+    let x := vec_at m (self + rstore_n) node_sizeof fvar;
+    let a := ld32 m (x + node_a);
+    vec_at m (self + rstore_fvars) fvardecl_sizeof a
+  )
+
+// E RStore::instantiate(E e, const E* subst, u32 k)  (ref.h:170)
+let {pub} rstore_instantiate : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e subst k -> rstore_instantiate_core m self e 0 subst k false
+
+// E RStore::instantiate1(E e, E s)  (ref.h:171)
+let {pub} rstore_instantiate1 : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e s -> (
+    let top := stack_top m;
+    let ps := stack_alloc m 4;               // &s
+    st32 m ps s;
+    let r := rstore_instantiate_core m self e 0 ps 1 false;
+    stack_release m top;
+    r
+  )
+
+// E RStore::instantiate_rev(E e, const E* subst, u32 k)  (ref.h:172)
+let {pub} rstore_instantiate_rev : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e subst k -> rstore_instantiate_core m self e 0 subst k true
+
+// void RStore::Binders::Binders()  (ref.h:181)
+let {pub} rstore_binders_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_ctor m (self + rstorebinders_fv);
+    vec_ctor m (self + rstorebinders_types)
+  )
+
+// void RStore::Binders::~Binders()  (ref.h:181)
+let {pub} rstore_binders_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_dtor m (self + rstorebinders_types);
+    vec_dtor m (self + rstorebinders_fv)
+  )
+
+// E RStore::update(E e, u32 a, u32 b, u32 c)  (ref.h:186)
+let {pub} rstore_update : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e a b c -> (
+    let top := stack_top m;
+    let x := stack_alloc m node_sizeof;      // Node x = n[e];
+    let y := vec_at m (self + rstore_n) node_sizeof e;
+    memcpy m x y node_sizeof;
+    let r := rstore_rebuild m self e x a b c;
+    stack_release m top;
+    r
+  )
+
+// void Overlay::Overlay()  (ref.h:222)
+let {pub} overlay_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_ctor m (self + overlay_ds);
+    genmap_ctor m (self + overlay_by_name)
+  )
+
+// void Overlay::~Overlay()  (ref.h:222)
+let {pub} overlay_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    genmap_dtor m (self + overlay_by_name);
+    vec_dtor m (self + overlay_ds)
+  )
+
+// void Overlay::clear()  (ref.h:225)
+let {pub} overlay_clear : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_clear m (self + overlay_ds);
+    genmap_clear m (self + overlay_by_name)
+  )
+
+// void Overlay::add(const Decl* d)  (ref.h:226)
+let {pub} overlay_add : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self d -> (   // as Lean's add_core: a later entry replaces an earlier one
+    vec_push64 m (self + overlay_ds) d;
+    let name := ld32 m (d + decl_name);
+    let k := vec_len m (self + overlay_ds);
+    genmap_put m (self + overlay_by_name) (u64 name) k
+  )
+
+// const Decl* Overlay::find(u32 name)  (ref.h:230)
+let {pub} overlay_find : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let p := genmap_find m (self + overlay_by_name) (u64 name);
+    match p with
+      | 0 -> 0
+      | _ -> (
+        let i := ld32 m p;
+        vec_get64 m (self + overlay_ds) (i - 1)
+      )
+  )
+
+// void Overlay::copy_from(Overlay* o)  (ref.h:234)
+let {pub} overlay_copy_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    overlay_clear m self;
+    overlay_copy_from_from m self o 0
+  )
+
+// the loop of copy_from
+let overlay_copy_from_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self o i -> (
+    let k := vec_len m (o + overlay_ds);
+    match i < k with
+      | false -> ()
+      | true -> (
+        let d := vec_get64 m (o + overlay_ds) i;
+        overlay_add m self d;
+        overlay_copy_from_from m self o (i + 1)
+      )
+  )
+
+// void RK::RK()  (ref.h:246)
+let {pub} rk_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    rstore_ctor m (self + rk_s);
+    st32 m (self + rk_format) 32;
+    st32 m (self + rk_cur_task) none_;
+    stb m (self + rk_cur_is_block) false;
+    st32 m (self + rk_cur_block) none_;
+    genmap_ctor m (self + rk_hidden);
+    st32 m (self + rk_typed) 0;
+    st64 m (self + rk_env) 0;
+    overlay_ctor m (self + rk_ov_main);
+    stb m (self + rk_quot_init) false;
+    stb m (self + rk_saw_forward_ref) false;
+    stb m (self + rk_early) false;
+    st32 m (self + rk_marks + rkblocknames_nested) 0;
+    st32 m (self + rk_marks + rkblocknames_outparam) 0;
+    st32 m (self + rk_marks + rkblocknames_semioutparam) 0;
+    st32 m (self + rk_marks + rkblocknames_optparam) 0;
+    st32 m (self + rk_marks + rkblocknames_autoparam) 0;
+    genmap_ctor m (self + rk_c_infer);
+    genmap_ctor m (self + rk_c_infer + genmap_sizeof);
+    genmap_ctor m (self + rk_c_whnf_core);
+    genmap_ctor m (self + rk_c_whnf);
+    genmap_ctor m (self + rk_c_success);
+    genmap_ctor m (self + rk_c_unequal);
+    genmap_ctor m (self + rk_c_failure);
+    genmap_ctor m (self + rk_c_unfold);
+    genmap_ctor m (self + rk_c_unit_like);
+    genmap_ctor m (self + rk_c_major);
+    genmap_ctor m (self + rk_c_rule);
+    st32 m (self + rk_sized_list) none_;
+    st64 m (self + rk_list_size) 0;
+    stb m (self + rk_eager_reduce) false;
+    st64 m (self + rk_fuel) 0xffffffffffffffff;
+    stb m (self + rk_check_lparams) false;
+    st64 m (self + rk_lparams) 0;
+    st32 m (self + rk_nlparams) 0;
+    vec_ctor m (self + rk_stk);
+    vec_ctor m (self + rk_lstk);
+    overlay_ctor m (self + rk_ov_new);
+    overlay_ctor m (self + rk_ov_tmp);
+    genmap_ctor m (self + rk_c_visit);
+    genmap_ctor m (self + rk_c_replace);
+    st64 m (self + rk_failed_decl) 0
+  )
+
+// void RK::~RK()  (ref.h:246)
+let {pub} rk_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    genmap_dtor m (self + rk_c_replace);
+    genmap_dtor m (self + rk_c_visit);
+    overlay_dtor m (self + rk_ov_tmp);
+    overlay_dtor m (self + rk_ov_new);
+    vec_dtor m (self + rk_lstk);
+    vec_dtor m (self + rk_stk);
+    genmap_dtor m (self + rk_c_rule);
+    genmap_dtor m (self + rk_c_major);
+    genmap_dtor m (self + rk_c_unit_like);
+    genmap_dtor m (self + rk_c_unfold);
+    genmap_dtor m (self + rk_c_failure);
+    genmap_dtor m (self + rk_c_unequal);
+    genmap_dtor m (self + rk_c_success);
+    genmap_dtor m (self + rk_c_whnf);
+    genmap_dtor m (self + rk_c_whnf_core);
+    genmap_dtor m (self + rk_c_infer + genmap_sizeof);
+    genmap_dtor m (self + rk_c_infer);
+    overlay_dtor m (self + rk_ov_main);
+    genmap_dtor m (self + rk_hidden);
+    rstore_dtor m (self + rk_s)
+  )
+
+// void RK::tick()  (ref.h:282)
+let {pub} rk_tick : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let f := ld64 m (self + rk_fuel);
+    st64 m (self + rk_fuel) (f - 1);
+    match f with
+      | 1 -> fail out_of_fuel
+      | _ -> ()
+  )
+
+// E RK::ci_type(const Decl* d)  (ref.h:299)
+let {pub} rk_ci_type : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self d -> (
+    let task := ld32 m (d + decl_task);
+    let x := ld32 m (d + decl_type);
+    match decide_bool (task = local_task) with
+      | true -> x
+      | false -> rstore_import m (self + rk_s) x
+  )
+
+// E RK::ci_value(const Decl* d)  (ref.h:300)
+let {pub} rk_ci_value : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self d -> (
+    let task := ld32 m (d + decl_task);
+    let x := ld32 m (d + decl_value);
+    match decide_bool (task = local_task) with
+      | true -> x
+      | false -> rstore_import m (self + rk_s) x
+  )
+
+// E RK::ci_rule_rhs(const Decl* d, u32 rhs)  (ref.h:301)
+let {pub} rk_ci_rule_rhs : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self d rhs -> (
+    let task := ld32 m (d + decl_task);
+    match decide_bool (task = local_task) with
+      | true -> rhs
+      | false -> rstore_import m (self + rk_s) rhs
+  )
+
+// E RK::infer(E e)  (ref.h:309)
+let {pub} rk_infer : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e -> rk_infer_type_core m self e true
+
+// void RK::Lambdas::Lambdas()  (ref.h:314)
+let {pub} rk_lambdas_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_ctor m (self + rklambdas_doms);
+    vec_ctor m (self + rklambdas_fvs);
+    st64 m (self + rklambdas_lps) 0;
+    st32 m (self + rklambdas_nlps) 0
+  )
+
+// void RK::Lambdas::~Lambdas()  (ref.h:314)
+let {pub} rk_lambdas_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_dtor m (self + rklambdas_fvs);
+    vec_dtor m (self + rklambdas_doms)
+  )
+
+// E RK::whnf_core(E e, bool cheap_rec, bool cheap_proj)  (ref.h:318)
+let {pub} rk_whnf_core : mut ram -> u64 -> u32 -> bool -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e cheap_rec cheap_proj -> rk_whnf_core_cached m self e cheap_rec cheap_proj true
+
+// E RK::ensure_sort(E e)  (ref.h:323)
+let {pub} rk_ensure_sort : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e -> rk_ensure_sort_core m self e
+
+// E RK::ensure_type(E e)  (ref.h:324)
+let {pub} rk_ensure_type : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let t := rk_infer m self e;
+    rk_ensure_sort_core m self t
+  )
+
+// bool RK::nat_arg(E, const BN**)  (ref.h:356)
+let {pub} rk_nat_arg : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | _ _ _ _ -> fail (bug "ref.h:356: RK::nat_arg is declared but not defined")
+

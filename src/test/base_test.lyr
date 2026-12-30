@@ -1,0 +1,590 @@
+// The operations of tests/ref/base_ref.cpp on the port of base.h and base.cpp.
+// The two programs print the same lines.
+let env.package.base.(
+  arena_free_all, arena_release_to, arena_reset, expect_large_file, genmap_clear, hash_bytes, idtable_clear,
+  map64_clear, map64_init, release_pages, renew_pages, reserve_pages,
+)
+let env.package.base_h.(
+  arena_alloc, arena_ctor, arena_mark, genmap_ctor, genmap_dtor, genmap_find, genmap_has, genmap_put,
+  genmap_slot, hash2, hash3, idtable_add, idtable_ctor, idtable_dtor, idtable_first, idtable_next,
+  idtable_old, idtable_old_cap, idtable_old_sizeof, idtable_peek, idtable_place, idtable_regrow,
+  idtable_regrown, load32, load64, map64_ctor, map64_dtor, map64_get, map64_put, map64_slot, mix64,
+  vec_append, vec_at, vec_back32, vec_back64, vec_clear, vec_ctor, vec_dtor, vec_empty, vec_get32,
+  vec_get64, vec_get8, vec_len, vec_pop32, vec_pop64, vec_push, vec_push32, vec_push64, vec_push8,
+  vec_release, vec_reserve, vec_resize_zero,
+)
+let env.package.const_closed.(big)
+let env.package.lay_base_h.(
+  arena_cur, arena_sizeof, arena_total, arenamark_sizeof, genmap_count, genmap_gen, genmap_mask,
+  genmap_sizeof, idtable_count, idtable_gen, idtable_mask, idtable_sizeof, map64_count, map64_mask,
+  map64_sizeof, map64_t, map64slot_sizeof, vec_cap, vec_sizeof,
+)
+let env.package.machine.(
+  bug, declined, escape, ld32, ld64, ld8, ldb, memset, pool_bytes_of, ram, ram_new, st32, st64, st8,
+  stack_alloc, stack_release, stack_top, xfree, xmalloc, xrealloc,
+)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(println)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(str)
+
+let env.std.host.(exit, failure, success)
+
+let line : str -> u64 -> () / log :=
+  | name v -> println "${name} ${v}"
+
+let b01 : bool -> u64 :=
+  | true -> 1
+  | false -> 0
+
+// ---- hashing
+
+let mix_loop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m i x -> match i < 1000 with
+    | false -> x
+    | true -> (
+      let y := mix64 m (i * 0x100000001b3 + x);
+      mix_loop m (i + 1) (x ^ y)
+    )
+
+let fill : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m buf i -> match i < 300 with
+    | false -> ()
+    | true -> (
+      st8 m (buf + i) (u8 ((i * 37 + 11) & 0xff));
+      fill m buf (i + 1)
+    )
+
+let hb_loop : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m buf n acc -> match n ≤ 300 with
+    | false -> acc
+    | true -> (
+      let h := hash_bytes m buf n (n * 3);
+      let a := hash2 m acc h;
+      hb_loop m buf (n + 1) a
+    )
+
+let hashes : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let x := mix_loop m 0 0;
+    line "mix64" x;
+    let h2 := hash2 m 1 2;
+    line "hash2" h2;
+    let h3 := hash3 m 0xdeadbeef 0x1234567812345678 7;
+    line "hash3" h3;
+    let buf := xmalloc m 300;
+    fill m buf 0;
+    let l64 := load64 m (buf + 3);
+    line "load64" l64;
+    let l32 := load32 m (buf + 5);
+    line "load32" (u64 l32);
+    let acc := hb_loop m buf 0 0;
+    line "hash_bytes" acc;
+    xfree m buf
+  )
+
+// ---- GenMap
+
+let gm_put : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g i -> match i ≤ 20000 with
+    | false -> ()
+    | true -> (
+      let k := mix64 m (u64 i);
+      genmap_put m g k (i * 3);
+      gm_put m g (i + 1)
+    )
+
+let gm_sum : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g i sum -> match i ≤ 20000 with
+    | false -> sum
+    | true -> (
+      let k := mix64 m (u64 i);
+      let p := genmap_find m g k;
+      let v := match p with
+        | 0 -> 1000000
+        | _ -> (
+          let x := ld32 m p;
+          u64 x
+        );
+      gm_sum m g (i + 1) (sum + v)
+    )
+
+let gm_miss : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g i miss -> match i ≤ 21000 with
+    | false -> miss
+    | true -> (
+      let k := mix64 m (u64 i);
+      let has := genmap_has m g k;
+      gm_miss m g (i + 1) (miss + b01 has)
+    )
+
+let genmap : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let g := stack_alloc m genmap_sizeof;
+    genmap_ctor m g;
+    gm_put m g 1;
+    let count := ld32 m (g + genmap_count);
+    line "genmap count" (u64 count);
+    let mask := ld32 m (g + genmap_mask);
+    line "genmap mask" (u64 mask);
+    let sum := gm_sum m g 1 0;
+    line "genmap sum" sum;
+    let miss := gm_miss m g 20001 0;
+    line "genmap miss" miss;
+    let f := stack_alloc m 8;
+    let k5 := mix64 m 5;
+    let s := genmap_slot m g k5 f;
+    let found := ldb m f;
+    line "genmap slot found" (b01 found);
+    let v := ld32 m s;
+    line "genmap slot v" (u64 v);
+    let s2 := genmap_slot m g 12345 f;
+    st32 m s2 9;
+    let found2 := ldb m f;
+    line "genmap slot new" (b01 found2);
+    let count2 := ld32 m (g + genmap_count);
+    line "genmap count 2" (u64 count2);
+    genmap_clear m g;
+    let count3 := ld32 m (g + genmap_count);
+    line "genmap cleared" (u64 count3);
+    let has := genmap_has m g k5;
+    line "genmap has after clear" (b01 has);
+    let gen := ld32 m (g + genmap_gen);
+    line "genmap gen" (u64 gen);
+    genmap_put m g 77 1;
+    let p := genmap_find m g 77;
+    let v77 := ld32 m p;
+    line "genmap find" (u64 v77);
+    let count4 := ld32 m (g + genmap_count);
+    line "genmap count 3" (u64 count4);
+    genmap_dtor m g;
+    stack_release m top
+  )
+
+// ---- IdTable
+
+let idh : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m id -> mix64 m (u64 id * 7 + 1)
+
+// The loop of IdTable::find with eq = (v == id): the slot where the search
+// ends, and bit 32 when id is there.
+let id_probe : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m t id i -> (
+    let got := idtable_peek m t i;
+    match got with
+      | 0xFFFFFFFF -> u64 i
+      | _ -> match decide_bool (got = id) with
+        | true -> (u64 i | 0x100000000)
+        | false -> (
+          let j := idtable_next m t i;
+          id_probe m t id j
+        )
+  )
+
+let id_rehash : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m t old cap i -> match i < cap with
+    | false -> ()
+    | true -> (
+      let id := idtable_old m old i;
+      (match id with
+        | 0xFFFFFFFF -> ()
+        | _ -> (
+          let h := idh m id;
+          idtable_place m t h id
+        ));
+      id_rehash m t old cap (i + 1)
+    )
+
+// IdTable::add with rehash = idh
+let id_add : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m t where_ id -> (
+    let grow := idtable_add m t where_ id;
+    match grow with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let old := stack_alloc m idtable_old_sizeof;
+        idtable_regrow m t old;
+        let cap := idtable_old_cap m old;
+        id_rehash m t old cap 0;
+        idtable_regrown m old;
+        stack_release m top
+      )
+  )
+
+let id_round : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t id dup -> match id < 50000 with
+    | false -> dup
+    | true -> (
+      let h := idh m id;
+      let first := idtable_first m t h;
+      let r := id_probe m t id first;
+      match r < 0x100000000 with
+        | false -> id_round m t (id + 1) (dup + 1)
+        | true -> (
+          id_add m t (u32 (r & 0xffffffff)) id;
+          id_round m t (id + 1) dup
+        )
+    )
+
+let idtable : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let t := stack_alloc m idtable_sizeof;
+    idtable_ctor m t;
+    idtable_clear m t;
+    let dup1 := id_round m t 0 0;
+    let dup := id_round m t 0 dup1;
+    let count := ld32 m (t + idtable_count);
+    line "idtable count" (u64 count);
+    let mask := ld32 m (t + idtable_mask);
+    line "idtable mask" (u64 mask);
+    line "idtable dup" dup;
+    idtable_clear m t;
+    let count2 := ld32 m (t + idtable_count);
+    line "idtable cleared" (u64 count2);
+    let gen := ld32 m (t + idtable_gen);
+    line "idtable gen" (u64 gen);
+    let mask2 := ld32 m (t + idtable_mask);
+    line "idtable mask 2" (u64 mask2);
+    idtable_dtor m t;
+    stack_release m top
+  )
+
+// ---- Arena
+
+let ar_fill : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a i sum -> match i < 100 with
+    | false -> sum
+    | true -> (
+      let p := arena_alloc m a 1000;
+      memset m p (u8 (i & 0xff)) 1000;
+      let last := ld8 m (p + 999);
+      ar_fill m a (i + 1) (sum + u64 last)
+    )
+
+let arena : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let a := stack_alloc m arena_sizeof;
+    arena_ctor m a 4096;
+    let p1 := arena_alloc m a 10;
+    let p2 := arena_alloc m a 1;
+    line "arena step" (p2 - p1);
+    let total := ld64 m (a + arena_total);
+    line "arena total" total;
+    let mk := stack_alloc m arenamark_sizeof;
+    arena_mark m a mk;
+    let sum := ar_fill m a 0 0;
+    line "arena sum" sum;
+    let total2 := ld64 m (a + arena_total);
+    line "arena total 2" total2;
+    let big := arena_alloc m a 100000;
+    st8 m (big + 99999) 1;
+    let total3 := ld64 m (a + arena_total);
+    line "arena total 3" total3;
+    arena_release_to m a mk;
+    let total4 := ld64 m (a + arena_total);
+    line "arena released" total4;
+    let p3 := arena_alloc m a 8;
+    line "arena after release" (p3 - p2);
+    arena_reset m a;
+    let total5 := ld64 m (a + arena_total);
+    line "arena reset" total5;
+    let q := arena_alloc m a 100000;
+    st8 m q 1;
+    let total6 := ld64 m (a + arena_total);
+    line "arena reuse" total6;
+    arena_free_all m a;
+    let total7 := ld64 m (a + arena_total);
+    line "arena freed" total7;
+    let cur := ld64 m (a + arena_cur);
+    line "arena cur" cur;
+    stack_release m top
+  )
+
+// ---- Vec
+
+let v_push : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m v i -> match i < 100000 with
+    | false -> ()
+    | true -> (
+      vec_push32 m v (i * 2654435761);
+      v_push m v (i + 1)
+    )
+
+let v_sum : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v n i s -> match i < n with
+    | false -> s
+    | true -> (
+      let x := vec_get32 m v i;
+      v_sum m v n (i + 1) (s + u64 x)
+    )
+
+// struct P { u32 a; u32 b; u64 c; }
+let p_push : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ps tmp i -> match i < 100 with
+    | false -> ()
+    | true -> (
+      st32 m tmp i;
+      st32 m (tmp + 4) (i * i);
+      st64 m (tmp + 8) (u64 i << 40);
+      vec_push m ps 16 tmp;
+      p_push m ps tmp (i + 1)
+    )
+
+let b_push : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m b i -> match i < 1000 with
+    | false -> ()
+    | true -> (
+      vec_push8 m b (u8 (i & 0xff));
+      b_push m b (i + 1)
+    )
+
+let vecs : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let v := stack_alloc m vec_sizeof;
+    vec_ctor m v;
+    v_push m v 0;
+    let n := vec_len m v;
+    line "vec n" (u64 n);
+    let cap := ld32 m (v + vec_cap);
+    line "vec cap" (u64 cap);
+    let s := v_sum m v n 0 0;
+    line "vec sum" s;
+    let back := vec_back32 m v;
+    line "vec back" (u64 back);
+    let pop := vec_pop32 m v;
+    line "vec pop" (u64 pop);
+    let n2 := vec_len m v;
+    line "vec n 2" (u64 n2);
+    vec_resize_zero m v 4 100010;
+    let z := vec_get32 m v 100005;
+    line "vec zero" (u64 z);
+    let cap2 := ld32 m (v + vec_cap);
+    line "vec cap 2" (u64 cap2);
+    let w := stack_alloc m vec_sizeof;
+    vec_ctor m w;
+    vec_push64 m w 1;
+    vec_push64 m w 0x1122334455667788;
+    let more := stack_alloc m 24;
+    st64 m more 5;
+    st64 m (more + 8) 6;
+    st64 m (more + 16) 7;
+    vec_append m w 8 more 3;
+    let wn := vec_len m w;
+    line "vec64 n" (u64 wn);
+    let w1 := vec_get64 m w 1;
+    line "vec64 1" w1;
+    let w4 := vec_get64 m w 4;
+    line "vec64 4" w4;
+    let wpop := vec_pop64 m w;
+    line "vec64 pop" wpop;
+    let wback := vec_back64 m w;
+    line "vec64 back" wback;
+    let ps := stack_alloc m vec_sizeof;
+    vec_ctor m ps;
+    let tmp := stack_alloc m 16;
+    p_push m ps tmp 0;
+    let pn := vec_len m ps;
+    line "vecP n" (u64 pn);
+    let pcap := ld32 m (ps + vec_cap);
+    line "vecP cap" (u64 pcap);
+    let e99 := vec_at m ps 16 99;
+    let b99 := ld32 m (e99 + 4);
+    line "vecP 99 b" (u64 b99);
+    let e50 := vec_at m ps 16 50;
+    let c50 := ld64 m (e50 + 8);
+    line "vecP 50 c" c50;
+    vec_release m v;
+    let cap3 := ld32 m (v + vec_cap);
+    line "vec released" (u64 cap3);
+    vec_reserve m v 4 3;
+    let cap4 := ld32 m (v + vec_cap);
+    line "vec reserve" (u64 cap4);
+    let empty := vec_empty m v;
+    line "vec empty" (b01 empty);
+    let b := stack_alloc m vec_sizeof;
+    vec_ctor m b;
+    b_push m b 0;
+    let b999 := vec_get8 m b 999;
+    line "vec8 999" (u64 b999);
+    let bcap := ld32 m (b + vec_cap);
+    line "vec8 cap" (u64 bcap);
+    vec_clear m b;
+    let bn := vec_len m b;
+    line "vec8 clear" (u64 bn);
+    vec_dtor m b;
+    vec_dtor m ps;
+    vec_dtor m w;
+    vec_dtor m v;
+    stack_release m top
+  )
+
+// ---- pages
+
+let pages : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let gib := 0x40000000;
+    let r := reserve_pages m gib false;
+    line "pages aligned" (r & 4095);
+    st8 m r 1;
+    st8 m (r + gib - 1) 2;
+    st8 m (r + 5000) 3;
+    let a := ld8 m (r + 12345);
+    let b := ld8 m r;
+    let c := ld8 m (r + gib - 1);
+    let d := ld8 m (r + 5000);
+    line "pages read" (u64 a + u64 b + u64 c + u64 d);
+    renew_pages m (r + 100) (gib - 100);
+    let b2 := ld8 m r;
+    let c2 := ld8 m (r + gib - 1);
+    let d2 := ld8 m (r + 5000);
+    line "pages renewed" (u64 b2 + u64 c2 + u64 d2);
+    release_pages m r gib;
+    release_pages m 0 0;
+    let z := reserve_pages m 0 false;
+    let z0 := ld8 m z;
+    line "pages none" (u64 z0);
+    release_pages m z 0
+  )
+
+let map_fill : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t f i h when i ≤ 4096 -> (
+    let k := (u64 i << 32) | u64 i;
+    let p := map64_slot m t k f;
+    let found := ldb m f;
+    let h1 := hash2 m h (b01 found);
+    st32 m p (i * 17);
+    map64_put m t k (i * 19);
+    let mask := ld32 m (t + map64_mask);
+    let h2 := hash2 m h1 (u64 mask);
+    map_fill m t f (i + 1) h2
+  )
+  | _ _ _ _ h -> h
+
+let map_lookup : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t f i h when i ≤ 4096 -> (
+    let k := (u64 i << 32) | u64 i;
+    let a := map64_get m t k 0xffffffff;
+    let b := map64_get m t (k + 1) 0xffffffff;
+    let h1 := hash2 m h (u64 a);
+    let h2 := hash2 m h1 (u64 b);
+    let _ := map64_slot m t k f;
+    let found := ldb m f;
+    let h3 := hash2 m h2 (b01 found);
+    map_lookup m t f (i + 1) h3
+  )
+  | _ _ _ _ h -> h
+
+let map64_test : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let t := stack_alloc m map64_sizeof;
+    let f := stack_alloc m 1;
+    map64_ctor m t;
+    line "map default" (u64 (map64_get m t 9 77));
+    map64_put m t 1 2;
+    line "map auto mask" (u64 (ld32 m (t + map64_mask)));
+    map64_init m t 1;
+    line "map min mask" (u64 (ld32 m (t + map64_mask)));
+    let h := map_fill m t f 1 0;
+    let h2 := map_lookup m t f 1 h;
+    line "map count" (u64 (ld32 m (t + map64_count)));
+    line "map lookups" h2;
+    let slots := ld64 m (t + map64_t);
+    let mask := ld32 m (t + map64_mask);
+    line "map slots" (hash_bytes m slots ((u64 mask + 1) * map64slot_sizeof) 0);
+    map64_clear m t;
+    line "map cleared" (u64 (map64_get m t 0x100000001 123));
+    line "map empty" (u64 (ld32 m (t + map64_count)));
+    map64_dtor m t;
+    stack_release m top
+  )
+
+let pool_classes : mut ram -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m i h when i < 25 -> (
+    let n := pool_bytes_of m i;
+    let a := xmalloc m n;
+    st8 m (a + n - 1) (u8 (i & 255));
+    let v := ld8 m (a + n - 1);
+    let hn := hash2 m h n;
+    let h1 := hash2 m hn (u64 v);
+    xfree m a;
+    let bytes := match i with | 0 -> n | _ -> n - 1;
+    let b := xmalloc m bytes;
+    let h2 := hash2 m h1 (b01 (decide_bool (a = b)));
+    xfree m b;
+    pool_classes m (i + 1) h2
+  )
+  | _ _ h -> h
+
+let pool_test : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    expect_large_file m;
+    let p := xmalloc m 262144;
+    st8 m p 37;
+    st8 m (p + 15) 99;
+    let q := xrealloc m p 16 262145;
+    let a := ld8 m q;
+    let b := ld8 m (q + 15);
+    line "pool grow" (u64 a + u64 b);
+    let r := xmalloc m 262144;
+    line "pool reused" (b01 (decide_bool (r = p)));
+    expect_large_file m;
+    let s := xrealloc m q 16 8;
+    line "pool shrink" (u64 (ld8 m s));
+    xfree m r;
+    xfree m s;
+    let pages := reserve_pages m 4194303 false;
+    line "large page alignment" (pages & 2097151);
+    release_pages m pages 4194303;
+    line "pool classes" (pool_classes m 0 0)
+  )
+
+let group : mut ram -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m 0 -> hashes m
+  | m 1 -> genmap m
+  | m 2 -> idtable m
+  | m 3 -> arena m
+  | m 4 -> vecs m
+  | m 5 -> pages m
+  | m 6 -> map64_test m
+  | m _ -> pool_test m
+
+let run : mut ram -> u32 -> u32 / alloc, state, diverge, log :=
+  | m which -> match with attempt (group m which) with
+    | ok _ -> 0
+    | err (bug s) -> (
+      println "FAILED group ${which}: ${s}";
+      1
+    )
+    | err (declined s) -> (
+      println "FAILED group ${which}: declined: ${s}";
+      1
+    )
+    | err _ -> (
+      println "FAILED group ${which}";
+      1
+    )
+
+let all : mut ram -> exit / alloc, io, state, diverge, log :=
+  | m -> (
+    let failed := run m 0 + run m 1 + run m 2 + run m 3 + run m 4 + run m 5 + run m 6 + run m 7;
+    match failed with
+      | 0 -> success
+      | _ -> failure 1
+  )
+
+let main : () -> exit / alloc, io, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      all m
+    )
+    | err _ -> failure 2

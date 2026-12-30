@@ -1,0 +1,1126 @@
+# Layouts of pluplu's structs as g++ (x86-64) lays them out.
+# Written by scripts/layouts.py. Offsets and sizes are in bytes.
+# A template is listed once per instance; all Vec<T> have the same layout.
+
+Pool  size 262400  (base.cpp:60)
+  +0     8     room                   char*
+  +8     40    mutex                  std::mutex
+  +48    8     used                   size_t
+  +56    200   kept                   Pool::Block*[25]
+  +256   262144 size_of                u8[262144]
+
+Pool::Block  size 8  (base.cpp:63)
+  +0     8     next                   Pool::Block*
+
+Job  size 16  (base.cpp:311)
+  +0     8     next                   std::atomic<long unsigned int>
+  +8     8     end                    uintptr_t
+
+Escape  size 208  (base.h:37)
+  +0     200   at                     jmp_buf
+  +200   8     why                    const char*
+
+Arena  size 48  (base.h:137)
+  +0     8     cur                    u8*
+  +8     8     lim                    u8*
+  +16    8     blks                   Arena::Blk*
+  +24    8     spare                  Arena::Blk*
+  +32    8     blk_size               size_t
+  +40    8     total                  size_t
+
+Arena::Blk  size 16  (base.h:138)
+  +0     8     next                   Arena::Blk*
+  +8     8     size                   size_t
+
+Arena::Mark  size 16  (base.h:161)
+  +0     8     blk                    Arena::Blk*
+  +8     8     cur                    u8*
+
+Vec<T>  size 16  (base.h:168)
+  +0     8     d                      Cell*
+  +8     4     n                      u32
+  +12    4     cap                    u32
+
+Map64  size 16  (base.h:231)
+  +0     8     t                      Map64::Slot*
+  +8     4     mask                   u32
+  +12    4     count                  u32
+
+Map64::Slot  size 16  (base.h:232)
+  +0     8     k                      u64
+  +8     4     v                      u32
+  +12    4     pad                    u32
+
+Str  size 8  (base.h:269)
+  +0     4     len                    u32
+  +4     4     s                      u8[4]
+
+GenMap  size 24  (base.h:279)
+  +0     8     t                      GenMap::Slot*
+  +8     4     mask                   u32
+  +12    4     count                  u32
+  +16    4     gen                    u32
+
+GenMap::Slot  size 16  (base.h:280)
+  +0     8     k                      u64
+  +8     4     gen                    u32
+  +12    4     v                      u32
+
+IdTable  size 24  (base.h:325)
+  +0     8     t                      IdTable::Slot*
+  +8     4     mask                   u32
+  +12    4     count                  u32
+  +16    4     gen                    u32
+
+IdTable::Slot  size 8  (base.h:326)
+  +0     4     gen                    u32
+  +4     4     v                      u32
+
+PowTen  size 16  (bignum.cpp:437)
+  +0     8     d                      u64*
+  +8     8     n                      size_t
+
+BN  size 16  (bignum.h:7)
+  +0     4     n                      u32
+  +4     4     nz                     u32
+  +8     8     d                      u64[1]
+
+WhyCount  size 24  (check.cpp:47)
+  +0     8     why                    const char*
+  +8     8     n                      u64
+  +16    8     ns                     u64
+
+WorkerState  size 1824  (check.cpp:51)
+  +0     4     index                  u32
+  +4     4     at                     u32
+  +8     4     to                     u32
+  +12    1     early                  bool
+  +16    8     usual_steps            u64
+  +24    8     early_n                u64
+  +32    8     early_left             u64
+  +40    8     early_blocks           u64
+  +48    8     records                u64
+  +56    8     record_sum             u64
+  +64    8     K                      RK*
+  +72    8     F                      FK*
+  +80    1     ready                  bool
+  +88    64    kind_ns                u64[8]
+  +152   64    kind_n                 u64[8]
+  +216   8     slowest_ns             u64
+  +224   4     slowest_task           u32
+  +232   1536  why                    WhyCount[64]
+  +1768  4     nwhy                   u32
+  +1776  8     gave_up_ns             u64
+  +1784  8     retry_ns               u64
+  +1792  8     ref_only_n             u64
+  +1800  8     ref_only_ns            u64
+  +1808  8     typed_n                u64
+  +1816  8     typed_ns               u64
+
+BothRow  size 16  (check.cpp:228)
+  +0     1     fast                   std::atomic<unsigned char>
+  +1     1     ref                    std::atomic<unsigned char>
+  +8     8     msg                    const char*
+
+Fresh  size 16  (check.cpp:323)
+  +0     4     task                   u32
+  +4     1     fast                   u8
+  +5     1     ref                    u8
+  +8     8     msg                    const char*
+
+Start  size 16  (check.cpp:662)
+  +0     8     run                    function*
+  +8     8     arg                    void*
+
+Others  size 24  (check.cpp:692)
+  +0     8     attr                   const pthread_attr_t*
+  +8     8     ws                     WorkerState*
+  +16    4     threads                int
+
+One  size 24  (check.cpp:936)
+  +0     8     f                      function*
+  +8     8     arg                    void*
+  +16    4     t                      u32
+
+First  size 32  (check.cpp:957)
+  +0     4     threads                int
+  +8     8     ws                     WorkerState*
+  +16    1     ready                  bool
+  +17    1     searched               bool
+  +24    8     wrong                  const char*
+
+CheckOptions  size 24  (check.h:5)
+  +0     4     threads                int
+  +4     1     verbose                bool
+  +8     8     stack_bytes            size_t
+  +16    8     only                   const char*
+
+Unknown  size 1  (closed.cpp:13)
+
+Cell  size 12  (closed.cpp:26)
+  +0     4     kind                   Kind
+  +4     4     x                      u32
+  +8     4     env                    Id
+
+Numbers  size 64  (closed.cpp:35)
+  +0     48    digits                 Arena
+  +48    16    table                  Vec<(anonymous namespace)::Numbers::Entry>
+
+Numbers::Entry  size 16  (closed.cpp:38)
+  +0     8     value                  const BN*
+  +8     4     moved                  u32
+  +12    4     shift                  u32
+
+Machine  size 1288  (closed.cpp:49)
+  +0     8     k                      FK*
+  +8     32    space                  Vec<(anonymous namespace)::Cell>[2]
+  +40    8     heap                   Vec<(anonymous namespace)::Cell>*
+  +48    128   numbers                Numbers[2]
+  +176   8     nums                   Numbers*
+  +184   16    stack                  Vec<unsigned int>
+  +200   1024  closed                 Machine::Slot[128]
+  +1224  4     list_row               u32
+  +1232  16    prefix                 Vec<unsigned int>
+  +1248  1     indexing               bool
+  +1249  1     try_ranges             bool
+  +1250  1     used_range             bool
+  +1251  1     large_numbers          bool
+  +1252  4     depth                  u32
+  +1256  4     fuel                   u32
+  +1264  8     last                   u64
+  +1272  8     longer                 u64
+  +1280  1     late                   bool
+
+Machine::Slot  size 8  (closed.cpp:58)
+  +0     4     row                    u32
+  +4     4     id                     Id
+
+Val  size 32  (fast.h:89)
+  +0     4     w                      u32
+  +4     4     ty                     u32
+  +8     4     core                   u32
+  +8     4     decl                   u32
+  +8     4     dom                    u32
+  +12    4     corec                  u32
+  +12    4     pass                   u32
+  +12    4     sub                    u32
+  +16    4     cod                    u32
+  +16    4     whnf                   u32
+  +20    4     done                   u32
+  +20    4     unf                    u32
+  +24    4     a                      u32
+  +28    4     b                      u32
+
+HTab  size 24  (fast.h:136)
+  +0     8     t                      HTab::Slot*
+  +8     4     mask                   u32
+  +12    4     count                  u32
+  +16    4     base_cap               u32
+
+HTab::Slot  size 8  (fast.h:137)
+  +0     4     h                      u32
+  +4     4     id                     u32
+
+Tier  size 64  (fast.h:170)
+  +0     8     tab                    u32*
+  +8     4     shift                  u32
+  +12    4     mask                   u32
+  +16    4     base_bits              u32
+  +20    4     count                  u32
+  +24    4     grow_at                u32
+  +28    4     made                   u32
+  +32    8     blocks                 NearLine*
+  +40    4     nblocks                u32
+  +44    4     first                  u32
+  +48    4     n                      u32
+  +52    4     lim                    u32
+  +56    4     end                    u32
+
+FastStats  size 144  (fast.h:190)
+  +0     8     decls                  u64
+  +8     8     accepted               u64
+  +16    8     fallbacks              u64
+  +24    8     resets                 u64
+  +32    8     open_resets            u64
+  +40    8     values                 u64
+  +48    8     opens                  u64
+  +56    8     units                  u64
+  +64    8     evals                  u64
+  +72    8     types                  u64
+  +80    8     checks                 u64
+  +88    8     hits                   u64
+  +96    8     steps                  u64
+  +104   8     probes                 u64
+  +112   8     probes_out             u64
+  +120   8     probe_lost             u64
+  +128   8     thrown                 u64
+  +136   8     waited                 u64
+
+FK  size 16448  (fast.h:219)
+  +0     4     format                 int
+  +4     1     quot_init              bool
+  +8     8     mem                    char*
+  +16    8     near_lines             NearLine*
+  +24    128   tier                   Tier[2]
+  +152   1     modest                 bool
+  +160   8     fsp                    V*
+  +168   8     fbase                  V*
+  +176   8     fend                   V*
+  +184   8     stack_limit            const char*
+  +192   48    arena                  Arena
+  +240   48    names                  Names
+  +288   2208  L                      Levels
+  +2496  16    LP                     Vec<unsigned int>
+  +2512  24    lt                     HTab
+  +2536  16    subs                   Vec<FK::Sub>
+  +2552  24    subt                   HTab
+  +2576  16    canon                  Vec<unsigned int>
+  +2592  24    full                   FK::Places
+  +2616  24    drop                   FK::Places
+  +2640  8     lvc                    FK::LvSlot*
+  +2648  8     named                  FK::NamedSlot*
+  +2656  8     llc                    FK::ListSlot*
+  +2664  8     cvc                    FK::ConstSlot*
+  +2672  16    bigs                   Vec<const BN*>
+  +2688  16    strs                   Vec<const Str*>
+  +2704  24    bigt                   HTab
+  +2728  24    strt                   HTab
+  +2752  8     shut                   FK::Shut*
+  +2760  8     loose                  FK::Loose*
+  +2768  4     loose_mask             u32
+  +2776  8     rds                    FK::RdSlot*
+  +2784  4     rd_mask                u32
+  +2788  4     rd_count               u32
+  +2792  4     rd_depth               u32
+  +2800  16    fars                   Vec<unsigned int>
+  +2816  16    far_stk                Vec<unsigned int>
+  +2832  16    far_part               Vec<unsigned int>
+  +2848  16    far_both               Vec<unsigned int>
+  +2864  24    wide_seen              GenMap
+  +2888  24    widths                 GenMap
+  +2912  8     eq_last                u64*
+  +2920  48    eq_yes                 GenMap[2]
+  +2968  24    eq_no                  GenMap
+  +2992  24    eq_out                 GenMap
+  +3016  48    unit_like              GenMap[2]
+  +3064  24    c_major                GenMap
+  +3088  1     eager_reduce           bool
+  +3096  16    open_ty                Vec<unsigned int>
+  +3112  24    lcount                 GenMap
+  +3136  4     sized_list             V
+  +3144  8     list_size              u64
+  +3152  16    stk                    Vec<unsigned int>
+  +3168  248   wkv                    V[62]
+  +3456  320   gathered               u32[80]
+  +3776  4     hidden_at              u32
+  +3780  4     hidden_n               u32
+  +3784  4     tasks_seen             u32
+  +3792  8     steps                  u64
+  +3800  8     step_limit             u64
+  +3808  8     first_try              u64
+  +3816  8     step_stop              u64
+  +3824  8     step_hard              u64
+  +3832  1     probing                bool
+  +3840  8     run_out                Escape*
+  +3848  1     cut                    bool
+  +3856  56    probe                  ProbeBudget
+  +3912  4     closed_limit           u32
+  +3916  4     open_limit             u32
+  +3920  4     large                  u32
+  +3928  8     why                    const char*
+  +3936  144   st                     FastStats
+  +4080  8     left_out               u64
+  +4088  12288 field_fns              FK::FieldFn[512]
+  +16376 8     field_rows             FK::FieldRow*
+  +16384 1     field_rows_used        bool
+  +16388 4     shown                  V
+
+FK::Sub  size 16  (fast.h:238)
+  +0     8     names                  const u32*
+  +8     4     n                      u32
+  +12    4     list                   u32
+
+FK::Places  size 24  (fast.h:245)
+  +0     4     shut                   u32
+  +4     4     loose                  u32
+  +8     4     level                  u32
+  +12    4     list                   u32
+  +16    4     constant               u32
+  +20    4     equal                  u32
+
+FK::LvSlot  size 16  (fast.h:249)
+  +0     4     gid                    u32
+  +4     4     sub                    u32
+  +8     4     lv                     u32
+  +12    4     used                   u32
+
+FK::NamedSlot  size 16  (fast.h:256)
+  +0     8     key                    u64
+  +8     4     val                    u32
+  +12    4     pad                    u32
+
+FK::ListSlot  size 16  (fast.h:257)
+  +0     8     gl                     const u32*
+  +8     4     sub                    u32
+  +12    4     list                   u32
+
+FK::ConstSlot  size 16  (fast.h:258)
+  +0     8     key                    u64
+  +8     4     val                    u32
+  +12    4     pad                    u32
+
+FK::Shut  size 16  (fast.h:277)
+  +0     8     key                    u64
+  +8     4     val                    u32
+  +12    4     typ                    u32
+
+FK::RdSlot  size 40  (fast.h:294)
+  +0     32    m                      u64[4]
+  +32    4     row                    u32
+  +36    4     far                    u32
+
+FK::FieldFn  size 24  (fast.h:731)
+  +0     8     d                      const Decl*
+  +8     4     arity                  u32
+  +12    4     sname                  u32
+  +16    4     idx                    u32
+
+FK::FieldRow  size 24  (fast.h:743)
+  +0     8     d                      const Decl*
+  +8     4     sname                  u32
+  +12    4     idx                    u32
+  +16    4     row                    u32
+  +20    2     arity                  u16
+  +22    2     lets                   u16
+
+FK::Unsettled  size 8  (fast.h:887)
+  +0     4     t                      V
+  +4     4     s                      V
+
+Context  size 260  (fast_info.cpp:23)
+  +0     4     n                      u32
+  +4     256   ty                     u32[64]
+
+ExportRec  size 48  (implicit.cpp:15)
+  +0     8     S                      RStore*
+  +8     16    rows                   Vec<unsigned int>
+  +24    16    levels                 Vec<unsigned int>
+  +40    4     nnodes                 u32
+  +44    4     nlevels                u32
+
+Missing  size 8  (implicit.cpp:131)
+  +0     4     task                   u32
+  +4     4     name                   u32
+
+CVar  size 16  (level.cpp:510)
+  +0     4     var                    u32
+  +8     8     off                    u64
+
+CNode  size 32  (level.cpp:514)
+  +0     8     cst                    u64
+  +8     24    vars                   std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >
+
+CEntry  size 56  (level.cpp:519)
+  +0     24    path                   std::vector<unsigned int, std::allocator<unsigned int> >
+  +24    32    node                   CNode
+
+Canon  size 64  (level.cpp:524)
+  +0     8     L                      const Levels*
+  +8     8     N                      const Names*
+  +16    24    m                      std::vector<(anonymous namespace)::CEntry, std::allocator<(anonymous namespace)::CEntry> >
+  +40    24    lefts                  std::vector<unsigned int, std::allocator<unsigned int> >
+
+KernelError  size 8  (level.h:11)
+  +0     8     msg                    const char*
+
+Names  size 48  (level.h:19)
+  +0     16    loc                    Vec<NameEnt>
+  +16    16    tab                    Vec<unsigned int>
+  +32    4     mask                   u32
+  +40    8     arena                  Arena*
+
+LEnt  size 16  (level.h:55)
+  +0     4     kind                   u32
+  +4     4     a                      u32
+  +8     4     b                      u32
+  +12    4     info                   u32
+
+Levels  size 2208  (level.h:61)
+  +0     16    v                      Vec<LEnt>
+  +16    16    tab                    Vec<unsigned int>
+  +32    4     mask                   u32
+  +40    8     names                  Names*
+  +48    8     imp                    u32*
+  +56    16    imp_touched            Vec<unsigned int>
+  +72    16    norm                   Vec<unsigned int>
+  +88    2048  answers                Levels::Answer[256]
+  +2136  16    sub_gen                Vec<unsigned int>
+  +2152  16    sub_val                Vec<unsigned int>
+  +2168  4     gen                    u32
+  +2176  8     sub_names              const u32*
+  +2184  8     sub_vals               const Lv*
+  +2192  4     sub_n                  u32
+  +2196  4     zero                   Lv
+  +2200  4     one                    Lv
+
+Levels::Answer  size 8  (level.h:71)
+  +0     4     a                      Lv
+  +4     4     b                      u32
+
+DepGraph  size 96  (order.cpp:176)
+  +0     24    seen                   GenMap
+  +24    16    work                   Vec<unsigned int>
+  +40    16    pool                   Vec<unsigned int>
+  +56    16    color                  Vec<unsigned char>
+  +72    16    path                   Vec<(anonymous namespace)::DepGraph::Frame>
+  +88    1     self_loop              bool
+
+DepGraph::Frame  size 16  (order.cpp:181)
+  +0     4     node                   u32
+  +4     4     begin                  u32
+  +8     4     end                    u32
+  +12    4     pos                    u32
+
+D16  size 17  (prelude.cpp:249)
+  +0     16    b                      u8[16]
+  +16    1     odd                    bool
+
+Fingerprints  size 264  (prelude.cpp:254)
+  +0     24    ememo                  GenMap
+  +24    24    lmemo                  GenMap
+  +48    24    nmemo                  GenMap
+  +72    16    digs                   Vec<D16>
+  +88    24    cmemo                  GenMap
+  +112   16    consts                 Vec<Fingerprints::Const>
+  +128   16    mentions               Vec<unsigned int>
+  +144   24    met                    GenMap
+  +168   24    walked                 GenMap
+  +192   16    work                   Vec<Fingerprints::Frame>
+  +208   24    seen                   GenMap
+  +232   16    todo                   Vec<unsigned int>
+  +248   16    closure                Vec<unsigned int>
+
+Fingerprints::Const  size 60  (prelude.cpp:257)
+  +0     17    name                   D16
+  +17    32    local                  u8[32]
+  +49    1     odd                    bool
+  +52    4     from                   u32
+  +56    4     n                      u32
+
+Fingerprints::Frame  size 8  (prelude.cpp:268)
+  +0     4     e                      u32
+  +4     4     phase                  u32
+
+Pin  size 24  (prelude.cpp:602)
+  +0     8     name                   const char*
+  +8     8     hex                    const char*
+  +16    8     release                const char*
+
+Equations  size 3752  (prelude.cpp:667)
+  +0     3736  K                      RK
+  +3736  4     x                      E
+  +3740  4     y                      E
+  +3744  4     zero                   E
+  +3748  4     succ                   E
+
+Prelude  size 60  (prelude.h:38)
+  +0     1     nat_ok                 bool
+  +4     4     native                 u32
+  +8     1     str                    u8
+  +9     1     bytes                  u8
+  +10    1     str_by_oflist          bool
+  +11    1     str_expand             bool
+  +12    1     bytes_data             bool
+  +13    1     ba_size                bool
+  +14    1     ba_get                 bool
+  +16    4     ball_lt                u32
+  +20    4     dec_intro              u32
+  +24    4     list_length            u32
+  +28    4     list_concat            u32
+  +32    4     list_set               u32
+  +36    4     list_get_d             u32
+  +40    4     list_elem              u32
+  +44    4     beq                    u32
+  +48    4     list_get               u32
+  +52    4     list_get_fin           u32
+  +56    4     fin_mk                 u32
+
+ProbeBudget  size 56  (probe.h:16)
+  +0     8     START                  u64
+  +8     8     SHORT                  u64
+  +16    8     EARN16                 u64
+  +24    8     limit                  u64
+  +32    8     lost                   u64
+  +40    8     inside                 u64
+  +48    8     steps0                 u64
+
+ParseError  size 1  (reader.cpp:39)
+
+KeyName  size 16  (reader.cpp:103)
+  +0     8     s                      const char*
+  +8     1     k                      Key
+
+KeyTable  size 616  (reader.cpp:128)
+  +0     468   start                  u8[18][26]
+  +468   74    next                   u8[74]
+  +542   74    len                    u8[74]
+
+CopyTable  size 24  (reader.cpp:180)
+  +0     8     slot                   std::atomic<long unsigned int>*
+  +8     8     mask                   u64
+  +16    8     bytes                  size_t
+
+ListTable  size 16  (reader.cpp:220)
+  +0     8     slot                   std::atomic<unsigned int const*>*
+  +8     8     mask                   u64
+
+Parts  size 40  (reader.cpp:305)
+  +0     4     ca                     u32
+  +4     4     cb                     u32
+  +8     4     cc                     u32
+  +12    4     inner                  u32
+  +16    8     x                      u64
+  +24    8     y                      u64
+  +32    8     z                      u64
+
+Chunk  size 176  (reader.cpp:714)
+  +0     3     known                  bool[3]
+  +4     12    first                  u32[3]
+  +16    12    next                   u32[3]
+  +28    12    pend                   u32[3]
+  +40    12    from                   std::atomic<unsigned int>[3]
+  +52    4     upto                   std::atomic<unsigned int>
+  +56    16    decls                  Vec<Decl>
+  +72    16    tasks                  Vec<Task>
+  +88    16    lets                   Vec<long unsigned int>
+  +104   16    crefs                  Vec<long unsigned int>
+  +120   4     row_base               u32
+  +128   16    twins                  Vec<long unsigned int>
+  +144   16    late                   Vec<unsigned int>
+  +160   8     lines                  u64
+  +168   1     failed                 bool
+  +169   1     bare                   bool
+  +170   1     quot                   bool
+
+Worker  size 656  (reader.cpp:801)
+  +0     48    arena                  Arena
+  +48    8     reader                 Reader*
+  +56    16    buf                    Vec<unsigned char>
+  +72    16    sbuf                   Vec<unsigned char>
+  +88    16    list                   Vec<unsigned int>
+  +104   16    dtypes                 Vec<Decl>
+  +120   16    dctors                 Vec<Decl>
+  +136   16    drecs                  Vec<Decl>
+  +152   16    ext                    Vec<unsigned int>
+  +168   8     ck                     Chunk*
+  +176   8     data_end               const u8*
+  +184   1     at_file_end            bool
+  +188   4     depth                  int
+  +192   4     within                 int
+  +200   8     parsed_for             double
+  +208   4     claimed                u32
+  +212   4     others_from            u32
+  +216   4     seen                   u32
+  +220   4     unfinished             u32
+  +224   4     nfresh                 u32
+  +228   128   fresh_id               u32[32]
+  +360   256   fresh_hash             u64[32]
+  +616   8     p                      const u8*
+  +624   8     e                      const u8*
+  +632   16    keys                   Vec<const Str*>
+  +648   1     in_header              bool
+
+Worker::Parsed  size 64  (reader.cpp:1430)
+  +0     1     pl                     Payload
+  +4     4     tag                    u32
+  +8     4     a                      u32
+  +12    4     b                      u32
+  +16    4     c                      u32
+  +20    4     flags                  u32
+  +24    4     lname                  u32
+  +28    4     nkind                  u32
+  +32    8     s                      const u8*
+  +40    8     sn                     size_t
+  +48    4     list_at                u32
+  +52    4     list_n                 u32
+  +56    1     copied                 bool
+
+Worker::D  size 104  (reader.cpp:1560)
+  +0     64    d                      Decl
+  +64    4     seen                   u32
+  +68    4     all_at                 u32
+  +72    4     all_n                  u32
+  +76    4     lps_at                 u32
+  +80    4     lps_n                  u32
+  +84    4     ctors_at               u32
+  +88    4     ctors_n                u32
+  +92    4     rules_at               u32
+  +96    4     rules_n                u32
+
+Lit@reader.cpp  size 72  (reader.cpp:2089)
+  +0     32    v                      u64[4]
+  +32    32    m                      u64[4]
+  +64    4     n                      u32
+
+Spare  size 16  (reader.cpp:3043)
+  +0     8     at                     u8*
+  +8     8     end                    u8*
+
+Feed  size 224  (reader.cpp:3066)
+  +0     4     fd                     int
+  +4     4     direct                 int
+  +8     8     map                    char*
+  +16    8     size                   u64
+  +24    8     nchunks                u64
+  +32    4     nthreads               u32
+  +36    4     nslots                 u32
+  +40    8     slots                  Feed::Slot*
+  +48    8     next_read              std::atomic<long unsigned int>
+  +56    8     next_take              std::atomic<long unsigned int>
+  +64    40    mutex                  pthread_mutex_t
+  +104   48    news                   pthread_cond_t
+  +152   4     waiting                u32
+  +160   8     waited                 double
+  +168   8     no_room                double
+  +176   8     nhere                  std::atomic<long unsigned int>
+  +184   8     last_at                double
+  +192   1     stopped                bool
+  +200   24    threads                std::vector<long unsigned int, std::allocator<long unsigned int> >
+
+Feed::Slot  size 128  (reader.cpp:3072)
+  +0     8     text                   u8*
+  +8     8     from                   u64
+  +16    8     have                   size_t
+  +24    8     holds                  std::atomic<long unsigned int>
+  +32    8     next                   u64
+  +40    48    vacant                 pthread_cond_t
+
+Reader  size 504  (reader.cpp:3277)
+  +0     4     fd                     int
+  +8     8     size                   u64
+  +16    8     nchunks                u64
+  +24    8     chunks                 Chunk*
+  +32    8     next_chunk             std::atomic<long unsigned int>
+  +40    1     failed                 std::atomic<bool>
+  +48    24    workers                std::vector<(anonymous namespace)::Worker*, std::allocator<(anonymous namespace)::Worker*> >
+  +72    8     parsed                 std::atomic<unsigned char>*
+  +80    8     nfit                   std::atomic<long unsigned int>
+  +88    8     next_settle            std::atomic<long unsigned int>
+  +96    1     fitting                std::atomic_flag
+  +100   12    run                    u32[3]
+  +112   8     misfit                 const char*
+  +120   8     nlate                  std::atomic<long unsigned int>
+  +128   8     begun                  std::atomic<long unsigned int>
+  +136   4     starts                 std::atomic<unsigned int>
+  +144   24    tables                 Reader::Pieces
+  +168   24    rows                   Reader::Pieces
+  +192   8     names_there            u64
+  +200   8     rows_there             u64
+  +208   4     rows_met               std::atomic<unsigned int>
+  +212   1     cold                   bool
+  +213   1     some_there             bool
+  +214   1     look_first             bool
+  +216   224   feed                   Feed
+  +440   8     meanwhile              const Meanwhile*
+  +448   1     in_table               bool
+  +449   1     declared_twice         bool
+  +456   8     nplaced                std::atomic<long unsigned int>
+  +464   1     placing                std::atomic_flag
+  +468   4     ndecls                 u32
+  +472   4     ntasks                 u32
+  +480   8     nlets                  u64
+  +488   8     ncrefs                 u64
+  +496   4     ready                  std::atomic<unsigned int>
+  +500   4     nparsing               std::atomic<unsigned int>
+
+Reader::Piece  size 24  (reader.cpp:3380)
+  +0     8     p                      u8*
+  +8     8     bytes                  size_t
+  +16    4     made                   u32
+
+Reader::Pieces  size 24  (reader.cpp:3381)
+  +0     8     d                      Reader::Piece*
+  +8     4     n                      u32
+  +12    4     cap                    u32
+  +16    4     next                   std::atomic<unsigned int>
+  +20    4     whole                  std::atomic<unsigned int>
+
+Done  size 16  (reader.cpp:3677)
+  +0     8     r                      Reader*
+  +8     8     ci                     u64
+
+FVarDecl  size 20  (ref.h:15)
+  +0     4     type                   E
+  +4     4     value                  E
+  +8     4     name_info              u32
+  +12    4     run                    u32
+  +16    4     at                     u32
+
+Lit  size 24  (ref.h:23)
+  +0     4     kind                   u32
+  +4     4     pad                    u32
+  +8     8     p                      void*
+  +16    8     h                      u64
+
+NeedNames  size 1  (ref.h:31)
+
+OutOfFuel  size 1  (ref.h:34)
+
+RStore  size 2744  (ref.h:40)
+  +0     48    arena                  Arena
+  +48    48    names                  Names
+  +96    2208  lv                     Levels
+  +2304  16    n                      Vec<Node>
+  +2320  16    first_app              Vec<unsigned int>
+  +2336  24    cons                   IdTable
+  +2360  1     names_matter           bool
+  +2368  16    cls                    Vec<unsigned int>
+  +2384  16    let_name               Vec<unsigned int>
+  +2400  24    cons_cls               IdTable
+  +2424  16    lpool                  Vec<unsigned int>
+  +2440  24    lcons                  IdTable
+  +2464  16    lits                   Vec<Lit>
+  +2480  24    litcons                IdTable
+  +2504  16    fvars                  Vec<FVarDecl>
+  +2520  24    imp                    GenMap
+  +2544  24    memo_inst              GenMap
+  +2568  24    memo_lift              GenMap
+  +2592  24    memo_lower             GenMap
+  +2616  24    memo_abs               GenMap
+  +2640  24    memo_lp                GenMap
+  +2664  24    memo_has               GenMap
+  +2688  8     sub                    const E*
+  +2696  4     sub_n                  u32
+  +2700  4     sub_start              u32
+  +2704  1     sub_rev                bool
+  +2708  4     shift_start            u32
+  +2712  4     shift_d                u32
+  +2716  4     abs_run                u32
+  +2720  4     abs_n                  u32
+  +2724  4     has_idx                u32
+  +2728  4     most                   u32
+  +2736  8     when_long              function*
+
+RStore::Binders  size 32  (ref.h:181)
+  +0     16    fv                     Vec<unsigned int>
+  +16    16    types                  Vec<unsigned int>
+
+Overlay  size 40  (ref.h:222)
+  +0     16    ds                     Vec<const Decl*>
+  +16    24    by_name                GenMap
+
+RK  size 3736  (ref.h:246)
+  +0     2744  S                      RStore
+  +2744  4     format                 int
+  +2748  4     cur_task               u32
+  +2752  1     cur_is_block           bool
+  +2756  4     cur_block              u32
+  +2760  24    hidden                 GenMap
+  +2784  4     typed                  u32
+  +2792  8     env                    Overlay*
+  +2800  40    ov_main                Overlay
+  +2840  1     quot_init              bool
+  +2841  1     saw_forward_ref        bool
+  +2842  1     early                  bool
+  +2844  20    marks                  RK::BlockNames
+  +2864  48    c_infer                GenMap[2]
+  +2912  24    c_whnf_core            GenMap
+  +2936  24    c_whnf                 GenMap
+  +2960  24    c_success              GenMap
+  +2984  24    c_unequal              GenMap
+  +3008  24    c_failure              GenMap
+  +3032  24    c_unfold               GenMap
+  +3056  24    c_unit_like            GenMap
+  +3080  24    c_major                GenMap
+  +3104  24    c_rule                 GenMap
+  +3128  4     sized_list             E
+  +3136  8     list_size              u64
+  +3144  1     eager_reduce           bool
+  +3152  8     fuel                   u64
+  +3160  1     check_lparams          bool
+  +3168  8     lparams                const u32*
+  +3176  4     nlparams               u32
+  +3184  16    stk                    Vec<unsigned int>
+  +3200  16    lstk                   Vec<unsigned int>
+  +3216  384   wkc                    E[96]
+  +3600  40    ov_new                 Overlay
+  +3640  40    ov_tmp                 Overlay
+  +3680  24    c_visit                GenMap
+  +3704  24    c_replace              GenMap
+  +3728  8     failed_decl            const Decl*
+
+RK::BlockNames  size 20  (ref.h:270)
+  +0     4     nested                 u32
+  +4     4     outParam               u32
+  +8     4     semiOutParam           u32
+  +12    4     optParam               u32
+  +16    4     autoParam              u32
+
+RK::Lambdas  size 48  (ref.h:314)
+  +0     16    doms                   Vec<unsigned int>
+  +16    16    fvs                    Vec<unsigned int>
+  +32    8     lps                    const u32*
+  +40    4     nlps                   u32
+
+Ind  size 248  (ref_ind.cpp:11)
+  +0     8     K                      RK*
+  +8     8     S                      RStore*
+  +16    8     D                      IndDecl*
+  +24    16    en_params              Vec<unsigned int>
+  +40    16    aux_expr               Vec<unsigned int>
+  +56    16    aux_name               Vec<unsigned int>
+  +72    16    lvls                   Vec<unsigned int>
+  +88    4     next_idx               u32
+  +92    1     classic                bool
+  +96    4     nnested                u32
+  +104   16    nindices               Vec<unsigned int>
+  +120   4     result_level           Lv
+  +124   1     is_not_zero            bool
+  +125   1     impred                 bool
+  +126   1     large_elim             bool
+  +127   1     K_target               bool
+  +128   16    params                 Vec<unsigned int>
+  +144   16    ind_cnsts              Vec<unsigned int>
+  +160   16    has_projs              Vec<unsigned char>
+  +176   16    has_eta                Vec<unsigned char>
+  +192   4     elim_level             Lv
+  +200   16    rec_infos              Vec<(anonymous namespace)::Ind::RecInfo>
+  +216   16    idx_flat               Vec<unsigned int>
+  +232   16    minor_flat             Vec<unsigned int>
+
+Ind::RecInfo  size 24  (ref_ind.cpp:402)
+  +0     4     C                      E
+  +4     4     major                  E
+  +8     4     i0                     u32
+  +12    4     ni                     u32
+  +16    4     m0                     u32
+  +20    4     nm                     u32
+
+IT  size 24  (ref_ind.h:5)
+  +0     4     name                   u32
+  +4     4     type                   E
+  +8     4     c0                     u32
+  +12    4     nc                     u32
+  +16    1     impred                 bool
+  +17    1     is_k                   bool
+  +18    1     projs                  bool
+  +19    1     eta                    bool
+  +20    1     large                  bool
+  +21    1     is_rec_hint            bool
+  +22    1     reflexive_hint         bool
+
+IndDecl  size 64  (ref_ind.h:13)
+  +0     8     lps                    const u32*
+  +8     4     nlp                    u32
+  +12    4     nparams                u32
+  +16    16    types                  Vec<IT>
+  +32    16    cname                  Vec<unsigned int>
+  +48    16    ctype                  Vec<unsigned int>
+
+Sha256  size 112  (sha256.h:5)
+  +0     32    h                      u32[8]
+  +32    64    buf                    u8[64]
+  +96    8     total                  u64
+  +104   4     fill                   u32
+
+Node  size 16  (store.h:51)
+  +0     4     w                      u32
+  +4     4     a                      u32
+  +8     4     b                      u32
+  +12    4     c                      u32
+
+Row  size 24  (store.h:60)
+  +0     4     w                      u32
+  +4     4     a                      u32
+  +8     4     b                      u32
+  +12    4     c                      u32
+  +16    4     hi                     u32
+  +20    4     rep                    u32
+
+NameEnt  size 16  (store.h:86)
+  +0     4     pre                    u32
+  +4     4     len_kind               u32
+  +8     8     num                    u64
+  +8     8     str                    const u8*
+
+LevelEnt  size 12  (store.h:98)
+  +0     4     kind                   u32
+  +4     4     a                      u32
+  +8     4     b                      u32
+
+Decl  size 64  (store.h:119)
+  +0     4     name                   u32
+  +4     4     type                   u32
+  +8     4     value                  u32
+  +12    4     nlp                    u32
+  +16    8     lps                    const u32*
+  +24    1     kind                   u8
+  +25    1     safety                 u8
+  +26    1     hint                   u8
+  +27    1     flags                  u8
+  +28    4     height                 u32
+  +32    4     task                   u32
+  +36    4     n1                     u32
+  +40    4     n2                     u32
+  +44    4     n3                     u32
+  +48    4     n4                     u32
+  +56    8     ext                    const u32*
+
+Task  size 28  (store.h:153)
+  +0     4     first                  u32
+  +4     4     ntypes                 u32
+  +8     4     nctors                 u32
+  +12    4     nrecs                  u32
+  +16    4     rows_end               u32
+  +20    1     kind                   u8
+  +21    1     careful                u8
+  +22    1     large                  u8
+  +23    1     begun                  u8
+  +24    1     early                  u8
+
+Rows  size 8  (store.h:186)
+  +0     8     p                      Row*
+
+Store  size 176  (store.h:199)
+  +0     8     nodes                  Rows
+  +8     4     nnodes                 u32
+  +12    4     node_cap               u32
+  +16    8     names                  NameEnt*
+  +24    4     nnames                 u32
+  +28    4     name_cap               u32
+  +32    8     levels                 LevelEnt*
+  +40    4     nlevels                u32
+  +44    4     level_cap              u32
+  +48    8     level_flags            u8*
+  +56    8     decls                  Decl*
+  +64    4     ndecls                 u32
+  +72    8     tasks                  Task*
+  +80    4     ntasks                 u32
+  +84    1     bare_blocks            bool
+  +85    1     has_quot               std::atomic<bool>
+  +88    4     decl_cap               u32
+  +96    8     decl_of_name           u32*
+  +104   4     format                 int
+  +108   1     dup_names              bool
+  +112   8     name_index             u64*
+  +120   4     name_index_mask        u32
+  +128   8     lets                   u64*
+  +136   4     nlets                  u32
+  +144   8     crefs                  u64*
+  +152   8     ncrefs                 u64
+  +160   8     file_size              u64
+  +168   8     nlines                 u64
+
+Meanwhile  size 16  (store.h:242)
+  +0     8     run                    function*
+  +8     8     step                   function*
+
+MemoryCounts  size 48  (store.h:254)
+  +0     8     given                  u64
+  +8     8     refused                u64
+  +16    8     searches               u64
+  +24    8     reclaims               u64
+  +32    8     user                   double
+  +40    8     system                 double
+
+Times  size 216  (store.h:263)
+  +0     8     bytes                  u64
+  +8     1     from_disk              bool
+  +16    8     last_chunk             double
+  +24    8     read                   double
+  +32    8     disk                   double
+  +40    8     room                   double
+  +48    8     parse                  double
+  +56    8     lone                   double
+  +64    8     clock                  double
+  +72    8     early                  u64
+  +80    48    at_first               MemoryCounts
+  +128   48    when_read              MemoryCounts
+  +176   8     free_at_first          u64
+  +184   8     ready_at_first         long int
+  +192   4     there                  u32
+  +196   4     looks                  u32
+  +200   8     rows                   u64
+  +208   8     rows_large             u64
+
+vec::Order  size 2048  (vec.h:27)
+  +0     2048  v                      u8[256][8]
+
+vec::Shift  size 576  (vec.h:54)
+  +0     288   from                   u32[9][8]
+  +288   288   stay                   u32[9][8]
+
+vec::Kept  size 64  (vec.h:241)
+  +0     64    w                      u32[16]
+
+vec::Half  size 32  (vec.h:384)
+  +0     32    q                      u64[4]
+
+vec::Key  size 64  (vec.h:387)
+  +0     32    lo                     vec::Half
+  +32    32    hi                     vec::Half
+
+WellKnown  size 248  (wk.h:35)
+  +0     4     Nat                    u32
+  +4     4     Nat_zero               u32
+  +8     4     Nat_succ               u32
+  +12    4     Nat_add                u32
+  +16    4     Nat_sub                u32
+  +20    4     Nat_mul                u32
+  +24    4     Nat_pow                u32
+  +28    4     Nat_gcd                u32
+  +32    4     Nat_mod                u32
+  +36    4     Nat_div                u32
+  +40    4     Nat_beq                u32
+  +44    4     Nat_ble                u32
+  +48    4     Nat_land               u32
+  +52    4     Nat_lor                u32
+  +56    4     Nat_xor                u32
+  +60    4     Nat_shiftLeft          u32
+  +64    4     Nat_shiftRight         u32
+  +68    4     Bool                   u32
+  +72    4     Bool_true              u32
+  +76    4     Bool_false             u32
+  +80    4     String                 u32
+  +84    4     ByteArray              u32
+  +88    4     ByteArray_size         u32
+  +92    4     ByteArray_getAsNat     u32
+  +96    4     Array_mk               u32
+  +100   4     List_cons              u32
+  +104   4     List_nil               u32
+  +108   4     UInt8                  u32
+  +112   4     UInt8_ofNat            u32
+  +116   4     Decidable_decide       u32
+  +120   4     eagerReduce            u32
+  +124   4     Quot                   u32
+  +128   4     Quot_mk                u32
+  +132   4     Quot_lift              u32
+  +136   4     Quot_ind               u32
+  +140   4     Eq                     u32
+  +144   4     Eq_refl                u32
+  +148   4     nested                 u32
+  +152   4     dontcare               u32
+  +156   4     u                      u32
+  +160   4     v                      u32
+  +164   4     rec                    u32
+  +168   4     motive                 u32
+  +172   4     t                      u32
+  +176   4     a                      u32
+  +180   4     String_mk              u32
+  +184   4     String_ofList          u32
+  +188   4     Char                   u32
+  +192   4     Char_ofNat             u32
+  +196   4     List                   u32
+  +200   4     Array                  u32
+  +204   4     outParam               u32
+  +208   4     semiOutParam           u32
+  +212   4     optParam               u32
+  +216   4     autoParam              u32
+  +220   4     alpha                  u32
+  +224   4     beta                   u32
+  +228   4     r                      u32
+  +232   4     f                      u32
+  +236   4     b                      u32
+  +240   4     q                      u32
+  +244   4     mk                     u32
+

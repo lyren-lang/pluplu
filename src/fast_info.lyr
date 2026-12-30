@@ -1,0 +1,623 @@
+// Port of pluplu's fast_info.cpp.
+// A function whose body fails with todo is not ported yet.
+let env.package.base.(populate_pages, renew_pages, reserve_pages)
+let env.package.const_base_h.(none_)
+let env.package.const_closed.(row)
+let env.package.const_fast_h.(
+  ci_args, ci_arity_shift, ci_data, ci_known, ci_native, ci_proof, ci_prop, ci_type, type_,
+)
+let env.package.const_fast_info.(data, prop, unknown_)
+let env.package.const_store_h.(
+  dk_ctor, dk_def, dk_induct, hi_more, safe, sup_bits, sup_known, sup_ovf, t_app, t_lam, t_mdata, t_pi,
+  t_sort,
+)
+let env.package.fast_eval.(may_be_native)
+let env.package.globals.(gv_const_info_table, gv_g, gv_info_table_table)
+let env.package.lay_fast_info.(context_n, context_sizeof, context_ty)
+let env.package.lay_store_h.(
+  decl_ext, decl_kind, decl_lps, decl_n3, decl_name, decl_nlp, decl_safety, decl_sizeof, decl_type,
+  decl_value, levelent_a, levelent_b, levelent_kind, levelent_sizeof, row_a, row_b, row_hi, row_w,
+  store_decl_cap, store_decls, store_levels, store_ndecls, store_nnames, store_nodes,
+)
+let env.package.machine.(
+  ctz64, div64, escape, ld32, ld64, ld8, ram, st32, st64, stack_alloc, stack_release, stack_top,
+)
+let env.package.store_h.(const_levels, node_sup, node_tag, rows_at, store_decl_at)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u32, u64)
+
+// MAX_BINDERS (fast_info.cpp:21)
+let max_binders : u32 := 64
+
+// void Context::Context()  (fast_info.cpp:23)
+let {pub} context_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> st32 m (self + context_n) 0
+
+// u32 tag_of(u32 row)  (fast_info.cpp:28)
+let {pub} tag_of : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m row -> (
+    let n := rows_at m (gv_g + store_nodes) (u64 row);
+    let w := ld32 m (n + row_w);
+    node_tag m w
+  )
+
+// u32 strip(u32 row)  (fast_info.cpp:30)
+let {pub} fast_info_strip : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m row -> (
+    let t := tag_of m row;
+    match decide_bool (t = t_mdata) with
+      | false -> row
+      | true -> (
+        let n := rows_at m (gv_g + store_nodes) (u64 row);
+        let a := ld32 m (n + row_a);
+        fast_info_strip m a
+      )
+  )
+
+// const Decl* safe_decl(u32 name)  (fast_info.cpp:35)
+let {pub} fast_info_safe_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    let di := match name < nnames with
+      | true -> store_decl_at m gv_g name
+      | false -> none_;
+    match decide_bool (di = none_) with
+      | true -> 0
+      | false -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let d := decls + u64 di * decl_sizeof;
+        let safety := ld8 m (d + decl_safety);
+        match decide_bool (safety = safe) with
+          | true -> d
+          | false -> 0
+      )
+  )
+
+// Is the level zero (PROP) or never zero (DATA)? The parameters of `of` stand
+// for the levels in `ls`; any other parameter may be anything.
+// Class level_class(u32 l, const Decl* of, const u32* ls, int fuel)  (fast_info.cpp:44)
+let {pub} level_class : mut ram -> u32 -> u64 -> u64 -> i32 -> u32 / alloc, state, diverge, fail escape :=
+  | _ _ _ _ 0 -> unknown_
+  | m l of ls fuel -> (
+    let levels := ld64 m (gv_g + store_levels);
+    let e := levels + u64 l * levelent_sizeof;
+    let kind := ld32 m (e + levelent_kind);
+    match kind with
+      | 0 -> prop    // L_ZERO
+      | 1 -> data    // L_SUCC
+      | 2 -> (       // L_MAX
+        let a := ld32 m (e + levelent_a);
+        let x := level_class m a of ls (fuel - 1);
+        let b := ld32 m (e + levelent_b);
+        let y := level_class m b of ls (fuel - 1);
+        match decide_bool (x = data) ∨ decide_bool (y = data) with
+          | true -> data
+          | false -> (
+            match decide_bool (x = prop) ∧ decide_bool (y = prop) with
+              | true -> prop
+              | false -> unknown_
+          )
+      )
+      | 3 -> (       // L_IMAX
+        let b := ld32 m (e + levelent_b);
+        level_class m b of ls (fuel - 1)
+      )
+      | 4 -> (       // L_PARAM
+        match decide_bool (of = 0) ∨ decide_bool (ls = 0) with
+          | true -> unknown_
+          | false -> (
+            let n := ld32 m ls;
+            let nlp := ld32 m (of + decl_nlp);
+            match decide_bool (n = nlp) with
+              | false -> unknown_
+              | true -> level_class_param m e of ls fuel 0
+          )
+      )
+      | _ -> unknown_
+  )
+
+// the loop over the parameters of `of`  (fast_info.cpp:58-60)
+let level_class_param : mut ram -> u64 -> u64 -> u64 -> i32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m e of ls fuel i -> (
+    let nlp := ld32 m (of + decl_nlp);
+    match i < nlp with
+      | false -> unknown_
+      | true -> (
+        let lps := ld64 m (of + decl_lps);
+        let lp := ld32 m (lps + u64 i * 4);
+        let a := ld32 m (e + levelent_a);
+        match decide_bool (lp = a) with
+          | true -> (
+            let l := ld32 m (ls + u64 (1 + i) * 4);
+            level_class m l 0 0 (fuel - 1)
+          )
+          | false -> level_class_param m e of ls fuel (i + 1)
+      )
+  )
+
+// the loop of former_class over the binders  (fast_info.cpp:68-71)
+let former_class_binders : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m type_ k -> (
+    match k with
+      | 0 -> (type_, k)
+      | _ -> (
+        let t := tag_of m type_;
+        match decide_bool (t = t_pi) with
+          | false -> (type_, k)
+          | true -> (
+            let n := rows_at m (gv_g + store_nodes) (u64 type_);
+            let b := ld32 m (n + row_b);
+            let s := fast_info_strip m b;
+            former_class_binders m s (k - 1)
+          )
+      )
+  )
+
+// Something of this type, given m arguments: if that is a type, which?
+// Class former_class(u32 type, u32 m, const Decl* of, const u32* ls)  (fast_info.cpp:66)
+let {pub} former_class : mut ram -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m type_ k of ls -> (
+    let s := fast_info_strip m type_;
+    let (t, left_) := former_class_binders m s k;
+    match left_ with
+      | 0 -> (
+        let tg := tag_of m t;
+        match decide_bool (tg = t_sort) with
+          | false -> unknown_
+          | true -> (
+            let n := rows_at m (gv_g + store_nodes) (u64 t);
+            let a := ld32 m (n + row_a);
+            level_class m a of ls 16
+          )
+      )
+      | _ -> unknown_
+  )
+
+// the loop of type_class over the binders  (fast_info.cpp:80-89). The first of
+// the result is false if there was no room for one more.
+let type_class_binders : mut ram -> u32 -> u64 -> (bool, u32) / alloc, state, diverge, fail escape :=
+  | m row ctx -> (
+    let s := fast_info_strip m row;
+    let t := tag_of m s;
+    match decide_bool (t = t_pi) with
+      | false -> (true, s)
+      | true -> (
+        let k := ld32 m (ctx + context_n);
+        match decide_bool (k = max_binders) with
+          | true -> (false, s)
+          | false -> (
+            let n := rows_at m (gv_g + store_nodes) (u64 s);
+            let a := ld32 m (n + row_a);
+            st32 m (ctx + context_ty + u64 k * 4) a;
+            st32 m (ctx + context_n) (k + 1);
+            let b := ld32 m (n + row_b);
+            type_class_binders m b ctx
+          )
+      )
+  )
+
+// the loop down the applications  (fast_info.cpp:94-97)
+let type_class_apps : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m row k -> (
+    let t := tag_of m row;
+    match decide_bool (t = t_app) with
+      | false -> (row, k)
+      | true -> (
+        let n := rows_at m (gv_g + store_nodes) (u64 row);
+        let a := ld32 m (n + row_a);
+        let s := fast_info_strip m a;
+        type_class_apps m s (k + 1)
+      )
+  )
+
+// the loop down the constructor's binders  (fast_info.cpp:113-116)
+let type_class_field : mut ram -> u32 -> u64 -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m t k -> (
+    match k with
+      | 0 -> (t, k)
+      | _ -> (
+        let tg := tag_of m t;
+        match decide_bool (tg = t_pi) with
+          | false -> (t, k)
+          | true -> (
+            let n := rows_at m (gv_g + store_nodes) (u64 t);
+            let b := ld32 m (n + row_b);
+            let s := fast_info_strip m b;
+            type_class_field m s (k - 1)
+          )
+      )
+  )
+
+// A field that is a type: its own type in the constructor's.  (fast_info.cpp:105-119)
+let type_class_proj : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m h k -> (
+    let name := ld32 m (h + row_a);
+    let s := fast_info_safe_decl m name;
+    match s with
+      | 0 -> unknown_
+      | _ -> (
+        let skind := ld8 m (s + decl_kind);
+        match decide_bool (skind = dk_induct) with
+          | false -> unknown_
+          | true -> (
+            let ext := ld64 m (s + decl_ext);
+            let first := ld32 m ext;
+            let ctors := ext + 4 + u64 first * 4;
+            let count := ld32 m ctors;
+            let c := match count with
+              | 1 -> (
+                let cname := ld32 m (ctors + 4);
+                fast_info_safe_decl m cname
+              )
+              | _ -> 0;
+            match c with
+              | 0 -> unknown_
+              | _ -> type_class_ctor m h c k
+          )
+      )
+  )
+
+// (fast_info.cpp:110-118)
+let type_class_ctor : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m h c k -> (
+    let ckind := ld8 m (c + decl_kind);
+    match decide_bool (ckind = dk_ctor) with
+      | false -> unknown_
+      | true -> (
+        let ty := ld32 m (c + decl_type);
+        let t0 := fast_info_strip m ty;
+        let n3 := ld32 m (c + decl_n3);
+        let hb := ld32 m (h + row_b);
+        let (t, left_) := type_class_field m t0 (u64 n3 + u64 hb);
+        match left_ with
+          | 0 -> (
+            let tg := tag_of m t;
+            match decide_bool (tg = t_pi) with
+              | false -> unknown_
+              | true -> (
+                let n := rows_at m (gv_g + store_nodes) (u64 t);
+                let a := ld32 m (n + row_a);
+                former_class m a k 0 0
+              )
+          )
+          | _ -> unknown_
+      )
+  )
+
+// the else branch of type_class: an application of a head  (fast_info.cpp:93-121)
+let type_class_head : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m row0 ctx -> (
+    let (row, k) := type_class_apps m row0 0;
+    let h := rows_at m (gv_g + store_nodes) (u64 row);
+    let w := ld32 m (h + row_w);
+    let tg := node_tag m w;
+    let a := ld32 m (h + row_a);
+    let cn := ld32 m (ctx + context_n);
+    match tg with
+      | 2 -> (       // T_CONST
+        let d := fast_info_safe_decl m a;
+        match d with
+          | 0 -> unknown_
+          | _ -> (
+            let ty := ld32 m (d + decl_type);
+            let ls := const_levels m h;
+            former_class m ty k d ls
+          )
+      )
+      | 0 -> (       // T_BVAR
+        match a < cn with
+          | false -> unknown_
+          | true -> (
+            let ty := ld32 m (ctx + context_ty + u64 (cn - 1 - a) * 4);
+            former_class m ty k 0 0
+          )
+      )
+      | 7 -> type_class_proj m h k    // T_PROJ
+      | _ -> unknown_
+  )
+
+// Of a type that stands in this context.
+// Class type_class(u32 row, Context* ctx)  (fast_info.cpp:77)
+let {pub} type_class : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m row ctx -> (
+    let n0 := ld32 m (ctx + context_n);
+    let (room, body) := type_class_binders m row ctx;
+    match room with
+      | false -> (
+        st32 m (ctx + context_n) n0;
+        unknown_
+      )
+      | true -> (
+        let tg := tag_of m body;
+        let r := match decide_bool (tg = t_sort) with
+          | true -> data
+          | false -> type_class_head m body ctx;
+        st32 m (ctx + context_n) n0;
+        r
+      )
+  )
+
+// May the row read variable i? "Yes" unless its word shows that it does not.
+// bool may_read(u32 row, u32 i)  (fast_info.cpp:126)
+let {pub} may_read : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m row i -> (
+    let n := rows_at m (gv_g + store_nodes) (u64 row);
+    let w := ld32 m (n + row_w);
+    let sup := node_sup m w;
+    match i < sup_bits with
+      | true -> decide_bool (((sup >> (i & 31)) & 1) = 1)
+      | false -> (
+        match decide_bool ((sup & sup_ovf) = 0) with
+          | true -> false
+          | false -> (
+            let hi := ld32 m (n + row_hi);
+            match decide_bool ((hi & hi_more) = 0) with
+              | false -> true
+              | true -> (
+                match i < sup_known with
+                  | false -> true
+                  | true -> decide_bool (((hi >> ((i - sup_bits) & 31)) & 1) = 1)
+              )
+          )
+      )
+  )
+
+// the lambdas of the body  (fast_info.cpp:145-148)
+let read_const_info_lams : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m body arity -> (
+    match arity < ci_args with
+      | false -> (body, arity)
+      | true -> (
+        let t := tag_of m body;
+        match decide_bool (t = t_lam) with
+          | false -> (body, arity)
+          | true -> (
+            let n := rows_at m (gv_g + store_nodes) (u64 body);
+            let b := ld32 m (n + row_b);
+            read_const_info_lams m b (arity + 1)
+          )
+      )
+  )
+
+// the arguments that the body does not mention  (fast_info.cpp:149-150)
+let read_const_info_unread : mut ram -> u32 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m body arity i unread -> (
+    match i < arity with
+      | false -> unread
+      | true -> (
+        let used := may_read m body (arity - 1 - i);
+        let unread_ := match used with
+          | true -> unread
+          | false -> (unread | (u64 1 << (i & 63)));
+        read_const_info_unread m body arity (i + 1) unread_
+      )
+  )
+
+// for (u64 u = ...; u && same; u &= u - 1)  (fast_info.cpp:161-162)
+let read_const_info_same : mut ram -> u32 -> u32 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m dom i u same -> (
+    match u with
+      | 0 -> same
+      | _ -> (
+        match same with
+          | false -> false
+          | true -> (
+            let z := ctz64 u;
+            let used := may_read m dom (i - 1 - z);
+            let same_ := match used with
+              | true -> false
+              | false -> true;
+            read_const_info_same m dom i (u & (u - 1)) same_
+          )
+      )
+  )
+
+// Those that are proofs: the loop over the binders of the type  (fast_info.cpp:157-166)
+let read_const_info_proofs :
+  mut ram -> u64 -> u32 -> u64 -> u64 -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m ctx t unread proofs -> (
+    let tg := tag_of m t;
+    match decide_bool (tg = t_pi) with
+      | false -> (t, proofs)
+      | true -> (
+        let i := ld32 m (ctx + context_n);
+        match i < max_binders with
+          | false -> (t, proofs)
+          | true -> (
+            let n := rows_at m (gv_g + store_nodes) (u64 t);
+            let dom := ld32 m (n + row_a);
+            let is_proof := match (i < ci_args) ∧ (((unread >> (u64 i & 63)) & 1) < 1) with
+              | false -> false
+              | true -> (
+                let cl := type_class m dom ctx;
+                decide_bool (cl = prop)
+              );
+            let proofs_ := match is_proof with
+              | false -> proofs
+              | true -> (
+                let below := unread & ((u64 1 << (u64 i & 63)) - 1);
+                let same := read_const_info_same m dom i below true;
+                match same with
+                  | true -> (proofs | (u64 1 << (u64 i & 63)))
+                  | false -> proofs
+              );
+            let k := ld32 m (ctx + context_n);
+            st32 m (ctx + context_ty + u64 k * 4) dom;
+            st32 m (ctx + context_n) (k + 1);
+            let b := ld32 m (n + row_b);
+            let s := fast_info_strip m b;
+            read_const_info_proofs m ctx s unread proofs_
+          )
+      )
+  )
+
+// u64 read_const_info(const Decl* d)  (fast_info.cpp:137)
+let {pub} read_const_info : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let top := stack_top m;
+    let name := ld32 m (d + decl_name);
+    let native := may_be_native m name;
+    let r0 := match native with
+      | true -> (ci_known | ci_native)
+      | false -> ci_known;
+    // The arguments that the body of a definition does not mention.
+    let kind := ld8 m (d + decl_kind);
+    let (unread, arity) := match decide_bool (kind = dk_def) with
+      | false -> (u64 0, u32 0)
+      | true -> (
+        let value_ := ld32 m (d + decl_value);
+        let (body, arity_) := read_const_info_lams m value_ 0;
+        let unread_ := read_const_info_unread m body arity_ 0 0;
+        (unread_, arity_)
+      );
+    // Those that are proofs.
+    let ctx := stack_alloc m context_sizeof;
+    context_ctor m ctx;
+    let ty := ld32 m (d + decl_type);
+    let t0 := fast_info_strip m ty;
+    let (t, proofs) := read_const_info_proofs m ctx t0 unread 0;
+    let r1 := (r0 | unread | proofs | (u64 arity << (u64 ci_arity_shift & 63)));
+    let r := read_const_info_result m ctx t r1;
+    stack_release m top;
+    r
+  )
+
+// what applications are  (fast_info.cpp:168-183)
+let read_const_info_result : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ctx t r -> (
+    let tg := tag_of m t;
+    match decide_bool (tg = t_pi) with
+      | true -> r    // more binders than there is room for
+      | false -> (
+        match decide_bool (tg = t_sort) with
+          | true -> (
+            // Whatever its parameters are: which ones a constant has is not looked at.
+            let n := rows_at m (gv_g + store_nodes) (u64 t);
+            let a := ld32 m (n + row_a);
+            let cl := level_class m a 0 0 16;
+            match cl with
+              | 1 -> (r | ci_data | ci_prop)    // PROP
+              | 2 -> (r | ci_data | ci_type)    // DATA
+              | _ -> (r | ci_data)
+          )
+          | false -> (
+            let cl := type_class m t ctx;
+            match cl with
+              | 1 -> (r | ci_proof)    // PROP
+              | 2 -> (r | ci_data)     // DATA
+              | _ -> r
+          )
+      )
+  )
+
+// the lambda that makes the table  (fast_info.cpp:189-196)
+let info_table_make : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    // While the file is read nobody knows how many there will be.
+    let cap := ld32 m (gv_g + store_decl_cap);
+    match cap with
+      | 0 -> (
+        let ndecls := ld32 m (gv_g + store_ndecls);
+        let bytes := u64 (ndecls + 1) * 8;
+        let p := reserve_pages m bytes true;
+        populate_pages m p bytes;
+        p
+      )
+      | _ -> reserve_pages m (u64 cap * 8) true
+  )
+
+// Worked out when first asked for and kept for all workers. Two may find it out
+// at once: they find the same.
+// u64* info_table()  (fast_info.cpp:188)
+let {pub} info_table : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let table := ld64 m gv_info_table_table;
+    match table with
+      | 0 -> (
+        let p := info_table_make m;
+        st64 m gv_info_table_table p;
+        p
+      )
+      | _ -> table
+  )
+
+// d - G.decls
+let fast_info_decl_index : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let decls := ld64 m (gv_g + store_decls);
+    div64 (d - decls) decl_sizeof
+  )
+
+// void forget_const_info(const Decl* d)  (fast_info.cpp:199)
+let {pub} forget_const_info : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let table := info_table m;
+    let i := fast_info_decl_index m d;
+    st64 m (table + i * 8) 0
+  )
+
+// void forget_const_infos()  (fast_info.cpp:200)
+let {pub} forget_const_infos : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let table := info_table m;
+    let cap := ld32 m (gv_g + store_decl_cap);
+    renew_pages m table (u64 cap * 8)
+  )
+
+// void fetch_const_info(u32 decl)  (fast_info.cpp:201)
+// The prefetch is nothing, but the table is made here if it is not yet there.
+let {pub} fetch_const_info : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m _ -> (
+    let _ := info_table m;
+    ()
+  )
+
+// u64 const_info(const Decl* d)  (fast_info.cpp:202)
+let {pub} const_info : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let kept := ld64 m gv_const_info_table;
+    let table := match kept with
+      | 0 -> (
+        let t := info_table m;
+        st64 m gv_const_info_table t;
+        t
+      )
+      | _ -> kept;
+    let i := fast_info_decl_index m d;
+    let p := table + i * 8;
+    let r := ld64 m p;
+    match r with
+      | 0 -> (
+        let got := read_const_info m d;
+        st64 m p got;
+        got
+      )
+      | _ -> r
+  )
+
+// int row_is_prop(u32 row)  (fast_info.cpp:213)
+let {pub} row_is_prop : mut ram -> u32 -> i32 / alloc, state, diverge, fail escape :=
+  | m row -> (
+    let top := stack_top m;
+    let ctx := stack_alloc m context_sizeof;
+    context_ctor m ctx;
+    let cl := type_class m row ctx;
+    stack_release m top;
+    match cl with
+      | 1 -> 1    // PROP
+      | 2 -> 0    // DATA
+      | _ -> 2
+  )
+
+// Called once by main before anything else of fast_info.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_info_table_table : const u64*  (fast_info.cpp:189 info_table()::table)
+//   gv_const_info_table : const u64*  (fast_info.cpp:203 const_info()::table)
+// Both are function-local statics, made at the first call, when the file has
+// been read (their size depends on it): info_table and const_info make them
+// while they are 0, so there is nothing to do here.
+let {pub} fast_info_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | _ -> ()

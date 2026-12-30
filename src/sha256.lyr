@@ -1,0 +1,309 @@
+// Port of pluplu's sha256.cpp (lines 14 to 93).
+// A function whose body fails with todo is not ported yet.
+let env.package.globals.(gv_k256)
+let env.package.lay_sha256_h.(sha256_buf, sha256_fill, sha256_h, sha256_total)
+let env.package.machine.(
+  bswap32, bswap64, escape, ld32, ld32u, ld64, memcpy, memset, ram, st32, st64, st8, stack_alloc,
+  stack_release, stack_top,
+)
+let env.core.bool.(false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+
+// u32 rotr(u32 x, u32 k)  (sha256.cpp:14)
+let {pub} rotr : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | _ x k -> ((x >> (k & 31)) | (x << ((32 - k) & 31)))
+
+// for (int i = 0; i < 16; i++) of compress  (sha256.cpp:18-22)
+let compress_load : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m w p i -> match i < 16 with
+    | false -> ()
+    | true -> (
+      let x := ld32u m (p + 4 * u64 i);
+      st32 m (w + u64 i * 4) (bswap32 x);
+      compress_load m w p (i + 1)
+    )
+
+// for (int i = 16; i < 64; i++) of compress  (sha256.cpp:23-26)
+let compress_expand : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m w i -> match i < 64 with
+    | false -> ()
+    | true -> (
+      let x := ld32 m (w + u64 (i - 15) * 4);
+      let y := ld32 m (w + u64 (i - 2) * 4);
+      let w16 := ld32 m (w + u64 (i - 16) * 4);
+      let w7 := ld32 m (w + u64 (i - 7) * 4);
+      let x7 := rotr m x 7;
+      let x18 := rotr m x 18;
+      let y17 := rotr m y 17;
+      let y19 := rotr m y 19;
+      st32 m (w + u64 i * 4) (w16 + (x7 ^ x18 ^ (x >> 3)) + w7 + (y17 ^ y19 ^ (y >> 10)));
+      compress_expand m w (i + 1)
+    )
+
+// the lambda `round` of compress  (sha256.cpp:30-34). d and k are references in
+// C++; here their new values are the result, (d, k).
+let compress_round :
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m w a b c d e f g k i -> (
+    let kc := ld32 m (gv_k256 + u64 i * 4);
+    let wi := ld32 m (w + u64 i * 4);
+    let e6 := rotr m e 6;
+    let e11 := rotr m e 11;
+    let e25 := rotr m e 25;
+    let k1 := k + (kc + wi + (e6 ^ e11 ^ e25) + (g ^ (e & (f ^ g))));
+    let d1 := d + k1;
+    let a2 := rotr m a 2;
+    let a13 := rotr m a 13;
+    let a22 := rotr m a 22;
+    let k2 := k1 + ((a2 ^ a13 ^ a22) + ((a & b) | (c & (a | b))));
+    (d1, k2)
+  )
+
+// h[i] += x;
+let compress_add : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m h i x -> (
+    let was := ld32 m (h + i * 4);
+    st32 m (h + i * 4) (was + x)
+  )
+
+// The loop of compress, eight rounds at a time. The next round has the
+// variables' names moved on by one, so that none of the values has to move.
+let compress_rounds :
+  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> ()
+  / alloc, state, diverge, fail escape :=
+  | m h w a0 b0 c0 d0 e0 f0 g0 k0 i -> match i < 64 with
+    | true -> (
+      let a := mut a0;
+      let b := mut b0;
+      let c := mut c0;
+      let d := mut d0;
+      let e := mut e0;
+      let f := mut f0;
+      let g := mut g0;
+      let k := mut k0;
+      let (x0, y0) := compress_round m w a b c d e f g k i;
+      d := x0;
+      k := y0;
+      let (x1, y1) := compress_round m w k a b c d e f g (i + 1);
+      c := x1;
+      g := y1;
+      let (x2, y2) := compress_round m w g k a b c d e f (i + 2);
+      b := x2;
+      f := y2;
+      let (x3, y3) := compress_round m w f g k a b c d e (i + 3);
+      a := x3;
+      e := y3;
+      let (x4, y4) := compress_round m w e f g k a b c d (i + 4);
+      k := x4;
+      d := y4;
+      let (x5, y5) := compress_round m w d e f g k a b c (i + 5);
+      g := x5;
+      c := y5;
+      let (x6, y6) := compress_round m w c d e f g k a b (i + 6);
+      f := x6;
+      b := y6;
+      let (x7, y7) := compress_round m w b c d e f g k a (i + 7);
+      e := x7;
+      a := y7;
+      compress_rounds m h w a b c d e f g k (i + 8)
+    )
+    | false -> (
+      compress_add m h 0 a0;
+      compress_add m h 1 b0;
+      compress_add m h 2 c0;
+      compress_add m h 3 d0;
+      compress_add m h 4 e0;
+      compress_add m h 5 f0;
+      compress_add m h 6 g0;
+      compress_add m h 7 k0
+    )
+
+// void compress(u32* h, const u8* p)  (sha256.cpp:16)
+let {pub} compress : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m h p -> (
+    let top := stack_top m;
+    let w := stack_alloc m (64 * 4);
+    compress_load m w p 0;
+    compress_expand m w 16;
+    let a := ld32 m (h + 0);
+    let b := ld32 m (h + 4);
+    let c := ld32 m (h + 8);
+    let d := ld32 m (h + 12);
+    let e := ld32 m (h + 16);
+    let f := ld32 m (h + 20);
+    let g := ld32 m (h + 24);
+    let k := ld32 m (h + 28);
+    compress_rounds m h w a b c d e f g k 0;
+    stack_release m top
+  )
+
+// void Sha256::reset()  (sha256.cpp:55)
+let {pub} sha256_reset : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    st32 m (self + sha256_h + 0) 0x6a09e667;
+    st32 m (self + sha256_h + 4) 0xbb67ae85;
+    st32 m (self + sha256_h + 8) 0x3c6ef372;
+    st32 m (self + sha256_h + 12) 0xa54ff53a;
+    st32 m (self + sha256_h + 16) 0x510e527f;
+    st32 m (self + sha256_h + 20) 0x9b05688c;
+    st32 m (self + sha256_h + 24) 0x1f83d9ab;
+    st32 m (self + sha256_h + 28) 0x5be0cd19;
+    st64 m (self + sha256_total) 0;
+    st32 m (self + sha256_fill) 0
+  )
+
+// while (n >= 64) and the tail of Sha256::add  (sha256.cpp:81-89)
+let sha256_add_blocks : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self p n -> match 64 ≤ n with
+    | true -> (
+      compress m (self + sha256_h) p;
+      sha256_add_blocks m self (p + 64) (n - 64)
+    )
+    | false -> match n with
+      | 0 -> ()
+      | _ -> (
+        memcpy m (self + sha256_buf) p n;
+        st32 m (self + sha256_fill) (u32 (n & 0xffffffff))
+      )
+
+// void Sha256::add(void* pv, size_t n)  (sha256.cpp:68)
+let {pub} sha256_add : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self pv n -> (
+    let p := pv;
+    let total := ld64 m (self + sha256_total);
+    st64 m (self + sha256_total) (total + n);
+    let fill := ld32 m (self + sha256_fill);
+    match fill with
+      | 0 -> sha256_add_blocks m self p n
+      | _ -> (
+        let room := 64 - fill;
+        let take := match n < u64 room with
+          | true -> u32 (n & 0xffffffff)
+          | false -> room;
+        memcpy m (self + sha256_buf + u64 fill) p (u64 take);
+        let filled := fill + take;
+        st32 m (self + sha256_fill) filled;
+        let p := p + u64 take;
+        let n := n - u64 take;
+        match filled < 64 with
+          | true -> ()
+          | false -> (
+            compress m (self + sha256_h) (self + sha256_buf);
+            st32 m (self + sha256_fill) 0;
+            sha256_add_blocks m self p n
+          )
+      )
+  )
+
+// for (int i = 0; i < 8; i++) of Sha256::finish  (sha256.cpp:103-106). x is
+// the room of the C++ local x.
+let sha256_finish_out : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self out_ x i -> match i < 8 with
+    | false -> ()
+    | true -> (
+      let hi := ld32 m (self + sha256_h + u64 i * 4);
+      st32 m x (bswap32 hi);
+      memcpy m (out_ + 4 * u64 i) x 4;
+      sha256_finish_out m self out_ x (i + 1)
+    )
+
+// void Sha256::finish(u8* out)  (sha256.cpp:93)
+let {pub} sha256_finish : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self out_ -> (
+    let top := stack_top m;
+    let bits := stack_alloc m 8;
+    let total := ld64 m (self + sha256_total);
+    st64 m bits (bswap64 (total * 8));
+    let fill0 := ld32 m (self + sha256_fill);
+    st32 m (self + sha256_fill) (fill0 + 1);
+    st8 m (self + sha256_buf + u64 fill0) 0x80;   // there is room: a full block is not kept
+    let fill1 := ld32 m (self + sha256_fill);
+    (match 56 < fill1 with
+      | true -> (
+        memset m (self + sha256_buf + u64 fill1) 0 (u64 (64 - fill1));
+        compress m (self + sha256_h) (self + sha256_buf);
+        st32 m (self + sha256_fill) 0
+      )
+      | false -> ());
+    let fill2 := ld32 m (self + sha256_fill);
+    memset m (self + sha256_buf + u64 fill2) 0 (u64 (56 - fill2));
+    memcpy m (self + sha256_buf + 56) bits 8;
+    compress m (self + sha256_h) (self + sha256_buf);
+    let x := stack_alloc m 4;
+    sha256_finish_out m self out_ x 0;
+    stack_release m top
+  )
+
+// Called once by main before anything else of sha256.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_k256 : const const u32[64]  (sha256.cpp:4 K256)
+let {pub} sha256_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    st32 m (gv_k256 + 0) 0x428a2f98;
+    st32 m (gv_k256 + 4) 0x71374491;
+    st32 m (gv_k256 + 8) 0xb5c0fbcf;
+    st32 m (gv_k256 + 12) 0xe9b5dba5;
+    st32 m (gv_k256 + 16) 0x3956c25b;
+    st32 m (gv_k256 + 20) 0x59f111f1;
+    st32 m (gv_k256 + 24) 0x923f82a4;
+    st32 m (gv_k256 + 28) 0xab1c5ed5;
+    st32 m (gv_k256 + 32) 0xd807aa98;
+    st32 m (gv_k256 + 36) 0x12835b01;
+    st32 m (gv_k256 + 40) 0x243185be;
+    st32 m (gv_k256 + 44) 0x550c7dc3;
+    st32 m (gv_k256 + 48) 0x72be5d74;
+    st32 m (gv_k256 + 52) 0x80deb1fe;
+    st32 m (gv_k256 + 56) 0x9bdc06a7;
+    st32 m (gv_k256 + 60) 0xc19bf174;
+    st32 m (gv_k256 + 64) 0xe49b69c1;
+    st32 m (gv_k256 + 68) 0xefbe4786;
+    st32 m (gv_k256 + 72) 0x0fc19dc6;
+    st32 m (gv_k256 + 76) 0x240ca1cc;
+    st32 m (gv_k256 + 80) 0x2de92c6f;
+    st32 m (gv_k256 + 84) 0x4a7484aa;
+    st32 m (gv_k256 + 88) 0x5cb0a9dc;
+    st32 m (gv_k256 + 92) 0x76f988da;
+    st32 m (gv_k256 + 96) 0x983e5152;
+    st32 m (gv_k256 + 100) 0xa831c66d;
+    st32 m (gv_k256 + 104) 0xb00327c8;
+    st32 m (gv_k256 + 108) 0xbf597fc7;
+    st32 m (gv_k256 + 112) 0xc6e00bf3;
+    st32 m (gv_k256 + 116) 0xd5a79147;
+    st32 m (gv_k256 + 120) 0x06ca6351;
+    st32 m (gv_k256 + 124) 0x14292967;
+    st32 m (gv_k256 + 128) 0x27b70a85;
+    st32 m (gv_k256 + 132) 0x2e1b2138;
+    st32 m (gv_k256 + 136) 0x4d2c6dfc;
+    st32 m (gv_k256 + 140) 0x53380d13;
+    st32 m (gv_k256 + 144) 0x650a7354;
+    st32 m (gv_k256 + 148) 0x766a0abb;
+    st32 m (gv_k256 + 152) 0x81c2c92e;
+    st32 m (gv_k256 + 156) 0x92722c85;
+    st32 m (gv_k256 + 160) 0xa2bfe8a1;
+    st32 m (gv_k256 + 164) 0xa81a664b;
+    st32 m (gv_k256 + 168) 0xc24b8b70;
+    st32 m (gv_k256 + 172) 0xc76c51a3;
+    st32 m (gv_k256 + 176) 0xd192e819;
+    st32 m (gv_k256 + 180) 0xd6990624;
+    st32 m (gv_k256 + 184) 0xf40e3585;
+    st32 m (gv_k256 + 188) 0x106aa070;
+    st32 m (gv_k256 + 192) 0x19a4c116;
+    st32 m (gv_k256 + 196) 0x1e376c08;
+    st32 m (gv_k256 + 200) 0x2748774c;
+    st32 m (gv_k256 + 204) 0x34b0bcb5;
+    st32 m (gv_k256 + 208) 0x391c0cb3;
+    st32 m (gv_k256 + 212) 0x4ed8aa4a;
+    st32 m (gv_k256 + 216) 0x5b9cca4f;
+    st32 m (gv_k256 + 220) 0x682e6ff3;
+    st32 m (gv_k256 + 224) 0x748f82ee;
+    st32 m (gv_k256 + 228) 0x78a5636f;
+    st32 m (gv_k256 + 232) 0x84c87814;
+    st32 m (gv_k256 + 236) 0x8cc70208;
+    st32 m (gv_k256 + 240) 0x90befffa;
+    st32 m (gv_k256 + 244) 0xa4506ceb;
+    st32 m (gv_k256 + 248) 0xbef9a3f7;
+    st32 m (gv_k256 + 252) 0xc67178f2
+  )

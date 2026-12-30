@@ -1,0 +1,681 @@
+// The operations of tests/ref/bignum_ref.cpp on the port of bignum.h and bignum.cpp.
+// The two programs print the same lines.
+let env.package.base.(arena_free_all, arena_reset, hash_bytes)
+let env.package.base_h.(arena_ctor, hash2, mix64)
+let env.package.bignum.(
+  bn_add, bn_and, bn_bits, bn_cmp, bn_copy, bn_div, bn_divmod, bn_from_bytes_le, bn_from_decimal,
+  bn_from_limbs, bn_from_u64, bn_gcd, bn_hash, bn_index, bn_mod, bn_mul, bn_or, bn_pow, bn_pred, bn_shl,
+  bn_shr, bn_shr_and, bn_sub, bn_succ, bn_to_decimal, bn_xor,
+)
+let env.package.bignum_h.(bn_bytes, bn_eq, bn_fits_u64, bn_is_zero, bn_low)
+let env.package.const_reader.(ki, kk)
+let env.package.lay_base_h.(arena_sizeof)
+let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)
+let env.package.machine.(
+  bug, declined, escape, ld32, ld64, memset, mod64, ram, ram_new, st64, st8, stack_alloc, stack_release,
+  stack_top, strlen, u32_of_i32, xfree, xmalloc,
+)
+let env.core.arith.(mod)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(println)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(str)
+let env.std.host.(exit, failure, success)
+
+let line2 : str -> u64 -> u64 -> () / log :=
+  | name i v -> println "${name} ${i} ${v}"
+
+let b01 : bool -> u64 :=
+  | true -> 1
+  | false -> 0
+
+// The block g: the seed at 0, the samples (addresses of BN) from 8 on.
+
+let rnd : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g -> (
+    let s := ld64 m g;
+    let s2 := s + 0x9e3779b97f4a7c15;
+    st64 m g s2;
+    mix64 m s2
+  )
+
+let smp : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m g k -> ld64 m (g + 8 + u64 k * 8)
+
+// n, nz, the limbs and the index behind them
+let digest_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a i words h -> match i < words with
+    | false -> h
+    | true -> (
+      let d := ld64 m (a + bn_d + i * 8);
+      let h2 := hash2 m h d;
+      digest_from m a (i + 1) words h2
+    )
+
+let digest : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    let nz := ld32 m (a + bn_nz);
+    let h := hash2 m (u64 n) (u64 nz);
+    digest_from m a 0 (u64 n + u64 nz) h
+  )
+
+// ---- the samples
+
+// kinds: 0 dense, 1 small, 2 ones, 3 pow2, 4 sparse, 5 bits, 6 index
+let ns : u32 := 35
+
+let spec : u32 -> (u32, u64, u64) :=
+  | 0 -> (0, 0, 0)
+  | 1 -> (1, 1, 0)
+  | 2 -> (1, 2, 0)
+  | 3 -> (2, 1, 0)
+  | 4 -> (3, 64, 0)
+  | 5 -> (2, 2, 0)
+  | 6 -> (0, 1, 0)
+  | 7 -> (0, 2, 0)
+  | 8 -> (0, 3, 0)
+  | 9 -> (0, 5, 0)
+  | 10 -> (0, 8, 0)
+  | 11 -> (0, 13, 0)
+  | 12 -> (0, 27, 0)
+  | 13 -> (0, 28, 0)
+  | 14 -> (0, 29, 0)
+  | 15 -> (0, 40, 0)
+  | 16 -> (0, 57, 0)
+  | 17 -> (0, 70, 0)
+  | 18 -> (0, 100, 0)
+  | 19 -> (2, 30, 0)
+  | 20 -> (3, 1343, 0)
+  | 21 -> (3, 711, 0)
+  | 22 -> (4, 41, 20)
+  | 23 -> (5, 61, 5)
+  | 24 -> (5, 129, 16)
+  | 25 -> (4, 201, 20)
+  | 26 -> (4, 137, 8)
+  | 27 -> (1, 10, 0)
+  | 28 -> (1, 3, 0)
+  | 29 -> (0, 160, 0)
+  | 30 -> (6, 24, 0)
+  | 31 -> (6, 25, 0)
+  | 32 -> (6, 26, 0)
+  | 33 -> (4, 9, 4)
+  | _ -> (5, 9, 8)
+
+let limb : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g 0 _ _ _ -> rnd m g
+  | _ _ 2 _ _ _ -> 0xffffffffffffffff
+  | _ _ 3 n _ i -> (
+    let one : u64 := 1;
+    match decide_bool (i = (n >> 6)) with
+      | true -> one << (n & 63)
+      | false -> 0
+  )
+  | m g 4 _ step i -> (
+    let r := mod64 i step;
+    match r with
+      | 0 -> (
+        let v := rnd m g;
+        (v | 1)
+      )
+      | _ -> 0
+  )
+  | m g _ _ step i -> (
+    let r := mod64 i step;
+    match r with
+      | 0 -> (
+        let v := rnd m g;
+        let one : u64 := 1;
+        one << (v & 63)
+      )
+      | _ -> 0
+  )
+
+let fill_limbs : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m g d kind n step i len -> match i < len with
+    | false -> ()
+    | true -> (
+      let v := limb m g kind n step i;
+      st64 m (d + i * 8) v;
+      fill_limbs m g d kind n step (i + 1) len
+    )
+
+let make : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m _ ar 1 n _ -> bn_from_u64 m ar n
+  | m g ar 6 n _ -> (
+    let s := smp m g (u32 (n & 0xff));
+    bn_index m ar s
+  )
+  | m g ar kind n step -> (
+    let len := (match kind with
+      | 3 -> (n >> 6) + 1
+      | _ -> n);
+    let d := xmalloc m ((len + 1) * 8);
+    fill_limbs m g d kind n step 0 len;
+    let r := bn_from_limbs m ar d len;
+    xfree m d;
+    r
+  )
+
+let samples_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g ar k -> match k < ns with
+    | false -> ()
+    | true -> (
+      let (kind, n, step) := spec k;
+      let p := make m g ar kind n step;
+      st64 m (g + 8 + u64 k * 8) p;
+      let d := digest m p;
+      line2 "sample" (u64 k) d;
+      samples_from m g ar (k + 1)
+    )
+
+let new_arena : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let t := xmalloc m arena_sizeof;
+    arena_ctor m t 65536;
+    t
+  )
+
+let drop_arena : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m t -> (
+    arena_free_all m t;
+    xfree m t
+  )
+
+// ---- two numbers
+
+let apply : mut ram -> u32 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m 0 t a b -> (
+    let r := bn_add m t a b;
+    digest m r
+  )
+  | m 1 t a b -> (
+    let r := bn_sub m t a b;
+    digest m r
+  )
+  | m 2 t a b -> (
+    let r := bn_mul m t a b;
+    digest m r
+  )
+  | m 3 t a b -> (
+    let r := bn_div m t a b;
+    digest m r
+  )
+  | m 4 t a b -> (
+    let r := bn_mod m t a b;
+    digest m r
+  )
+  | m 5 t a b -> (
+    let top := stack_top m;
+    let q := stack_alloc m 16;
+    bn_divmod m t a b q (q + 8);
+    let qp := ld64 m q;
+    let rp := ld64 m (q + 8);
+    let dq := digest m qp;
+    let dr := digest m rp;
+    stack_release m top;
+    hash2 m dq dr
+  )
+  | m 6 t a b -> (
+    let r := bn_and m t a b;
+    digest m r
+  )
+  | m 7 t a b -> (
+    let r := bn_or m t a b;
+    digest m r
+  )
+  | m 8 t a b -> (
+    let r := bn_xor m t a b;
+    digest m r
+  )
+  | m 9 _ a b -> (
+    let c := bn_cmp m a b;
+    let u := u32_of_i32 c;
+    u64 u
+  )
+  | m 10 _ a b -> (
+    let e := bn_eq m a b;
+    b01 e
+  )
+  | m _ t a b -> (
+    let r := bn_gcd m t a b;
+    digest m r
+  )
+
+let pair_row : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g op t a count j acc -> match j < count with
+    | false -> acc
+    | true -> (
+      let b := smp m g j;
+      let d := apply m op t a b;
+      arena_reset m t;
+      let acc2 := hash2 m acc d;
+      pair_row m g op t a count (j + 1) acc2
+    )
+
+let pair_rows : mut ram -> u64 -> str -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g name op t count i -> match i < count with
+    | false -> ()
+    | true -> (
+      let a := smp m g i;
+      let acc := pair_row m g op t a count 0 0;
+      line2 name (u64 i) acc;
+      pair_rows m g name op t count (i + 1)
+    )
+
+let pairs : mut ram -> u64 -> str -> u32 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g name op count -> (
+    let t := new_arena m;
+    pair_rows m g name op t count 0;
+    drop_arena m t
+  )
+
+// ---- one number
+
+let unary_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g t i -> match i < ns with
+    | false -> ()
+    | true -> (
+      let a := smp m g i;
+      let s := bn_succ m t a;
+      let acc0 := digest m s;
+      let n := ld32 m (a + bn_n);
+      let dp := (match n with
+        | 0 -> 0
+        | _ -> (
+          let p := bn_pred m t a;
+          digest m p
+        ));
+      let acc1 := hash2 m acc0 dp;
+      let bits := bn_bits m a;
+      let acc2 := hash2 m acc1 bits;
+      let h := bn_hash m a;
+      let acc3 := hash2 m acc2 h;
+      let f := bn_fits_u64 m a;
+      let acc4 := hash2 m acc3 (b01 f);
+      let z := bn_is_zero m a;
+      let acc5 := hash2 m acc4 (b01 z);
+      let low := bn_low m a;
+      let acc6 := hash2 m acc5 low;
+      let by := bn_bytes m a;
+      let acc7 := hash2 m acc6 by;
+      let c := bn_copy m t a;
+      let dc := digest m c;
+      let acc8 := hash2 m acc7 dc;
+      arena_reset m t;
+      line2 "unary" (u64 i) acc8;
+      unary_from m g t (i + 1)
+    )
+
+let unary : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    unary_from m g t 0;
+    drop_arena m t
+  )
+
+let decimal_of : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t a -> (
+    let p := bn_to_decimal m a;
+    let len := strlen m p;
+    let h := hash_bytes m p len 7;
+    let acc1 := hash2 m h len;
+    let back := bn_from_decimal m t p len;
+    let e := bn_eq m back a;
+    let acc2 := hash2 m acc1 (b01 e);
+    let db := digest m back;
+    let acc3 := hash2 m acc2 db;
+    xfree m p;
+    acc3
+  )
+
+let decimal_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g t i -> match i < ns with
+    | false -> ()
+    | true -> (
+      let a := smp m g i;
+      let d := decimal_of m t a;
+      line2 "decimal" (u64 i) d;
+      arena_reset m t;
+      decimal_from m g t (i + 1)
+    )
+
+let decimal : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    decimal_from m g t 0;
+    let s17 := smp m g 17;
+    let x := bn_pow m t s17 5;
+    let d := decimal_of m t x;
+    line2 "decimal big" 0 d;
+    arena_reset m t;
+    let s16 := smp m g 16;
+    let y := bn_pow m t s16 9;
+    let d2 := decimal_of m t y;
+    line2 "decimal big" 1 d2;
+    drop_arena m t
+  )
+
+let dec_len : u32 -> u64 :=
+  | 0 -> 0
+  | 1 -> 1
+  | 2 -> 5
+  | 3 -> 19
+  | 4 -> 20
+  | 5 -> 37
+  | 6 -> 38
+  | 7 -> 39
+  | 8 -> 57
+  | 9 -> 100
+  | 10 -> 1000
+  | 11 -> 2432
+  | 12 -> 2433
+  | 13 -> 2451
+  | 14 -> 4864
+  | 15 -> 4865
+  | _ -> 10000
+
+let digits_from : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m g s i len -> match i < len with
+    | false -> ()
+    | true -> (
+      let r := rnd m g;
+      st8 m (s + i) (u8 ((48 + mod r 10) & 0xff));
+      digits_from m g s (i + 1) len
+    )
+
+let zeros_from : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s i len when (i < len) ∧ (i < 3) -> (
+    st8 m (s + i) 48;
+    zeros_from m s (i + 1) len
+  )
+  | _ _ _ _ -> ()
+
+let from_decimal_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g t k -> match k < 17 with
+    | false -> ()
+    | true -> (
+      let len := dec_len k;
+      let s := xmalloc m (len + 1);
+      digits_from m g s 0 len;
+      (match k & 1 with
+        | 1 -> zeros_from m s 0 len
+        | _ -> ());
+      let r := bn_from_decimal m t s len;
+      let d := digest m r;
+      line2 "from decimal" (u64 k) d;
+      xfree m s;
+      arena_reset m t;
+      from_decimal_from m g t (k + 1)
+    )
+
+let from_decimal : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    from_decimal_from m g t 0;
+    drop_arena m t
+  )
+
+let shift_by : u32 -> u64 -> u64 :=
+  | 0 _ -> 0
+  | 1 _ -> 1
+  | 2 _ -> 7
+  | 3 _ -> 63
+  | 4 _ -> 64
+  | 5 _ -> 65
+  | 6 _ -> 127
+  | 7 _ -> 128
+  | 8 _ -> 200
+  | 9 _ -> 1000
+  | 10 0 -> 0
+  | 10 bits -> bits - 1
+  | 11 bits -> bits
+  | _ bits -> bits + 1
+
+let shift_row : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t a bits kk acc -> match kk < 13 with
+    | false -> acc
+    | true -> (
+      let k := shift_by kk bits;
+      let l := bn_shl m t a k;
+      let dl := digest m l;
+      let acc1 := hash2 m acc dl;
+      let r := bn_shr m t a k;
+      let dr := digest m r;
+      let acc2 := hash2 m acc1 dr;
+      arena_reset m t;
+      shift_row m t a bits (kk + 1) acc2
+    )
+
+let shifts_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g t i -> match i < ns with
+    | false -> ()
+    | true -> (
+      let a := smp m g i;
+      let bits := bn_bits m a;
+      let acc := shift_row m t a bits 0 0;
+      line2 "shift" (u64 i) acc;
+      shifts_from m g t (i + 1)
+    )
+
+let shifts : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    shifts_from m g t 0;
+    drop_arena m t
+  )
+
+let exp_of : u32 -> u64 :=
+  | 0 -> 0
+  | 1 -> 1
+  | 2 -> 2
+  | 3 -> 3
+  | 4 -> 5
+  | 5 -> 13
+  | _ -> 64
+
+let pow_row : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t a k acc -> match k < 7 with
+    | false -> acc
+    | true -> (
+      let r := bn_pow m t a (exp_of k);
+      let d := digest m r;
+      let acc2 := hash2 m acc d;
+      arena_reset m t;
+      pow_row m t a (k + 1) acc2
+    )
+
+let powers_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g t i -> match i < 13 with
+    | false -> ()
+    | true -> (
+      let a := smp m g i;
+      let acc := pow_row m t a 0 0;
+      line2 "pow" (u64 i) acc;
+      powers_from m g t (i + 1)
+    )
+
+let powers : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    powers_from m g t 0;
+    let s2 := smp m g 2;
+    let x := bn_pow m t s2 1000;
+    let dx := digest m x;
+    line2 "pow" 100 dx;
+    let s1 := smp m g 1;
+    let y := bn_pow m t s1 1099511627776;
+    let dy := digest m y;
+    line2 "pow" 101 dy;
+    drop_arena m t
+  )
+
+let mask_of : u32 -> u32 :=
+  | 0 -> 24
+  | 1 -> 30
+  | 2 -> 25
+  | 3 -> 31
+  | 4 -> 26
+  | 5 -> 15
+  | _ -> 19
+
+let mask_shift_of : u32 -> u64 :=
+  | 0 -> 0
+  | 1 -> 5
+  | 2 -> 64
+  | 3 -> 70
+  | _ -> 1000
+
+let shr_and_k : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g t a mask ki acc -> match ki < 5 with
+    | false -> acc
+    | true -> (
+      let r := bn_shr_and m t a (mask_shift_of ki) mask;
+      let d := digest m r;
+      let acc1 := hash2 m acc d;
+      let s10 := smp m g 10;
+      let p := bn_mul m t r s10;
+      let dp := digest m p;
+      let acc2 := hash2 m acc1 dp;
+      arena_reset m t;
+      shr_and_k m g t a mask (ki + 1) acc2
+    )
+
+let shr_and_m : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g t a mi acc -> match mi < 7 with
+    | false -> acc
+    | true -> (
+      let mask := smp m g (mask_of mi);
+      let acc2 := shr_and_k m g t a mask 0 acc;
+      shr_and_m m g t a (mi + 1) acc2
+    )
+
+let shr_and_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m g t i -> match i < ns with
+    | false -> ()
+    | true -> (
+      let a := smp m g i;
+      let acc := shr_and_m m g t a 0 0;
+      line2 "shr_and" (u64 i) acc;
+      shr_and_from m g t (i + 1)
+    )
+
+let shr_and : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    shr_and_from m g t 0;
+    drop_arena m t
+  )
+
+let bytes_fill : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m g s i len -> match i < len with
+    | false -> ()
+    | true -> (
+      let r := rnd m g;
+      st8 m (s + i) (u8 (r & 0xff));
+      bytes_fill m g s (i + 1) len
+    )
+
+let bytes_tail : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s len r5 when (r5 = 0) ∧ (2 ≤ len) -> (
+    st8 m (s + len - 1) 0;
+    st8 m (s + len - 2) 0
+  )
+  | _ _ _ _ -> ()
+
+let bytes_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m g t len acc -> match len ≤ 41 with
+    | false -> acc
+    | true -> (
+      let s := xmalloc m (len + 8);
+      bytes_fill m g s 0 len;
+      bytes_tail m s len (mod len 5);
+      let r := bn_from_bytes_le m t s len;
+      let d := digest m r;
+      let acc2 := hash2 m acc d;
+      xfree m s;
+      arena_reset m t;
+      bytes_from m g t (len + 1) acc2
+    )
+
+let bytes_le : mut ram -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m g -> (
+    let t := new_arena m;
+    let acc := bytes_from m g t 0 0;
+    line2 "bytes_le" 0 acc;
+    let d := xmalloc m 32;
+    let r0 := rnd m g;
+    st64 m d r0;
+    let r1 := rnd m g;
+    st64 m (d + 8) r1;
+    st64 m (d + 16) 0;
+    st64 m (d + 24) 0;
+    let a := bn_from_limbs m t d 4;
+    let da := digest m a;
+    line2 "limbs" 0 da;
+    st64 m d 0;
+    st64 m (d + 8) 0;
+    let b := bn_from_limbs m t d 3;
+    let db := digest m b;
+    line2 "limbs" 1 db;
+    let c := bn_from_limbs m t d 0;
+    let dc := digest m c;
+    line2 "limbs" 2 dc;
+    xfree m d;
+    drop_arena m t
+  )
+
+let everything : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let g := xmalloc m 1024;
+    memset m g 0 1024;
+    let ar := xmalloc m arena_sizeof;
+    arena_ctor m ar 1048576;
+    samples_from m g ar 0;
+    pairs m g "add" 0 ns;
+    pairs m g "sub" 1 ns;
+    pairs m g "mul" 2 ns;
+    pairs m g "div" 3 ns;
+    pairs m g "mod" 4 ns;
+    pairs m g "divmod" 5 ns;
+    pairs m g "and" 6 ns;
+    pairs m g "or" 7 ns;
+    pairs m g "xor" 8 ns;
+    pairs m g "cmp" 9 ns;
+    pairs m g "eq" 10 ns;
+    pairs m g "gcd" 11 24;
+    unary m g;
+    decimal m g;
+    from_decimal m g;
+    shifts m g;
+    powers m g;
+    shr_and m g;
+    bytes_le m g
+  )
+
+let run : mut ram -> exit / alloc, io, state, diverge, log :=
+  | m -> match with attempt (everything m) with
+    | ok _ -> success
+    | err (bug s) -> (
+      println "FAILED: ${s}";
+      failure 1
+    )
+    | err (declined s) -> (
+      println "FAILED: declined: ${s}";
+      failure 1
+    )
+    | err _ -> (
+      println "FAILED";
+      failure 1
+    )
+
+let main : () -> exit / alloc, io, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      run m
+    )
+    | err _ -> failure 2

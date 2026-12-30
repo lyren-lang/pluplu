@@ -1,0 +1,165 @@
+# The variables of pluplu with static storage and their addresses in the port.
+# Written by scripts/skeleton.py. They end at 26416 (0x6730).
+# Lyren name | address | bytes | C++ type | where
+
+gv_g_stack_limit | 2208 | 8 | thread_local char* | base.cpp:43 g_stack_limit
+gv_g_large_file | 2224 | 1 | bool | base.cpp:111 g_large_file
+gv_large_enough | 2240 | 8 | const size_t | base.cpp:216 LARGE_ENOUGH
+gv_want_large_pages_off | 2256 | 1 | const bool | base.cpp:219 want_large_pages()::off
+gv_page_size_n | 2272 | 8 | const size_t | base.cpp:236 page_size()::n
+gv_none | 2288 | 4 | const u32 | base.h:27 NONE
+gv_karatsuba | 2304 | 8 | const size_t | bignum.cpp:121 KARATSUBA
+gv_ten19 | 2320 | 8 | const u64 | bignum.cpp:406 TEN19
+gv_g_declined | 2336 | 1 | std::atomic<bool> | check.cpp:27 g_declined
+gv_g_verbose | 2352 | 1 | bool | check.cpp:28 g_verbose
+gv_g_quot_init | 2368 | 1 | bool | check.cpp:29 g_quot_init
+gv_g_stack_bytes | 2384 | 8 | size_t | check.cpp:30 g_stack_bytes
+gv_g_only_task | 2400 | 4 | u32 | check.cpp:31 g_only_task
+gv_g_fast | 2416 | 1 | bool | check.cpp:32 g_fast
+gv_g_ordered | 2432 | 1 | bool | check.cpp:33 g_ordered
+gv_block_in_doubt_known | 2448 | 4 | std::atomic<int> | check.cpp:112 block_in_doubt()::known
+gv_g_alone | 2464 | 1 | bool | check.cpp:126 g_alone
+gv_g_alone_until | 2480 | 8 | double | check.cpp:127 g_alone_until
+gv_alone_rows | 2496 | 4 | const u32 | check.cpp:128 ALONE_ROWS
+gv_alone_seconds | 2512 | 8 | const double | check.cpp:129 ALONE_SECONDS
+gv_alone_steps | 2528 | 8 | const u64 | check.cpp:130 ALONE_STEPS
+gv_g_both | 2544 | 1 | bool | check.cpp:227 g_both
+gv_g_rows | 2560 | 8 | BothRow* | check.cpp:232 g_rows
+gv_g_has_rejection | 2576 | 1 | std::atomic<bool> | check.cpp:261 g_has_rejection
+gv_g_next | 2592 | 4 | std::atomic<unsigned int> | check.cpp:414 g_next
+gv_g_front | 2608 | 4 | u32 | check.cpp:415 g_front
+gv_g_shares | 2624 | 4 | u32 | check.cpp:416 g_shares
+gv_g_large | 2640 | 16 | Vec<unsigned int> | check.cpp:417 g_large
+gv_g_next_large | 2656 | 4 | std::atomic<unsigned int> | check.cpp:418 g_next_large
+gv_g_backwards | 2672 | 1 | bool | check.cpp:419 g_backwards
+gv_g_runs | 2688 | 8 | Run* | check.cpp:425 g_runs
+gv_g_workers | 2704 | 4 | u32 | check.cpp:426 g_workers
+gv_large_rows | 2720 | 4 | const u32 | check.cpp:429 LARGE_ROWS
+gv_small_file | 2736 | 4 | const u32 | check.cpp:436 SMALL_FILE
+gv_ahead_rows | 2752 | 4 | const u32 | check.cpp:548 AHEAD_ROWS
+gv_print_totals_kn | 2768 | 64 | const char*[8] | check.cpp:608 print_totals()::kn
+gv_g_mutex | 2832 | 40 | pthread_mutex_t | check.cpp:658 g_mutex
+gv_g_change | 2880 | 48 | pthread_cond_t | check.cpp:659 g_change
+gv_g_running | 2928 | 4 | int | check.cpp:660 g_running
+gv_g_others | 2944 | 24 | Others | check.cpp:693 g_others
+gv_g_early | 2976 | 4 | std::atomic<unsigned int> | check.cpp:753 g_early
+gv_g_early_next | 2992 | 4 | std::atomic<unsigned int> | check.cpp:754 g_early_next
+gv_g_early_ws | 3008 | 8 | WorkerState* | check.cpp:755 g_early_ws
+gv_g_early_threads | 3024 | 4 | u32 | check.cpp:756 g_early_threads
+gv_g_early_names | 3040 | 248 | WellKnown | check.cpp:757 g_early_names
+gv_early_steps | 3296 | 8 | const u64 | check.cpp:760 EARLY_STEPS
+gv_g_early_large | 3312 | 4 | u32 | check.cpp:761 g_early_large
+gv_least_steps | 3328 | 8 | const u64 | check.cpp:767 LEAST_STEPS
+gv_steps_a_chunk | 3344 | 8 | const u64 | check.cpp:767 STEPS_A_CHUNK
+gv_most_put_off | 3360 | 4 | const u32 | check.cpp:768 MOST_PUT_OFF
+gv_g_put_off | 3376 | 16384 | std::atomic<unsigned int>[4096] | check.cpp:769 g_put_off
+gv_g_next_put_off | 19760 | 4 | std::atomic<unsigned int> | check.cpp:770 g_next_put_off
+gv_g_nput_off | 19776 | 4 | std::atomic<unsigned int> | check.cpp:770 g_nput_off
+gv_g_at_long | 19792 | 4 | std::atomic<unsigned int> | check.cpp:771 g_at_long
+gv_g_least_steps | 19808 | 8 | u64 | check.cpp:772 g_least_steps
+gv_early_begin_seen | 19824 | 4 | std::atomic<unsigned int> | check.cpp:777 early_begin()::seen
+gv_early_begin_needed | 19840 | 136 | const const const char*[17] | check.cpp:783 early_begin()::needed
+gv_early_fuel | 19984 | 8 | const u64 | check.cpp:810 EARLY_FUEL
+gv_early_nodes | 20000 | 4 | const u32 | check.cpp:811 EARLY_NODES
+gv_check_meanwhile_m | 20016 | 16 | Meanwhile | check.cpp:1037 check_meanwhile()::m
+gv_vf_big | 20032 | 4 | const u32 | fast.h:62 VF_BIG
+gv_vf_core | 20048 | 4 | const u32 | fast.h:65 VF_CORE
+gv_vf_delta | 20064 | 4 | const u32 | fast.h:66 VF_DELTA
+gv_vf_nat | 20080 | 4 | const u32 | fast.h:67 VF_NAT
+gv_vf_former | 20096 | 4 | const u32 | fast.h:68 VF_FORMER
+gv_vf_head | 20112 | 4 | const u32 | fast.h:69 VF_HEAD
+gv_vsub_shift | 20128 | 4 | const u32 | fast.h:71 VSUB_SHIFT
+gv_vsub_max | 20144 | 4 | const u32 | fast.h:72 VSUB_MAX
+gv_id_bits | 20160 | 4 | const u32 | fast.h:74 ID_BITS
+gv_id_mask | 20176 | 4 | const u32 | fast.h:75 ID_MASK
+gv_open | 20192 | 4 | const V | fast.h:76 OPEN
+gv_ph | 20208 | 4 | const V | fast.h:77 PH
+gv_spare | 20224 | 4 | const u32 | fast.h:80 SPARE
+gv_ty_checked | 20240 | 4 | const u32 | fast.h:84 TY_CHECKED
+gv_ty_data | 20256 | 4 | const u32 | fast.h:84 TY_DATA
+gv_ty_proof | 20272 | 4 | const u32 | fast.h:84 TY_PROOF
+gv_ty_prop | 20288 | 4 | const u32 | fast.h:84 TY_PROP
+gv_ty_type | 20304 | 4 | const u32 | fast.h:85 TY_TYPE
+gv_ci_args | 20320 | 4 | const u32 | fast.h:115 CI_ARGS
+gv_ci_skip | 20336 | 8 | const u64 | fast.h:116 CI_SKIP
+gv_ci_arity_shift | 20352 | 4 | const u32 | fast.h:117 CI_ARITY_SHIFT
+gv_ci_proof | 20368 | 8 | const u64 | fast.h:118 CI_PROOF
+gv_ci_data | 20384 | 8 | const u64 | fast.h:119 CI_DATA
+gv_ci_prop | 20400 | 8 | const u64 | fast.h:120 CI_PROP
+gv_ci_type | 20416 | 8 | const u64 | fast.h:121 CI_TYPE
+gv_ci_native | 20432 | 8 | const u64 | fast.h:122 CI_NATIVE
+gv_ci_known | 20448 | 8 | const u64 | fast.h:123 CI_KNOWN
+gv_line_shift | 20464 | 4 | const u32 | fast.h:166 LINE_SHIFT
+gv_block_lines | 20480 | 4 | const u32 | fast.h:167 BLOCK_LINES
+gv_block_bits | 20496 | 4 | const u32 | fast.h:168 BLOCK_BITS
+gv_far_list_none | 20512 | 4 | const const u32[1] | fast.h:573 far_list()::none
+gv_large_units | 20528 | 4 | const u32 | fast_eval.cpp:75 LARGE_UNITS
+gv_value_bytes | 20544 | 8 | const size_t | fast_eval.cpp:76 VALUE_BYTES
+gv_line_bytes | 20560 | 8 | const size_t | fast_eval.cpp:77 LINE_BYTES
+gv_block_bytes | 20576 | 8 | const size_t | fast_eval.cpp:78 BLOCK_BYTES
+gv_app_inline | 20592 | 4 | const u32 | fast_eval.cpp:370 APP_INLINE
+gv_info_table_table | 20608 | 8 | const u64* | fast_info.cpp:189 info_table()::table
+gv_const_info_table | 20624 | 8 | const u64* | fast_info.cpp:203 const_info()::table
+gv_nat_max_size | 20640 | 8 | const u64 | fast_tc.cpp:19 NAT_MAX_SIZE
+gv_max_fields | 20656 | 4 | const u32 | fast_tc.cpp:21 MAX_FIELDS
+gv_whnf_slack | 20672 | 8 | const u64 | fast_tc.cpp:25 WHNF_SLACK
+gv_whnf_wait | 20688 | 8 | const u64 | fast_tc.cpp:25 WHNF_WAIT
+gv_args_inline | 20704 | 4 | const u32 | fast_tc.cpp:447 ARGS_INLINE
+gv_well_known_known | 20720 | 248 | const u32[62] | fast_tc.cpp:1751 well_known()::known
+gv_fast_whnf_nat_max_size | 20976 | 8 | const u64 | fast_whnf.cpp:7 NAT_MAX_SIZE
+gv_fast_whnf_max_fields | 20992 | 4 | const u32 | fast_whnf.cpp:12 MAX_FIELDS
+gv_lists | 21008 | 48 | Arena | implicit.cpp:11 lists
+gv_max_depth | 21056 | 4 | const u32 | level.cpp:181 MAX_DEPTH
+gv_processor_name | 21072 | 49 | char[49] | main.cpp:17 processor()::name
+gv_p | 21136 | 60 | Prelude | prelude.cpp:10 P
+gv_to_hex_hx | 21200 | 8 | const char* | prelude.cpp:585 to_hex()::hx
+gv_pins | 21216 | 960 | const const Pin[40] | prelude.cpp:607 PINS
+gv_pin_roots | 22176 | 104 | const char*[13] | prelude.cpp:611 PIN_ROOTS
+gv_prelude_admit_pins | 22288 | 96 | const const (anonymous)[6] | prelude.cpp:875 prelude_admit()::pins
+gv_prelude_admit_names | 22384 | 112 | const char*[14] | prelude.cpp:941 prelude_admit()::names
+gv_prelude_admit_st | 22496 | 24 | const char*[3] | prelude.cpp:954 prelude_admit()::st
+gv_g | 22528 | 176 | Store | reader.cpp:33 G
+gv_wk | 22704 | 248 | WellKnown | reader.cpp:34 WK
+gv_g_times | 22960 | 216 | Times | reader.cpp:35 g_times
+gv_keys | 23184 | 1184 | const const KeyName[74] | reader.cpp:107 KEYS
+gv_kt | 24368 | 616 | const KeyTable | reader.cpp:144 KT
+gv_g_general_only | 24992 | 1 | bool | reader.cpp:161 g_general_only
+gv_g_copies | 25008 | 24 | CopyTable | reader.cpp:215 g_copies
+gv_g_lists | 25040 | 16 | ListTable | reader.cpp:235 g_lists
+gv_g_params | 25056 | 16 | ListTable | reader.cpp:236 g_params
+gv_g_meanwhile | 25072 | 1 | bool | reader.cpp:286 g_meanwhile
+gv_g_name_room | 25088 | 4 | u32 | reader.cpp:699 g_name_room
+gv_g_name_index_bad | 25104 | 1 | std::atomic<bool> | reader.cpp:700 g_name_index_bad
+gv_g_fitted | 25120 | 12 | std::atomic<unsigned int>[3] | reader.cpp:712 g_fitted
+gv_nat_digits_zero | 25136 | 1 | const const u8[1] | reader.cpp:1088 nat_digits()::ZERO
+gv_name_wellknown_names | 25152 | 504 | const const const char*[63] | reader.cpp:2826 name_wellknown()::names
+gv_chunk | 25664 | 8 | const size_t | reader.cpp:3025 CHUNK
+gv_piece | 25680 | 8 | const size_t | reader.cpp:3037 PIECE
+gv_local_task | 25696 | 4 | const u32 | ref.h:220 LOCAL_TASK
+gv_g_trace | 25712 | 1 | bool | ref_dbg.cpp:4 g_trace
+gv_check_quot_kinds | 25728 | 16 | const const u32[4] | ref_decl.cpp:152 check_quot()::kinds
+gv_find_marks_names | 25744 | 40 | const const const char*[5] | ref_decl.cpp:243 find_marks()::names
+gv_ref_tc_nat_max_size | 25792 | 8 | const u64 | ref_tc.cpp:13 NAT_MAX_SIZE
+gv_max_lbr | 25808 | 4 | const u32 | ref_term.cpp:5 MAX_LBR
+gv_k256 | 25824 | 256 | const const u32[64] | sha256.cpp:4 K256
+gv_f_ready | 26080 | 4 | const u32 | store.h:32 F_READY
+gv_f_lparam | 26096 | 4 | const u32 | store.h:33 F_LPARAM
+gv_f_fvar | 26112 | 4 | const u32 | store.h:34 F_FVAR
+gv_f_x | 26128 | 4 | const u32 | store.h:35 F_X
+gv_f_copy | 26144 | 4 | const u32 | store.h:36 F_COPY
+gv_lbr_shift | 26160 | 4 | const u32 | store.h:38 LBR_SHIFT
+gv_lbr_sat | 26176 | 4 | const u32 | store.h:39 LBR_SAT
+gv_sup_shift | 26192 | 4 | const u32 | store.h:45 SUP_SHIFT
+gv_sup_bits | 26208 | 4 | const u32 | store.h:46 SUP_BITS
+gv_sup_ovf | 26224 | 4 | const u32 | store.h:47 SUP_OVF
+gv_hi_more | 26240 | 4 | const u32 | store.h:48 HI_MORE
+gv_sup_known | 26256 | 4 | const u32 | store.h:49 SUP_KNOWN
+gv_no_levels | 26272 | 4 | const const u32[1] | store.h:74 NO_LEVELS
+gv_cref_bytes | 26288 | 4 | const u32 | store.h:167 CREF_BYTES
+gv_cref_nat | 26304 | 4 | const u32 | store.h:168 CREF_NAT
+gv_cref_str | 26320 | 4 | const u32 | store.h:169 CREF_STR
+gv_rows_max | 26336 | 4 | const u32 | store.h:182 ROWS_MAX
+gv_lv_param | 26352 | 1 | const u8 | store.h:197 LV_PARAM
+gv_lv_ready | 26368 | 1 | const u8 | store.h:197 LV_READY
+gv_large_file | 26384 | 8 | const u64 | store.h:251 LARGE_FILE
+gv_huge_file | 26400 | 8 | const u64 | store.h:252 HUGE_FILE

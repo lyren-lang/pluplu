@@ -1,0 +1,359 @@
+// Runs the machine through its operations; prints one line per group.
+let env.package.const_closed.(big)
+let env.package.machine.(
+  attempt_begin, attempt_end, bug, cstr, decline, escape, g_decline_msg, g_escape, ld16, ld32, ld32u, ld64,
+  ld64u, ld8, ldb, leave, left, lit, memcmp, memcpy, memmove, memset, out, out_f64, out_hex16, quit, ram,
+  ram_new, rejected, say, say_bytes, say_cstr, st16, st32, st64, st8, stack_alloc, stack_enter, stack_leave,
+  stack_release, stack_top, stb, strlen, text_into, try_begin, try_end, xfree, xmalloc, xrealloc, xsize,
+  zero_pages,
+)
+let env.core.array.(slice)
+let env.core.arith.(div)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(str, string)
+let env.std.(host.(exit, failure, success, write_error), vec)
+let env.std.io.(println)
+
+let check : bool -> str -> () / fail escape :=
+  | true _ -> ()
+  | false what -> fail (bug "test: ${what}")
+
+let same : u64 -> u64 -> str -> () / fail escape :=
+  | a b _ when a = b -> ()
+  | a b what -> fail (bug "test: ${what}: ${a} is not ${b}")
+
+// 0: negative, 1: zero, 2: positive
+let sign : i32 -> u32 -> str -> () / fail escape :=
+  | x 0 _ when x < 0 -> ()
+  | 0 1 _ -> ()
+  | x 2 _ when 0 < x -> ()
+  | _ _ what -> fail (bug "test: ${what}")
+
+let widths : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let p := xmalloc m 64;
+    st64 m p 0x1122334455667788;
+    same (u64 (ld32 m p)) 0x55667788 "ld32 low";
+    same (u64 (ld32 m (p + 4))) 0x11223344 "ld32 high";
+    same (u64 (ld16 m (p + 2))) 0x5566 "ld16";
+    same (u64 (ld8 m (p + 7))) 0x11 "ld8";
+    st8 m (p + 1) 0xab;
+    st16 m (p + 4) 0xcdef;
+    st32 m (p + 8) 0xdeadbeef;
+    same (u64 (ld64 m p)) 0x1122cdef5566ab88 "stores";
+    same (u64 (ld64 m (p + 8))) 0xdeadbeef "st32 low";
+    same (u64 (ld64u m (p + 1))) 0xef1122cdef5566ab "ld64u";
+    same (u64 (ld32u m (p + 6))) 0xbeef1122 "ld32u";
+    stb m (p + 16) true;
+    check (ldb m (p + 16)) "bool";
+    xfree m p
+  )
+
+let moves : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let p := xmalloc m 256;
+    memset m p 0x5a 100;
+    same (u64 (ld8 m (p + 99))) 0x5a "memset";
+    memset m (p + 3) 7 5;
+    same (u64 (ld64 m p)) 0x07070707075a5a5a "memset bytes";
+    st64 m p 0x0807060504030201;
+    st64 m (p + 8) 0x100f0e0d0c0b0a09;
+    memmove m (p + 3) p 13;
+    same (u64 (ld64 m p)) 0x0504030201030201 "memmove up 1";
+    same (u64 (ld64 m (p + 8))) 0x0d0c0b0a09080706 "memmove up 2";
+    memmove m p (p + 3) 13;
+    same (u64 (ld64 m p)) 0x0807060504030201 "memmove down";
+    memcpy m (p + 64) p 16;
+    sign (memcmp m p (p + 64) 16) 1 "memcmp equal";
+    st8 m (p + 70) 0xff;
+    sign (memcmp m p (p + 64) 16) 0 "memcmp less";
+    sign (memcmp m (p + 64) p 16) 2 "memcmp more";
+    sign (memcmp m (p + 1) (p + 65) 5) 1 "memcmp odd";
+    xfree m p
+  )
+
+let sizes : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m n when n < 5000 -> (
+    let p := xmalloc m n;
+    check (n ≤ xsize m p) "block holds the request";
+    check (xsize m p ≤ (n + (n >> 2)) + 16) "block is not much larger";
+    same (p & 15) 0 "aligned";
+    xfree m p;
+    let q := xmalloc m n;
+    same (u64 (p)) q "a freed block is given again";
+    xfree m q;
+    sizes m (n + 1)
+  )
+  | _ _ -> ()
+
+let heap : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    sizes m 0;
+    let a := xmalloc m 100;
+    let b := xmalloc m 100;
+    check (a < b ∨ b < a) "two blocks";
+    st64 m a 77;
+    let c := xrealloc m a 8 100000;
+    same (u64 (ld64 m c)) 77 "realloc keeps";
+    let d := xrealloc m c 8 50;
+    same (u64 (c)) d "realloc smaller stays";
+    xfree m b;
+    xfree m d;
+    // a large block that is never written takes no room
+    let big := xmalloc m 0x40000000;
+    let before := vec.len m.w;
+    same (ld64 m (big + 0x3ffffff8)) 0 "unwritten reads zero";
+    same (u64 (vec.len m.w)) (u64 before) "no room taken";
+    st64 m (big + 0x30000000) 5;
+    same (ld64 m (big + 0x30000000)) 5 "store far up";
+    same (u64 (vec.len m.w)) (u64 before + 8192) "one page taken";
+    st64 m (big + 0x30000000 + 65536 * 3) 6;
+    st8 m (big + 0x30000000 + 65536 * 3 - 1) 9;
+    zero_pages m (big + 0x30000000 - 8) (65536 * 3 + 8);
+    same (ld64 m (big + 0x30000000)) 0 "zeroed";
+    same (ld64 m (big + 0x30000000 + 65536 * 3)) 6 "kept behind the range";
+    same (u64 (ld8 m (big + 0x30000000 + 65536 * 3 - 1))) 0 "zeroed to the last byte";
+    let again := xmalloc m 0x100000;
+    st64 m again 1;
+    xfree m again;
+    xfree m big
+  )
+
+let nest : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | _ 0 -> 0
+  | m n -> (
+    let top := stack_top m;
+    let buf := stack_alloc m 3000;
+    st64 m buf (u64 n);
+    st64 m (buf + 2992) (u64 n);
+    let below := nest m (n - 1);
+    let x := ld64 m buf;
+    let y := ld64 m (buf + 2992);
+    stack_release m top;
+    below + x + y
+  )
+
+let stack : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    same (u64 (nest m 200)) 40200 "nested frames";
+    same (u64 (stack_top m)) top "stack is back";
+    let s := cstr m "Nat.succ";
+    same (u64 (strlen m s)) 8 "strlen";
+    same (u64 (ld8 m (s + 4))) 115 "literal bytes";
+    stack_release m top;
+    stack_enter m;
+    stack_enter m;
+    stack_leave m;
+    stack_leave m;
+    same (u64 (m.depth)) 0 "depth"
+  )
+
+let wild : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> ld64 m a
+
+// what waits for stderr is this text; nothing waits afterwards
+let waits_from : mut ram -> slice u8 -> u32 -> bool / diverge :=
+  | m want i when (i < slice.len want) ∧ (i < vec.len m.e) -> (
+    let c := m.e[i];
+    match decide_bool (c = want[i]) with
+      | true -> waits_from m want (i + 1)
+      | false -> false
+  )
+  | m want i -> decide_bool (i = slice.len want) ∧ decide_bool (i = vec.len m.e)
+
+let waits : mut ram -> str -> str -> () / alloc, state, diverge, fail escape :=
+  | m want what -> (
+    let same_ := waits_from m (str.bytes want) 0;
+    let had := vec.len m.e;
+    vec.truncate 0 m.e;
+    match same_ with
+      | true -> ()
+      | false -> fail (bug "test: ${what}: ${had} bytes waited, not ${want}")
+  )
+
+// leave(g_escape, why) three calls down, with something on the scratch stack
+let deep : mut ram -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m 0 why -> (
+    let way := ld64 m g_escape;
+    let e := leave m way why;
+    fail e
+  )
+  | m n why -> (
+    stack_enter m;
+    let buf := stack_alloc m 100;
+    st64 m buf 1;
+    deep m (n - 1) why;
+    stack_leave m
+  )
+
+let declines : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let e := decline m "array too large";
+    fail e
+  )
+
+let rejects : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | _ 0 -> ()
+  | m n -> (
+    stack_enter m;
+    let msg := lit m "type expected";
+    fail (rejected msg)
+  )
+
+let texts : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let a := lit m "Nat.succ";
+    let b := lit m "Nat.zero";
+    let c := lit m "Nat.succ";
+    same a c "the same literal is the same address";
+    (match decide_bool (a = b) with
+      | true -> fail (bug "test: another literal is another address")
+      | false -> ());
+    same (strlen m b) 8 "strlen of a literal";
+    same (u64 (ld8 m (b + 4))) 122 "bytes of a literal";
+    let none := lit m "";
+    same (u64 (ld8 m none)) 0 "the empty literal";
+    let seven := strlen m a - 1;
+    say m "record ${seven}: ";
+    say_cstr m a;
+    say_bytes m b 3;
+    out m 2 " ";
+    out_hex16 m 2 0x0123456789abcdef;
+    out m 2 " ";
+    out_f64 m 2 3.14159 2;
+    out m 2 " ";
+    out_f64 m 2 0.0 3;
+    out m 2 " ";
+    out_f64 m 2 1234.5678 0;
+    out m 2 " ";
+    out_f64 m 2 99.999 2;
+    out m 2 " ";
+    out_f64 m 2 0.05 1;
+    waits m "record 7: Nat.succNat 0123456789abcdef 3.14 0.000 1235 100.00 0.1" "formats";
+    let buf := stack_alloc m 16;
+    text_into m buf 16 a " is long enough";
+    same (strlen m buf) 15 "text_into cuts";
+    same (u64 (ld8 m (buf + 14))) 110 "text_into last byte";
+    text_into m buf 16 0 "ok";
+    same (strlen m buf) 2 "text_into without a string"
+  )
+
+let ways : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    // nobody waits: decline ends the process
+    (match with attempt (declines m) with
+      | err (quit 2) -> ()
+      | _ -> fail (bug "test: decline where nobody waits"));
+    waits m "declined: array too large\n" "the text of a decline";
+    // an attempt waits
+    let here := attempt_begin m g_escape;
+    let why := match with attempt (declines m) with
+      | ok _ -> 0
+      | err (left (w, why)) when w = here -> why
+      | err e -> fail e;
+    attempt_end m here;
+    same why (lit m "declined") "decline leaves to the attempt";
+    let said := lit m "array too large";
+    sign (memcmp m g_decline_msg said 16) 1 "g_decline_msg";
+    same (ld64 m g_escape) 0 "g_escape is back";
+    same (stack_top m) top "the scratch stack is back";
+    // leave from three calls down
+    let because := lit m "too hard";
+    let here2 := attempt_begin m g_escape;
+    let why2 := match with attempt (deep m 3 because) with
+      | ok _ -> 0
+      | err (left (w, why)) when w = here2 -> why
+      | err e -> fail e;
+    attempt_end m here2;
+    same why2 because "leave gives why";
+    same (u64 m.depth) 0 "the depth is back";
+    same (stack_top m) top "the scratch stack is back again";
+    // an attempt inside an attempt: the inner one does not take what is for the outer one
+    let outer := attempt_begin m g_escape;
+    let why3 := match with attempt (inner_passes m because) with
+      | ok _ -> 0
+      | err (left (w, why)) when w = outer -> why
+      | err e -> fail e;
+    attempt_end m outer;
+    same why3 because "the outer attempt gets it";
+    same (ld64 m g_escape) 0 "g_escape is back after two";
+    // try and catch
+    let mark := try_begin m;
+    let msg := match with attempt (rejects m 1) with
+      | ok _ -> 0
+      | err (rejected msg) -> msg
+      | err e -> fail e;
+    try_end m mark;
+    same msg (lit m "type expected") "KernelError";
+    same (u64 m.depth) 0 "the depth is back after catch";
+    same (stack_top m) top "the scratch stack is back after catch"
+  )
+
+// an attempt for another way: it lets a leave for g_escape pass
+let inner_passes : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m because -> (
+    let other := stack_alloc m 8;
+    st64 m other 0;
+    let here := attempt_begin m other;
+    let why := match with attempt (deep m 2 because) with
+      | ok _ -> 0
+      | err (left (w, why)) when w = here -> why
+      | err e -> fail e;
+    attempt_end m here;
+    same why 0 "not reached"
+  )
+
+let group : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m 0 -> widths m
+  | m 1 -> moves m
+  | m 2 -> heap m
+  | m 4 -> texts m
+  | m 5 -> ways m
+  | m _ -> stack m
+
+let run : mut ram -> str -> u32 -> u32 / alloc, state, diverge, log :=
+  | m name which -> match with attempt (group m which) with
+    | ok _ -> (
+      println "ok ${name}";
+      0
+    )
+    | err (bug s) -> (
+      println "FAILED ${name}: ${s}";
+      1
+    )
+    | err _ -> (
+      println "FAILED ${name}";
+      1
+    )
+
+let all : mut ram -> exit / alloc, io, state, diverge, log :=
+  | m -> (
+    let failed := run m "widths" 0 + run m "moves" 1 + run m "heap" 2 + run m "stack" 3 + run m "texts" 4 + run m "ways" 5;
+    (match with attempt (wild m 0) with
+      | err (bug s) -> println "ok null: ${s}"
+      | _ -> println "FAILED null");
+    (match with attempt (wild m 8) with
+      | err (bug s) -> println "ok low: ${s}"
+      | _ -> println "FAILED low");
+    (match with attempt (wild m 0x7ffffffff8) with
+      | err (bug s) -> println "ok far: ${s}"
+      | _ -> println "FAILED far");
+    println "pages ${div (vec.len m.w) 8192}";
+    match failed with
+      | 0 -> success
+      | _ -> failure 1
+  )
+
+let main : () -> exit / alloc, io, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      all m
+    )
+    | err _ -> failure 2

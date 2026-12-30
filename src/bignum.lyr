@@ -1,0 +1,1971 @@
+// Port of pluplu's bignum.cpp (lines 6 to 588).
+let env.package.base.(arena_free_all, arena_reset, hash_bytes)
+let env.package.base_h.(arena_alloc, arena_ctor)
+let env.package.const_bignum.(karatsuba, ten19)
+let env.package.lay_base_h.(arena_sizeof)
+let env.package.lay_bignum.(powten_d, powten_n, powten_sizeof)
+let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)
+let env.package.machine.(
+  bug, clz64, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, memcpy, memmove, memset, ram, st32,
+  st64, st8, stack_alloc, stack_release, stack_top, xfree, xmalloc,
+)
+let env.core.arith.(div, mod)
+let env.core.array.(vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u8, u32, u64, u128)
+let env.std.(vec)
+
+// BN* bn_new(Arena* A, size_t n)  (bignum.cpp:6)
+let {pub} bn_new : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar n -> (
+    (match 0x7FFFFFFF < n with
+      | true -> (
+        let e := decline m "natural number too large";
+        fail e
+      )
+      | false -> ());
+    let words := match n with
+      | 0 -> u64 1
+      | _ -> n;
+    let r := arena_alloc m ar (8 + words * 8);
+    st32 m (r + bn_n) (u32 (n & 0xffffffff));
+    st32 m (r + bn_nz) 0;
+    r
+  )
+
+// const BN* bn_copy(Arena* A, const BN* a)  (bignum.cpp:14)
+let {pub} bn_copy : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a -> (
+    let an := ld32 m (a + bn_n);
+    let anz := ld32 m (a + bn_nz);
+    let words := u64 an + u64 anz;
+    let r := bn_new m ar words;
+    memcpy m r a (8 + words * 8);
+    r
+  )
+
+// while (n && r->d[n - 1] == 0) n--;   (also the same loop on a plain u64 array)
+let trim_limbs : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m d n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let x := ld64 m (d + (n - 1) * 8);
+      match x with
+        | 0 -> trim_limbs m d (n - 1)
+        | _ -> n
+    )
+
+// void bn_trim(BN* r)  (bignum.cpp:21)
+let {pub} bn_trim : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let n := ld32 m (r + bn_n);
+    let k := trim_limbs m (r + bn_d) (u64 n);
+    st32 m (r + bn_n) (u32 (k & 0xffffffff))
+  )
+
+
+// Resolve one page chunk for (r, a, b) of length n: returns (ri, ai, bi, cnt)
+let bn_pages3 : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m r a b n -> (
+    let roff := r - 64;
+    let aoff := a - 64;
+    let boff := b - 64;
+    let rvp := u32 ((roff >> 16) & 0xffffffff);
+    let avp := u32 ((aoff >> 16) & 0xffffffff);
+    let bvp := u32 ((boff >> 16) & 0xffffffff);
+    match (roff < 0x7ffffff00) ∧ (aoff < 0x7ffffff00) ∧ (boff < 0x7ffffff00) with
+      | true when (rvp < vec.len m.pt) ∧ (avp < vec.len m.pt) ∧ (bvp < vec.len m.pt) -> (
+        let ap := m.pt[avp];
+        let bp := m.pt[bvp];
+        let rp0 := m.pt[rvp];
+        let rwi := u32 ((roff >> 3) & 8191);
+        let awi := u32 ((aoff >> 3) & 8191);
+        let bwi := u32 ((boff >> 3) & 8191);
+        let rrem := u64 (8192 - rwi);
+        let arem := u64 (8192 - awi);
+        let brem := u64 (8192 - bwi);
+        let m1 := match rrem < arem with | true -> rrem | false -> arem;
+        let m2 := match m1 < brem with | true -> m1 | false -> brem;
+        let cnt := u32 ((match n < m2 with | true -> n | false -> m2) & 0xffffffff);
+        let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
+        (rp + rwi, ap + awi, bp + bwi, cnt)
+      )
+      | _ -> fail (bug "bn3 at ${r}")
+  )
+
+// Resolve one page chunk for (r, a) of length n: returns (ri, ai, cnt)
+let bn_pages2 : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m r a n -> (
+    let roff := r - 64;
+    let aoff := a - 64;
+    let rvp := u32 ((roff >> 16) & 0xffffffff);
+    let avp := u32 ((aoff >> 16) & 0xffffffff);
+    match (roff < 0x7ffffff00) ∧ (aoff < 0x7ffffff00) with
+      | true when (rvp < vec.len m.pt) ∧ (avp < vec.len m.pt) -> (
+        let ap := m.pt[avp];
+        let rp0 := m.pt[rvp];
+        let rwi := u32 ((roff >> 3) & 8191);
+        let awi := u32 ((aoff >> 3) & 8191);
+        let rrem := u64 (8192 - rwi);
+        let arem := u64 (8192 - awi);
+        let m1 := match rrem < arem with | true -> rrem | false -> arem;
+        let cnt := u32 ((match n < m1 with | true -> n | false -> m1) & 0xffffffff);
+        let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
+        (rp + rwi, ap + awi, cnt)
+      )
+      | _ -> fail (bug "bn2 at ${r}")
+  )
+
+let bn_add_n_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
+  | w ri ai bi cnt c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
+    let t := u128 w[ai] + u128 w[bi] + u128 c;
+    w[ri] := u64 (t & 0xffffffffffffffff);
+    bn_add_n_words w (ri + 1) (ai + 1) (bi + 1) (cnt - 1) (u64 (t >> 64))
+  )
+  | _ _ _ _ _ c -> c
+
+let bn_add_n_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a b n c when 0 < n -> (
+    let (ri, ai, bi, cnt) := bn_pages3 m r a b n;
+    let c2 := bn_add_n_words m.w ri ai bi cnt c;
+    let bytes := u64 cnt << 3;
+    bn_add_n_pages m (r + bytes) (a + bytes) (b + bytes) (n - u64 cnt) c2
+  )
+  | _ _ _ _ _ c -> c
+
+// u64 add_n(u64* r, const u64* a, const u64* b, size_t n)  (bignum.cpp:27)
+let {pub} add_n : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a b n -> bn_add_n_pages m r a b n 0
+
+let bn_sub_n_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
+  | w ri ai bi cnt bw when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
+    let x := w[ai];
+    let y := w[bi];
+    let d := x - y;
+    let b1 := match x < y with | true -> u64 1 | false -> u64 0;
+    let e := d - bw;
+    let b2 := match d < bw with | true -> u64 1 | false -> u64 0;
+    w[ri] := e;
+    bn_sub_n_words w (ri + 1) (ai + 1) (bi + 1) (cnt - 1) (b1 | b2)
+  )
+  | _ _ _ _ _ bw -> bw
+
+let bn_sub_n_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a b n bw when 0 < n -> (
+    let (ri, ai, bi, cnt) := bn_pages3 m r a b n;
+    let bw2 := bn_sub_n_words m.w ri ai bi cnt bw;
+    let bytes := u64 cnt << 3;
+    bn_sub_n_pages m (r + bytes) (a + bytes) (b + bytes) (n - u64 cnt) bw2
+  )
+  | _ _ _ _ _ bw -> bw
+
+// u64 sub_n(u64* r, const u64* a, const u64* b, size_t n)  (bignum.cpp:37)
+let {pub} sub_n : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a b n -> bn_sub_n_pages m r a b n 0
+
+// the loop of add_1; gives i and b as they are behind the loop
+let add_1_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m r a n i b -> match i < n with
+    | false -> (i, b)
+    | true -> (
+      let x := ld64 m (a + i * 8);
+      let s := x + b;
+      let c := match s < b with
+        | true -> u64 1
+        | false -> u64 0;
+      st64 m (r + i * 8) s;
+      match c with
+        | 0 -> (i + 1, c)
+        | _ -> add_1_from m r a n (i + 1) c
+    )
+
+// u64 add_1(u64* r, const u64* a, size_t n, u64 b)  (bignum.cpp:51)
+let {pub} add_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n b -> (
+    let (i, c) := add_1_from m r a n 0 b;
+    (match i < n with
+      | false -> ()
+      | true -> match decide_bool (r = a) with
+        | true -> ()
+        | false -> memcpy m (r + i * 8) (a + i * 8) ((n - i) * 8));
+    c
+  )
+
+// the loop of sub_1; gives i and b as they are behind the loop
+let sub_1_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m r a n i b -> match i < n with
+    | false -> (i, b)
+    | true -> (
+      let x := ld64 m (a + i * 8);
+      st64 m (r + i * 8) (x - b);
+      let c := match x < b with
+        | true -> u64 1
+        | false -> u64 0;
+      match c with
+        | 0 -> (i + 1, c)
+        | _ -> sub_1_from m r a n (i + 1) c
+    )
+
+// u64 sub_1(u64* r, const u64* a, size_t n, u64 b)  (bignum.cpp:63)
+let {pub} sub_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n b -> (
+    let (i, c) := sub_1_from m r a n 0 b;
+    (match i < n with
+      | false -> ()
+      | true -> match decide_bool (r = a) with
+        | true -> ()
+        | false -> memcpy m (r + i * 8) (a + i * 8) ((n - i) * 8));
+    c
+  )
+
+
+let bn_mul_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 / state, diverge :=
+  | w ri ai cnt b c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
+    let t := u128 w[ai] * u128 b + u128 c;
+    w[ri] := u64 (t & 0xffffffffffffffff);
+    bn_mul_1_words w (ri + 1) (ai + 1) (cnt - 1) b (u64 (t >> 64))
+  )
+  | _ _ _ _ _ c -> c
+
+let bn_mul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n b c when 0 < n -> (
+    let (ri, ai, cnt) := bn_pages2 m r a n;
+    let c2 := bn_mul_1_words m.w ri ai cnt b c;
+    let bytes := u64 cnt << 3;
+    bn_mul_1_pages m (r + bytes) (a + bytes) (n - u64 cnt) b c2
+  )
+  | _ _ _ _ _ c -> c
+
+// u64 mul_1(u64* r, const u64* a, size_t n, u64 b)  (bignum.cpp:75)
+let {pub} mul_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n b -> bn_mul_1_pages m r a n b 0
+
+
+let bn_addmul_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 / state, diverge :=
+  | w ri ai cnt b c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
+    let t := u128 w[ai] * u128 b + u128 w[ri] + u128 c;
+    w[ri] := u64 (t & 0xffffffffffffffff);
+    bn_addmul_1_words w (ri + 1) (ai + 1) (cnt - 1) b (u64 (t >> 64))
+  )
+  | _ _ _ _ _ c -> c
+
+let bn_addmul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n b c when 0 < n -> (
+    let (ri, ai, cnt) := bn_pages2 m r a n;
+    let c2 := bn_addmul_1_words m.w ri ai cnt b c;
+    let bytes := u64 cnt << 3;
+    bn_addmul_1_pages m (r + bytes) (a + bytes) (n - u64 cnt) b c2
+  )
+  | _ _ _ _ _ c -> c
+
+// u64 addmul_1(u64* r, const u64* a, size_t n, u64 b)  (bignum.cpp:85)
+let {pub} addmul_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ _ _ _ 0 -> 0
+  | m r a n b -> bn_addmul_1_pages m r a n b 0
+
+
+let bn_submul_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 / state, diverge :=
+  | w ri ai cnt b c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
+    let t := u128 w[ai] * u128 b + u128 c;
+    let lo := u64 (t & 0xffffffffffffffff);
+    let c1 := u64 (t >> 64);
+    let x := w[ri];
+    w[ri] := x - lo;
+    let c2 := match x < lo with | true -> c1 + 1 | false -> c1;
+    bn_submul_1_words w (ri + 1) (ai + 1) (cnt - 1) b c2
+  )
+  | _ _ _ _ _ c -> c
+
+let bn_submul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n b c when 0 < n -> (
+    let (ri, ai, cnt) := bn_pages2 m r a n;
+    let c2 := bn_submul_1_words m.w ri ai cnt b c;
+    let bytes := u64 cnt << 3;
+    bn_submul_1_pages m (r + bytes) (a + bytes) (n - u64 cnt) b c2
+  )
+  | _ _ _ _ _ c -> c
+
+// u64 submul_1(u64* r, const u64* a, size_t n, u64 b)  (bignum.cpp:95)
+let {pub} submul_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ _ _ _ 0 -> 0
+  | m r a n b -> bn_submul_1_pages m r a n b 0
+
+// int cmp_n(const u64* a, const u64* b, size_t n)  (bignum.cpp:108)
+let {pub} cmp_n : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m a b n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let k := n - 1;
+      let x := ld64 m (a + k * 8);
+      let y := ld64 m (b + k * 8);
+      match decide_bool (x = y) with
+        | true -> cmp_n m a b k
+        | false -> match x < y with
+          | true -> 0 - 1
+          | false -> 1
+    )
+
+// for (size_t j = 1; j < bn; j++) of mul_base
+let mul_base_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r a an b bn j -> match j < bn with
+    | false -> ()
+    | true -> (
+      let x := ld64 m (b + j * 8);
+      let c := addmul_1 m (r + j * 8) a an x;
+      st64 m (r + (an + j) * 8) c;
+      mul_base_from m r a an b bn (j + 1)
+    )
+
+// void mul_base(u64* r, const u64* a, size_t an, const u64* b, size_t bn)  (bignum.cpp:116)
+let {pub} mul_base : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r a an b bn -> (
+    let b0 := ld64 m b;
+    let c := mul_1 m r a an b0;
+    st64 m (r + an * 8) c;
+    mul_base_from m r a an b bn 1
+  )
+
+// size_t kara_scratch(size_t n)  (bignum.cpp:124)
+let {pub} kara_scratch : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ n -> 8 * n + 256
+
+// sa[m] = add_n(sa, a1, a0, h); if (m > h) sa[m] = add_1(sa + h, a1 + h, m - h, sa[m]);
+// kara does this for a into sa and for b into sb. h_m is m in C++.
+let kara_half_sum : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m sa a0 a1 h h_m -> (
+    let c := add_n m sa a1 a0 h;
+    st64 m (sa + h_m * 8) c;
+    match h < h_m with
+      | false -> ()
+      | true -> (
+        let top := ld64 m (sa + h_m * 8);
+        let c2 := add_1 m (sa + h * 8) (a1 + h * 8) (h_m - h) top;
+        st64 m (sa + h_m * 8) c2
+      )
+  )
+
+// z1 -= z0 + z2 and r += z1 << (64 h), the end of kara. h_m is m in C++.
+let kara_combine : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r z1 n h h_m -> (
+    let bw1 := sub_n m z1 z1 r (2 * h);
+    let bw2 := sub_1 m (z1 + 2 * h * 8) (z1 + 2 * h * 8) (2 * h_m + 2 - 2 * h) bw1;
+    let bw3 := sub_n m z1 z1 (r + 2 * h * 8) (2 * h_m);
+    let _ := sub_1 m (z1 + 2 * h_m * 8) (z1 + 2 * h_m * 8) 2 bw3;
+    // r += z1 << (64 h); z1 has at most 2m + 1 significant limbs here
+    let zl := trim_limbs m z1 (2 * h_m + 2);
+    match zl with
+      | 0 -> ()
+      | _ -> (
+        let c := add_n m (r + h * 8) (r + h * 8) z1 zl;
+        match c with
+          | 0 -> ()
+          | _ -> (
+            let at := r + (h + zl) * 8;
+            let _ := add_1 m at at (2 * n - h - zl) c;
+            ()
+          )
+      )
+  )
+
+// void kara(u64* r, const u64* a, const u64* b, size_t n, u64* s)  (bignum.cpp:126)
+let {pub} kara : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r a b n s -> match n < karatsuba with
+    | true -> mul_base m r a n b n
+    | false -> (
+      let h := div n 2;
+      let h_m := n - h;                       // low half h limbs, high half m >= h
+      let a0 := a;
+      let a1 := a + h * 8;
+      let b0 := b;
+      let b1 := b + h * 8;
+      let sa := s;                            // m + 1 limbs
+      let sb := s + (h_m + 1) * 8;            // m + 1 limbs
+      let z1 := s + 2 * (h_m + 1) * 8;        // 2m + 2 limbs
+      let rest := s + 4 * (h_m + 1) * 8;
+      kara_half_sum m sa a0 a1 h h_m;
+      kara_half_sum m sb b0 b1 h h_m;
+      kara m r a0 b0 h rest;                  // z0, 2h limbs
+      kara m (r + 2 * h * 8) a1 b1 h_m rest;  // z2, 2m limbs
+      kara m z1 sa sb (h_m + 1) rest;         // (a0 + a1)(b0 + b1), 2m + 2 limbs
+      kara_combine m r z1 n h h_m
+    )
+
+
+// u64 lshift(u64* r, const u64* a, size_t n, unsigned int s)  (bignum.cpp:155)
+let {pub} lshift : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n s -> match s with
+    | 0 -> (
+      (match decide_bool (r = a) with
+        | true -> ()
+        | false -> memmove m r a (n * 8));
+      0
+    )
+    | _ -> bn_lshift_pages m r a n s (64 - s) 0
+
+let bn_lshift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
+  | w ri ai cnt s rs c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
+    let x := w[ai];
+    w[ri] := (x << (s & 63)) | c;
+    bn_lshift_words w (ri + 1) (ai + 1) (cnt - 1) s rs (x >> (rs & 63))
+  )
+  | _ _ _ _ _ _ c -> c
+
+let bn_lshift_pages : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a n s rs c when 0 < n -> (
+    let (ri, ai, cnt) := bn_pages2 m r a n;
+    let c2 := bn_lshift_words m.w ri ai cnt s rs c;
+    let bytes := u64 cnt << 3;
+    bn_lshift_pages m (r + bytes) (a + bytes) (n - u64 cnt) s rs c2
+  )
+  | _ _ _ _ _ _ c -> c
+
+// while (an - j >= 8 && !(a[j] | ... | a[j + 7])) j += 8;
+let mul_shifts_skip8 : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a an j -> match 8 ≤ an - j with
+    | false -> j
+    | true -> (
+      let x0 := ld64 m (a + j * 8);
+      let x1 := ld64 m (a + (j + 1) * 8);
+      let x2 := ld64 m (a + (j + 2) * 8);
+      let x3 := ld64 m (a + (j + 3) * 8);
+      let x4 := ld64 m (a + (j + 4) * 8);
+      let x5 := ld64 m (a + (j + 5) * 8);
+      let x6 := ld64 m (a + (j + 6) * 8);
+      let x7 := ld64 m (a + (j + 7) * 8);
+      match (x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7) with
+        | 0 -> mul_shifts_skip8 m a an (j + 8)
+        | _ -> j
+    )
+
+// while (j < an && !a[j]) ++j;
+let mul_shifts_skip1 : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a an j -> match j < an with
+    | false -> j
+    | true -> (
+      let x := ld64 m (a + j * 8);
+      match x with
+        | 0 -> mul_shifts_skip1 m a an (j + 1)
+        | _ -> j
+    )
+
+// the loop of mul_shifts over j, from j and end (end_ is C++ end)
+let mul_shifts_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m r a an b bn nz width count j end_ -> match j < count with
+    | false -> true
+    | true -> (
+      // C++: i = a[an + j] when nz, else j moves to the next limb that is not 0
+      let j2 := match nz with
+        | 0 -> (
+          let k := mul_shifts_skip8 m a an j;
+          mul_shifts_skip1 m a an k
+        )
+        | _ -> j;
+      let done := match nz with
+        | 0 -> decide_bool (j2 = an)
+        | _ -> false;
+      match done with
+        | true -> true                         // break
+        | false -> (
+          let i := match nz with
+            | 0 -> j2
+            | _ -> ld64 m (a + (an + j2) * 8);
+          let ai := ld64 m (a + i * 8);
+          match (ai & (ai - 1)) with
+            | 0 -> (
+              let s := ctz64 ai;
+              let bit := 64 * i + u64 s;
+              match bit < end_ with
+                | true -> false
+                | false -> (
+                  let prev := ld64 m (r + i * 8);
+                  let top := lshift m (r + i * 8) b bn s;
+                  st64 m (r + (i + bn) * 8) top;
+                  let low := ld64 m (r + i * 8);
+                  st64 m (r + i * 8) (low | prev);
+                  mul_shifts_from m r a an b bn nz width count (j2 + 1) (bit + width)
+                )
+            )
+            | _ -> false
+        )
+    )
+
+// bool mul_shifts(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz)  (bignum.cpp:170)
+let {pub} mul_shifts : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m r a an b bn nz -> (
+    let btop := ld64 m (b + (bn - 1) * 8);
+    let no := match btop with
+      | 0 -> true
+      | _ -> (
+        let atop := ld64 m (a + (an - 1) * 8);
+        match (atop & (atop - 1)) with
+          | 0 -> false
+          | _ -> true
+      );
+    match no with
+      | true -> false
+      | false -> (
+        let width := bn * 64 - u64 (clz64 btop);
+        memset m r 0 ((an + bn) * 8);
+        let count := match nz with
+          | 0 -> an
+          | _ -> u64 nz;
+        mul_shifts_from m r a an b bn nz width count 0 0
+      )
+  )
+
+// the loop of nonzero_limbs
+let nonzero_limbs_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a n i k -> match i < n with
+    | false -> k
+    | true -> (
+      let x := ld64 m (a + i * 8);
+      let k2 := match x with
+        | 0 -> k
+        | _ -> k + 1;
+      nonzero_limbs_from m a n (i + 1) k2
+    )
+
+// size_t nonzero_limbs(const u64* a, size_t n)  (bignum.cpp:198)
+let {pub} nonzero_limbs : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a n -> nonzero_limbs_from m a n 0 0
+
+// the loop of mul_sparse over j
+let mul_sparse_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r a an b bn nz count j -> match j < count with
+    | false -> ()
+    | true -> (
+      let i := match nz with
+        | 0 -> j
+        | _ -> ld64 m (a + (an + j) * 8);
+      let ai := ld64 m (a + i * 8);
+      (match ai with
+        | 0 -> ()
+        | _ -> (
+          let c := addmul_1 m (r + i * 8) b bn ai;
+          match c with
+            | 0 -> ()
+            | _ -> (
+              let at := r + (i + bn) * 8;
+              let _ := add_1 m at at (an - i) c;
+              ()
+            )
+        ));
+      mul_sparse_from m r a an b bn nz count (j + 1)
+    )
+
+// void mul_sparse(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz)  (bignum.cpp:205)
+let {pub} mul_sparse : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r a an b bn nz -> (
+    memset m r 0 ((an + bn) * 8);
+    let count := match nz with
+      | 0 -> an
+      | _ -> u64 nz;
+    mul_sparse_from m r a an b bn nz count 0
+  )
+
+// for (size_t x = bn; x >= KARATSUBA; x /= 2) each -= each / 4;
+let mul_any_each : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m x each -> match karatsuba ≤ x with
+    | false -> each
+    | true -> mul_any_each m (div x 2) (each - div each 4)
+
+// the `if (an >= 8)` block of mul_any; true where C++ returns
+let mul_any_other_ways : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m r a an b bn nz -> (
+    let shifted := match 1 < bn with
+      | false -> false
+      | true -> mul_shifts m r a an b bn nz;
+    match shifted with
+      | true -> true
+      | false -> (
+        // What the other ways take, in products of two limbs: three quarters of it
+        // with each step of Karatsuba's.
+        let each := mul_any_each m bn bn;
+        let all := an * each;
+        let count := match nz with
+          | 0 -> nonzero_limbs m a an
+          | _ -> u64 nz;
+        match (count * (bn + 6) + an) * 5 < all * 4 with
+          | true -> (
+            mul_sparse m r a an b bn nz;
+            true
+          )
+          | false -> (
+            let count_b := nonzero_limbs m b bn;
+            match (count_b * (an + 6) + bn) * 5 < all * 4 with
+              | true -> (
+                mul_sparse m r b bn a an 0;
+                true
+              )
+              | false -> false
+          )
+      )
+  )
+
+// while (an - off >= bn) of mul_any; gives off behind the loop
+let mul_any_pieces : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r a an b bn s t off -> match bn ≤ an - off with
+    | false -> off
+    | true -> (
+      kara m t (a + off * 8) b bn s;
+      let c := add_n m (r + off * 8) (r + off * 8) t (2 * bn);
+      (match c with
+        | 0 -> ()
+        | _ -> (
+          let at := r + (off + 2 * bn) * 8;
+          let _ := add_1 m at at (an + bn - off - 2 * bn) c;
+          ()
+        ));
+      mul_any_pieces m r a an b bn s t (off + bn)
+    )
+
+// mul_any from `if (bn < KARATSUBA)` to its end
+let mul_any_long : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r a an b bn -> match bn < karatsuba with
+    | true -> mul_base m r a an b bn
+    | false -> (
+      let k := kara_scratch m bn;
+      let s := xmalloc m ((k + 2 * bn) * 8);
+      let k2 := kara_scratch m bn;
+      let t := s + k2 * 8;                    // 2 bn limbs for one partial product
+      match decide_bool (an = bn) with
+        | true -> (
+          kara m r a b bn s;
+          xfree m s
+        )
+        | false -> (
+          memset m r 0 ((an + bn) * 8);
+          let off := mul_any_pieces m r a an b bn s t 0;
+          let rem := an - off;
+          (match rem with
+            | 0 -> ()
+            | _ -> (
+              // b is the longer operand now
+              let u := xmalloc m ((rem + bn) * 8);
+              mul_any m u b bn (a + off * 8) rem 0;
+              let _ := add_n m (r + off * 8) (r + off * 8) u (rem + bn);   // the product fits in an + bn limbs
+              xfree m u
+            ));
+          xfree m s
+        )
+    )
+
+// void mul_any(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz)  (bignum.cpp:217)
+let {pub} mul_any : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r a an b bn nz -> (
+    let done := match 8 ≤ an with
+      | false -> false
+      | true -> mul_any_other_ways m r a an b bn nz;
+    match done with
+      | true -> ()
+      | false -> mul_any_long m r a an b bn
+  )
+
+// while (q >= b || q * dn0 > b * rhat + un) { q--; rhat += dn1; if (rhat >= b) break; }
+// The loop of div128, run for q1 and for q0; rhat is not used behind it.
+let div128_adjust : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m q rhat dn1 dn0 un -> (
+    let b := u64 0x100000000;
+    let again := match b ≤ q with
+      | true -> true
+      | false -> b * rhat + un < q * dn0;
+    match again with
+      | false -> q
+      | true -> (
+        let q2 := q - 1;
+        let rhat2 := rhat + dn1;
+        match b ≤ rhat2 with
+          | true -> q2
+          | false -> div128_adjust m q2 rhat2 dn1 dn0 un
+      )
+  )
+
+// u64 div128(u64 hi, u64 lo, u64 d, u64* rem)  (bignum.cpp:258)
+let {pub} div128 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m hi lo d rem -> (
+    let b := u64 0x100000000;
+    let dn1 := d >> 32;
+    let dn0 := d & 0xFFFFFFFF;
+    let un1 := lo >> 32;
+    let un0 := lo & 0xFFFFFFFF;
+    let q1_0 := div64 hi dn1;
+    let rhat1 := hi - q1_0 * dn1;
+    let q1 := div128_adjust m q1_0 rhat1 dn1 dn0 un1;
+    let un21 := hi * b + un1 - q1 * d;
+    let q0_0 := div64 un21 dn1;
+    let rhat0 := un21 - q0_0 * dn1;
+    let q0 := div128_adjust m q0_0 rhat0 dn1 dn0 un0;
+    st64 m rem (un21 * b + un0 - q0 * d);
+    q1 * b + q0
+  )
+
+// u64 invert_limb(u64 d)  (bignum.cpp:281)
+let {pub} invert_limb : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let top := stack_top m;
+    let r := stack_alloc m 8;
+    let q := div128 m (d ^ 0xffffffffffffffff) 0xffffffffffffffff d r;
+    stack_release m top;
+    q
+  )
+
+// u64 div_preinv(u64 u1, u64 u0, u64 d, u64 v, u64* rem)  (bignum.cpp:287)
+let {pub} div_preinv : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m u1 u0 d v rem -> (
+    let q := u128 v * u128 u1 + ((u128 u1 << 64) | u128 u0);
+    let q1_0 := u64 (q >> 64) + 1;
+    let q0 := u64 (q & 0xffffffffffffffff);
+    let r_0 := u0 - q1_0 * d;
+    let (q1_1, r_1) := match q0 < r_0 with
+      | true -> (q1_0 - 1, r_0 + d)
+      | false -> (q1_0, r_0);
+    let (q1, r) := match d ≤ r_1 with
+      | true -> (q1_1 + 1, r_1 - d)
+      | false -> (q1_1, r_1);
+    st64 m rem r;
+    q1
+  )
+
+let bn_rshift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w ri ai cnt sh rs last_next when 1 < cnt -> (
+    let ai1 := ai + 1;
+    match true with
+      | _ when (ri < vec.len w) ∧ (ai < vec.len w) ∧ (ai1 < vec.len w) -> (
+        w[ri] := (w[ai] >> (sh & 63)) | (w[ai1] << (rs & 63));
+        bn_rshift_words w (ri + 1) ai1 (cnt - 1) sh rs last_next
+      )
+      | _ -> ()
+  )
+  | w ri ai 1 sh rs last_next when (ri < vec.len w) ∧ (ai < vec.len w) -> (
+    w[ri] := (w[ai] >> (sh & 63)) | (last_next << (rs & 63));
+  )
+  | _ _ _ _ _ _ _ -> ()
+
+let bn_rshift_pages : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r a n sh rs when 0 < n -> (
+    let (ri, ai, cnt) := bn_pages2 m r a n;
+    let bytes := u64 cnt << 3;
+    let next_limb := match u64 cnt < n with
+      | true -> ld64 m (a + bytes)
+      | false -> 0;
+    bn_rshift_words m.w ri ai cnt sh rs next_limb;
+    bn_rshift_pages m (r + bytes) (a + bytes) (n - u64 cnt) sh rs
+  )
+  | _ _ _ _ _ _ -> ()
+
+// void rshift(u64* r, const u64* a, size_t n, unsigned int s)  (bignum.cpp:297)
+let {pub} rshift : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r a n s -> match s with
+    | 0 -> (
+      match decide_bool (r = a) with
+        | true -> ()
+        | false -> memmove m r a (n * 8)
+    )
+    | _ -> bn_rshift_pages m r a n (s & 63) ((64 - s) & 63)
+
+// for (i = an; i-- > 0;) of divrem_1 when s == 0; i counts the limbs left, rp is &r
+let divrem_1_norm : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m q a dn v rp i -> match i with
+    | 0 -> ()
+    | _ -> (
+      let k := i - 1;
+      let x := ld64 m (a + k * 8);
+      let r := ld64 m rp;
+      let qk := div_preinv m r x dn v rp;
+      st64 m (q + k * 8) qk;
+      divrem_1_norm m q a dn v rp k
+    )
+
+// for (i = an; i-- > 0;) of divrem_1, shifting on the fly
+let divrem_1_shift : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m q a dn v s rp i -> match i with
+    | 0 -> ()
+    | _ -> (
+      let k := i - 1;
+      let lo := match k with
+        | 0 -> u64 0
+        | _ -> ld64 m (a + (k - 1) * 8);
+      let x := ld64 m (a + k * 8);
+      let low := match k with
+        | 0 -> u64 0
+        | _ -> lo >> ((64 - s) & 63);
+      let u0 := (x << (s & 63)) | low;
+      let r := ld64 m rp;
+      let qk := div_preinv m r u0 dn v rp;
+      st64 m (q + k * 8) qk;
+      divrem_1_shift m q a dn v s rp k
+    )
+
+// u64 divrem_1(u64* q, const u64* a, size_t an, u64 d)  (bignum.cpp:312)
+let {pub} divrem_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m q a an d -> (
+    let top := stack_top m;
+    let rp := stack_alloc m 8;                // u64 r
+    let s := clz64 d;
+    let dn := d << (s & 63);
+    let v := invert_limb m dn;
+    st64 m rp 0;
+    let res := match s with
+      | 0 -> (
+        divrem_1_norm m q a dn v rp an;
+        ld64 m rp
+      )
+      | _ -> (
+        // shift on the fly: the top partial limb first
+        let x := ld64 m (a + (an - 1) * 8);
+        st64 m rp (x >> ((64 - s) & 63));
+        divrem_1_shift m q a dn v s rp an;
+        let r := ld64 m rp;
+        r >> (s & 63)
+      );
+    stack_release m top;
+    res
+  )
+
+// while (p > rr) { ... } of divrem; gives qhat
+let divrem_correct : mut ram -> u64 -> u64 -> u128 -> u128 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m qhat rhat p rr v1 v2 u0 -> match rr < p with
+    | false -> qhat
+    | true -> (
+      let qhat2 := qhat - 1;
+      let p2 := p - u128 v2;
+      let nr := rhat + v1;
+      match nr < rhat with
+        | true -> qhat2
+        | false -> (
+          let rr2 := (u128 nr << 64) | u128 u0;
+          divrem_correct m qhat2 nr p2 rr2 v1 v2 u0
+        )
+    )
+
+// for (j = an - bn + 1; j-- > 0;) of divrem; j counts the digits left, rhatp is &rhat
+let divrem_digits : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m q un vn bn v1 v2 vinv rhatp count -> match count with
+    | 0 -> ()
+    | _ -> (
+      let j := count - 1;
+      let u2 := ld64 m (un + (j + bn) * 8);
+      let u1 := ld64 m (un + (j + bn - 1) * 8);
+      let u0 := ld64 m (un + (j + bn - 2) * 8);
+      let (qhat0, over) := match v1 ≤ u2 with
+        | true -> (
+          let rh := u1 + v1;
+          st64 m rhatp rh;
+          (0xffffffffffffffff, rh < u1)
+        )
+        | false -> (
+          let qh := div_preinv m u2 u1 v1 vinv rhatp;
+          (qh, false)
+        );
+      let qhat1 := match over with
+        | true -> qhat0
+        | false -> (
+          let rhat := ld64 m rhatp;
+          let p := u128 qhat0 * u128 v2;
+          let rr := (u128 rhat << 64) | u128 u0;
+          divrem_correct m qhat0 rhat p rr v1 v2 u0
+        );
+      let borrow := submul_1 m (un + j * 8) vn bn qhat1;
+      let top := ld64 m (un + (j + bn) * 8);
+      st64 m (un + (j + bn) * 8) (top - borrow);
+      let qhat := match top < borrow with
+        | false -> qhat1
+        | true -> (
+          let c := add_n m (un + j * 8) (un + j * 8) vn bn;
+          let t := ld64 m (un + (j + bn) * 8);
+          st64 m (un + (j + bn) * 8) (t + c);
+          qhat1 - 1
+        );
+      st64 m (q + j * 8) qhat;
+      divrem_digits m q un vn bn v1 v2 vinv rhatp j
+    )
+
+// void divrem(u64* q, u64* r, const u64* a, size_t an, const u64* b, size_t bn)  (bignum.cpp:333)
+let {pub} divrem : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m q r a an b bn -> (
+    let top := stack_top m;
+    let rhatp := stack_alloc m 8;             // u64 rhat
+    let btop := ld64 m (b + (bn - 1) * 8);
+    let s := clz64 btop;
+    let un := xmalloc m ((an + 1 + bn) * 8);
+    let vn := un + (an + 1) * 8;
+    let c := lshift m un a an s;
+    st64 m (un + an * 8) c;
+    let _ := lshift m vn b bn s;
+    let v1 := ld64 m (vn + (bn - 1) * 8);
+    let v2 := ld64 m (vn + (bn - 2) * 8);
+    let vinv := invert_limb m v1;
+    divrem_digits m q un vn bn v1 v2 vinv rhatp (an - bn + 1);
+    rshift m r un bn s;
+    xfree m un;
+    stack_release m top
+  )
+
+// const BN* bn_from_u64(Arena* A, u64 v)  (bignum.cpp:381)
+let {pub} bn_from_u64 : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar v -> (
+    let r := bn_new m ar 1;
+    st64 m (r + bn_d) v;
+    let n := match v with
+      | 0 -> u32 0
+      | _ -> u32 1;
+    st32 m (r + bn_n) n;
+    r
+  )
+
+// const BN* bn_from_limbs(Arena* A, const u64* d, size_t n)  (bignum.cpp:388)
+let {pub} bn_from_limbs : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar d n -> (
+    let k := trim_limbs m d n;
+    let r := bn_new m ar k;
+    (match k with
+      | 0 -> ()
+      | _ -> memcpy m (r + bn_d) d (k * 8));
+    r
+  )
+
+// const BN* bn_from_bytes_le(Arena* A, const u8* s, size_t len)  (bignum.cpp:395)
+let {pub} bn_from_bytes_le : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar s len -> (
+    let n := div (len + 7) 8;
+    let r := bn_new m ar n;
+    (match n with
+      | 0 -> ()
+      | _ -> (
+        st64 m (r + bn_d + (n - 1) * 8) 0;
+        memcpy m (r + bn_d) s len
+      ));
+    bn_trim m r;
+    r
+  )
+
+// the loop of dec_chunk
+let dec_chunk_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m s len i v -> match i < len with
+    | false -> v
+    | true -> (
+      let c := ld8 m (s + i);
+      dec_chunk_from m s len (i + 1) (v * 10 + (u64 c - 48))
+    )
+
+// u64 dec_chunk(const u8* s, size_t len)  (bignum.cpp:409)
+let {pub} dec_chunk : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m s len -> dec_chunk_from m s len 0 0
+
+// for (; i < len; i += 19) of dec_simple; gives n behind the loop. out_ is out.
+let dec_simple_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m out_ s len i n -> match i < len with
+    | false -> n
+    | true -> (
+      let c := mul_1 m out_ out_ n ten19;
+      let n1 := match c with
+        | 0 -> n
+        | _ -> (
+          st64 m (out_ + n * 8) c;
+          n + 1
+        );
+      let v := dec_chunk m (s + i) 19;
+      let n2 := match n1 with
+        | 0 -> (
+          match v with
+            | 0 -> n1
+            | _ -> (
+              st64 m (out_ + n1 * 8) v;
+              n1 + 1
+            )
+        )
+        | _ -> (
+          let c2 := add_1 m out_ out_ n1 v;
+          match c2 with
+            | 0 -> n1
+            | _ -> (
+              st64 m (out_ + n1 * 8) c2;
+              n1 + 1
+            )
+        );
+      dec_simple_from m out_ s len (i + 19) n2
+    )
+
+// size_t dec_simple(u64* out, const u8* s, size_t len)  (bignum.cpp:417)
+let {pub} dec_simple : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m out_ s len -> (
+    let first := mod len 19;
+    let (n, i) := match first with
+      | 0 -> (u64 0, u64 0)
+      | _ -> (
+        let v := dec_chunk m s first;
+        let n0 := match v with
+          | 0 -> u64 0
+          | _ -> (
+            st64 m out_ v;
+            u64 1
+          );
+        (n0, first)
+      );
+    dec_simple_from m out_ s len i n
+  )
+
+// a level or an index of pows as an unsigned number; it is never negative here
+let bignum_index : i32 -> u32 / fail escape :=
+  | x when 0 ≤ x -> u32 x
+  | _ -> fail (bug "bignum.cpp:443: negative level")
+
+// the `if (ln)` block of dec_split; gives n. out_ is out.
+let dec_split_add : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m out_ lo ln n -> match ln with
+    | 0 -> n
+    | _ -> (
+      let n1 := match n < ln with
+        | true -> (
+          memset m (out_ + n * 8) 0 ((ln - n) * 8);
+          ln
+        )
+        | false -> n;
+      let c := add_n m out_ out_ lo ln;
+      match c with
+        | 0 -> n1
+        | _ -> (
+          let c2 := match ln < n1 with
+            | true -> add_1 m (out_ + ln * 8) (out_ + ln * 8) (n1 - ln) c
+            | false -> c;
+          match c2 with
+            | 0 -> n1
+            | _ -> (
+              st64 m (out_ + n1 * 8) c2;
+              n1 + 1
+            )
+        )
+    )
+
+// dec_split from `size_t hi_digits` to its end. out_ is out.
+let dec_split_halves : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m out_ s len pows level lo_digits -> (
+    let hi_digits := len - lo_digits;
+    let hcap := div hi_digits 19 + 8;
+    let lcap := div lo_digits 19 + 8;
+    let hi := xmalloc m ((hcap + lcap) * 8);
+    let lo := hi + hcap * 8;
+    let hn := dec_split m hi s hi_digits pows (level - 1);
+    let ln := dec_split m lo (s + hi_digits) lo_digits pows (level - 1);
+    let p := pows + u64 (bignum_index (level - 1)) * powten_sizeof;    // const PowTen& p
+    let n := match hn with
+      | 0 -> u64 0
+      | _ -> (
+        let pn := ld64 m (p + powten_n);
+        let pd := ld64 m (p + powten_d);
+        (match pn ≤ hn with
+          | true -> mul_any m out_ hi hn pd pn 0
+          | false -> mul_any m out_ pd pn hi hn 0);
+        let pn2 := ld64 m (p + powten_n);
+        trim_limbs m out_ (hn + pn2)
+      );
+    let n2 := dec_split_add m out_ lo ln n;
+    xfree m hi;
+    n2
+  )
+
+// size_t dec_split(u64* out, const u8* s, size_t len, PowTen* pows, int level)  (bignum.cpp:443)
+let {pub} dec_split : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 -> u64 / alloc, state, diverge, fail escape :=
+  | m out_ s len pows level -> (
+    // level: this piece is at most 19 << level digits
+    let small := match level ≤ 6 with
+      | true -> true
+      | false -> len ≤ (u64 19 << 6);
+    match small with
+      | true -> dec_simple m out_ s len
+      | false -> (
+        let lo_digits := u64 19 << (bignum_index (level - 1) & 63);
+        match len ≤ lo_digits with
+          | true -> dec_split m out_ s len pows (level - 1)
+          | false -> dec_split_halves m out_ s len pows level lo_digits
+      )
+  )
+
+// while (len && *s == '0') { s++; len--; }  gives the number of zeros
+let bn_from_decimal_zeros : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m s len i -> match i < len with
+    | false -> i
+    | true -> (
+      let c := ld8 m (s + i);
+      match c with
+        | 48 -> bn_from_decimal_zeros m s len (i + 1)
+        | _ -> i
+    )
+
+// while (((size_t)19 << level) < len) level++;
+let bn_from_decimal_level : mut ram -> u64 -> i32 -> i32 / alloc, state, diverge, fail escape :=
+  | m len level -> match (u64 19 << (bignum_index level & 63)) < len with
+    | false -> level
+    | true -> bn_from_decimal_level m len (level + 1)
+
+// for (int k = 1; k < level; k++): the powers
+let bn_from_decimal_pows : mut ram -> u64 -> i32 -> i32 -> () / alloc, state, diverge, fail escape :=
+  | m pows level k -> match k < level with
+    | false -> ()
+    | true -> (
+      let prev := pows + u64 (bignum_index (k - 1)) * powten_sizeof;
+      let cur := pows + u64 (bignum_index k) * powten_sizeof;
+      let pn := ld64 m (prev + powten_n);
+      let fresh := xmalloc m (2 * pn * 8);
+      st64 m (cur + powten_d) fresh;
+      let pd := ld64 m (prev + powten_d);
+      mul_any m fresh pd pn pd pn 0;
+      let n := trim_limbs m fresh (2 * pn);
+      st64 m (cur + powten_n) n;
+      bn_from_decimal_pows m pows level (k + 1)
+    )
+
+// for (int k = 0; k < level; k++) xfree(pows[k].d);
+let bn_from_decimal_free : mut ram -> u64 -> i32 -> i32 -> () / alloc, state, diverge, fail escape :=
+  | m pows level k -> match k < level with
+    | false -> ()
+    | true -> (
+      let d := ld64 m (pows + u64 (bignum_index k) * powten_sizeof + powten_d);
+      xfree m d;
+      bn_from_decimal_free m pows level (k + 1)
+    )
+
+// bn_from_decimal from `// powers 10^(19 * 2^k)` to its end
+let bn_from_decimal_long : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar s len cap -> (
+    // powers 10^(19 * 2^k)
+    let level := bn_from_decimal_level m len 0;
+    let pows := xmalloc m (powten_sizeof * u64 (bignum_index (level + 1)));
+    let d0 := xmalloc m 8;
+    st64 m (pows + powten_d) d0;
+    st64 m d0 ten19;
+    st64 m (pows + powten_n) 1;
+    bn_from_decimal_pows m pows level 1;
+    let tmp := xmalloc m ((cap + 4) * 8);
+    let n := dec_split m tmp s len pows level;
+    let r := bn_from_limbs m ar tmp n;
+    xfree m tmp;
+    bn_from_decimal_free m pows level 0;
+    xfree m pows;
+    r
+  )
+
+// const BN* bn_from_decimal(Arena* A, const u8* s, size_t len)  (bignum.cpp:473)
+let {pub} bn_from_decimal : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar s len -> (
+    let z := bn_from_decimal_zeros m s len 0;
+    let s2 := s + z;
+    let len2 := len - z;
+    match len2 ≤ 19 with
+      | true -> (
+        let v := dec_chunk m s2 len2;
+        bn_from_u64 m ar v
+      )
+      | false -> (
+        let cap := div len2 19 + 8;
+        match len2 ≤ (u64 19 << 7) with
+          | true -> (
+            let tmp := xmalloc m (cap * 8);
+            let n := dec_simple m tmp s2 len2;
+            let r := bn_from_limbs m ar tmp n;
+            xfree m tmp;
+            r
+          )
+          | false -> bn_from_decimal_long m ar s2 len2 cap
+      )
+  )
+
+// int bn_cmp(const BN* a, const BN* b)  (bignum.cpp:511)
+let {pub} bn_cmp : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m a b -> (
+    let an := ld32 m (a + bn_n);
+    let bn := ld32 m (b + bn_n);
+    match decide_bool (an = bn) with
+      | false -> (
+        match an < bn with
+          | true -> 0 - 1
+          | false -> 1
+      )
+      | true -> cmp_n m (a + bn_d) (b + bn_d) (u64 an)
+  )
+
+// u64 bn_bits(const BN* a)  (bignum.cpp:516)
+let {pub} bn_bits : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    match n with
+      | 0 -> 0
+      | _ -> (
+        let x := ld64 m (a + bn_d + u64 (n - 1) * 8);
+        u64 n * 64 - u64 (clz64 x)
+      )
+  )
+
+// u64 bn_hash(const BN* a)  (bignum.cpp:521)
+let {pub} bn_hash : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    hash_bytes m (a + bn_d) (u64 n * 8) 0x6e61745f6c6974
+  )
+
+// for (; i + 4 <= b->n; i += 4) of bn_add; gives i where it ends or breaks. rd, ad, bd are the limbs.
+let bn_add_disjoint : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m rd ad bd n i -> match i + 4 ≤ n with
+    | false -> i
+    | true -> (
+      let x0 := ld64 m (ad + i * 8);
+      let y0 := ld64 m (bd + i * 8);
+      let x1 := ld64 m (ad + (i + 1) * 8);
+      let y1 := ld64 m (bd + (i + 1) * 8);
+      let x2 := ld64 m (ad + (i + 2) * 8);
+      let y2 := ld64 m (bd + (i + 2) * 8);
+      let x3 := ld64 m (ad + (i + 3) * 8);
+      let y3 := ld64 m (bd + (i + 3) * 8);
+      match ((x0 & y0) | (x1 & y1) | (x2 & y2) | (x3 & y3)) with
+        | 0 -> (
+          st64 m (rd + i * 8) (x0 | y0);
+          st64 m (rd + (i + 1) * 8) (x1 | y1);
+          st64 m (rd + (i + 2) * 8) (x2 | y2);
+          st64 m (rd + (i + 3) * 8) (x3 | y3);
+          bn_add_disjoint m rd ad bd n (i + 4)
+        )
+        | _ -> i
+    )
+
+// const BN* bn_add(Arena* A, const BN* a, const BN* b)  (bignum.cpp:526)
+let {pub} bn_add : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a0 b0 -> (
+    let a0n := ld32 m (a0 + bn_n);
+    let b0n := ld32 m (b0 + bn_n);
+    let (a, b) := match a0n < b0n with
+      | true -> (b0, a0)
+      | false -> (a0, b0);
+    let bn := ld32 m (b + bn_n);
+    match bn with
+      | 0 -> a
+      | _ -> (
+        let an := ld32 m (a + bn_n);
+        let r := bn_new m ar (u64 an + 1);
+        // No common bits means no carry in or out. On the first possible
+        // carry, add this whole group and the rest in the ordinary way.
+        let i := bn_add_disjoint m (r + bn_d) (a + bn_d) (b + bn_d) (u64 bn) 0;
+        let c1 := add_n m (r + bn_d + i * 8) (a + bn_d + i * 8) (b + bn_d + i * 8) (u64 bn - i);
+        let c := add_1 m (r + bn_d + u64 bn * 8) (a + bn_d + u64 bn * 8) (u64 (an - bn)) c1;
+        st64 m (r + bn_d + u64 an * 8) c;
+        let rn := match c with
+          | 0 -> an
+          | _ -> an + 1;
+        st32 m (r + bn_n) rn;
+        r
+      )
+  )
+
+// const BN* bn_sub(Arena* A, const BN* a, const BN* b)  (bignum.cpp:549)
+let {pub} bn_sub : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let order := bn_cmp m a b;
+    match order ≤ 0 with
+      | true -> bn_from_u64 m ar 0
+      | false -> (
+        let bn := ld32 m (b + bn_n);
+        match bn with
+          | 0 -> a
+          | _ -> (
+            let an := ld32 m (a + bn_n);
+            let r := bn_new m ar (u64 an);
+            let bw := sub_n m (r + bn_d) (a + bn_d) (b + bn_d) (u64 bn);
+            let _ := sub_1 m (r + bn_d + u64 bn * 8) (a + bn_d + u64 bn * 8) (u64 (an - bn)) bw;
+            bn_trim m r;
+            r
+          )
+      )
+  )
+
+// const BN* bn_succ(Arena* A, const BN* a)  (bignum.cpp:559)
+let {pub} bn_succ : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a -> (
+    let an := ld32 m (a + bn_n);
+    let r := bn_new m ar (u64 an + 1);
+    let c := match an with
+      | 0 -> u64 1
+      | _ -> add_1 m (r + bn_d) (a + bn_d) (u64 an) 1;
+    st64 m (r + bn_d + u64 an * 8) c;
+    let rn := match c with
+      | 0 -> an
+      | _ -> an + 1;
+    st32 m (r + bn_n) rn;
+    r
+  )
+
+// const BN* bn_pred(Arena* A, const BN* a)  (bignum.cpp:567)
+let {pub} bn_pred : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a -> (
+    let an := ld32 m (a + bn_n);
+    (match 0 < an with
+      | true -> ()
+      | false -> fail (bug "bignum.cpp:568: a->n > 0"));
+    let r := bn_new m ar (u64 an);
+    let _ := sub_1 m (r + bn_d) (a + bn_d) (u64 an) 1;
+    bn_trim m r;
+    r
+  )
+
+// const BN* bn_mul(Arena* A, const BN* a, const BN* b)  (bignum.cpp:575)
+let {pub} bn_mul : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a0 b0 -> (
+    let a0n := ld32 m (a0 + bn_n);
+    let zero := match a0n with
+      | 0 -> true
+      | _ -> (
+        let x := ld32 m (b0 + bn_n);
+        decide_bool (x = 0)
+      );
+    match zero with
+      | true -> bn_from_u64 m ar 0
+      | false -> (
+        let b0n := ld32 m (b0 + bn_n);
+        let (a, b) := match a0n < b0n with
+          | true -> (b0, a0)
+          | false -> (a0, b0);
+        let an := ld32 m (a + bn_n);
+        let bn := ld32 m (b + bn_n);
+        let r := bn_new m ar (u64 an + u64 bn);
+        (match bn with
+          | 1 -> (
+            let x := ld64 m (b + bn_d);
+            let c := mul_1 m (r + bn_d) (a + bn_d) (u64 an) x;
+            st64 m (r + bn_d + u64 an * 8) c
+          )
+          | _ -> (
+            let nz := ld32 m (a + bn_nz);
+            mul_any m (r + bn_d) (a + bn_d) (u64 an) (b + bn_d) (u64 bn) nz
+          ));
+        bn_trim m r;
+        r
+      )
+  )
+
+// if (qo) *qo = bn_from_u64(A, 0); if (ro) *ro = a;   the two early returns of bn_divmod
+let bn_divmod_zero : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m ar a qo ro -> (
+    (match qo with
+      | 0 -> ()
+      | _ -> (
+        let z := bn_from_u64 m ar 0;
+        st64 m qo z
+      ));
+    match ro with
+      | 0 -> ()
+      | _ -> st64 m ro a
+  )
+
+// the `if (b->n == 1)` block of bn_divmod
+let bn_divmod_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m ar a b qo ro -> (
+    let an := ld32 m (a + bn_n);
+    let q := xmalloc m (u64 an * 8);
+    let d := ld64 m (b + bn_d);
+    let rem := divrem_1 m q (a + bn_d) (u64 an) d;
+    (match qo with
+      | 0 -> ()
+      | _ -> (
+        let x := bn_from_limbs m ar q (u64 an);
+        st64 m qo x
+      ));
+    (match ro with
+      | 0 -> ()
+      | _ -> (
+        let y := bn_from_u64 m ar rem;
+        st64 m ro y
+      ));
+    xfree m q
+  )
+
+// the end of bn_divmod, b->n >= 2
+let bn_divmod_long : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m ar a b qo ro -> (
+    let an := ld32 m (a + bn_n);
+    let bn := ld32 m (b + bn_n);
+    let qn := u64 an - u64 bn + 1;
+    let q := xmalloc m ((qn + u64 bn) * 8);
+    let r := q + qn * 8;
+    divrem m q r (a + bn_d) (u64 an) (b + bn_d) (u64 bn);
+    (match qo with
+      | 0 -> ()
+      | _ -> (
+        let x := bn_from_limbs m ar q qn;
+        st64 m qo x
+      ));
+    (match ro with
+      | 0 -> ()
+      | _ -> (
+        let y := bn_from_limbs m ar r (u64 bn);
+        st64 m ro y
+      ));
+    xfree m q
+  )
+
+// void bn_divmod(Arena* A, const BN* a, const BN* b, const BN** qo, const BN** ro)  (bignum.cpp:588)
+let {pub} bn_divmod : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m ar a b qo ro -> (
+    let bn := ld32 m (b + bn_n);
+    match bn with
+      | 0 -> bn_divmod_zero m ar a qo ro
+      | _ -> (
+        let order := bn_cmp m a b;
+        match order < 0 with
+          | true -> bn_divmod_zero m ar a qo ro
+          | false -> (
+            let bn2 := ld32 m (b + bn_n);
+            match bn2 with
+              | 1 -> bn_divmod_1 m ar a b qo ro
+              | _ -> bn_divmod_long m ar a b qo ro
+          )
+      )
+  )
+
+// Port of pluplu's bignum.cpp (lines 616 to 826).
+
+// const BN* bn_div(Arena* A, const BN* a, const BN* b)  (bignum.cpp:616)
+let {pub} bn_div : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let top := stack_top m;
+    let q := stack_alloc m 8;                 // const BN* q;
+    bn_divmod m ar a b q 0;
+    let res := ld64 m q;
+    stack_release m top;
+    res
+  )
+
+// const BN* bn_mod(Arena* A, const BN* a, const BN* b)  (bignum.cpp:622)
+let {pub} bn_mod : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let top := stack_top m;
+    let r := stack_alloc m 8;                 // const BN* r;
+    bn_divmod m ar a b 0 r;
+    let res := ld64 m r;
+    stack_release m top;
+    res
+  )
+
+// the for (;;) of gcd64 (bignum.cpp:633-638); the result is the last a
+let gcd64_loop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a b -> (
+    let zb := u64 (ctz64 b);
+    let b1 := b >> (zb & 63);
+    // if (a > b) swap(a, b)
+    let (lo, hi) := match b1 < a with
+      | true -> (b1, a)
+      | false -> (a, b1);
+    let d := hi - lo;
+    match d with
+      | 0 -> lo
+      | _ -> gcd64_loop m lo d
+  )
+
+// u64 gcd64(u64 a, u64 b)  (bignum.cpp:628)
+let {pub} gcd64 : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a b -> match a with
+    | 0 -> b
+    | _ -> match b with
+      | 0 -> a
+      | _ -> (
+        let sh := u64 (ctz64 (a | b));
+        let za := u64 (ctz64 a);
+        let odd_gcd := gcd64_loop m (a >> (za & 63)) b;
+        odd_gcd << (sh & 63)
+      )
+
+// the while (y->n > 1) of bn_gcd (bignum.cpp:655-669); gives the last x and y
+let bn_gcd_euclid :
+  mut ram -> u64 -> u64 -> i32 -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m x y rounds cur other -> (
+    let yn := ld32 m (y + bn_n);
+    match 1 < yn with
+      | false -> (x, y)
+      | true -> (
+        let r := bn_mod m cur x y;
+        let x1 := y;
+        let y1 := r;
+        let rounds1 := rounds + 1;
+        match decide_bool (rounds1 = 64) with
+          | true -> (
+            // copy the live pair over and recycle the scratch
+            let xn := ld32 m (x1 + bn_n);
+            let nx := bn_from_limbs m other (x1 + bn_d) (u64 xn);
+            let yn1 := ld32 m (y1 + bn_n);
+            let ny := bn_from_limbs m other (y1 + bn_d) (u64 yn1);
+            arena_reset m cur;
+            bn_gcd_euclid m nx ny 0 other cur
+          )
+          | false -> bn_gcd_euclid m x1 y1 rounds1 cur other
+      )
+  )
+
+// bn_gcd from "Euclid on scratch copies" to the end (bignum.cpp:646-683)
+let bn_gcd_big : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let top := stack_top m;
+    // Euclid on scratch copies; only the result goes to the caller's arena.
+    let t := stack_alloc m arena_sizeof;        // Arena T((size_t)1 << 16);
+    arena_ctor m t 65536;
+    let c := bn_cmp m a b;
+    let (x0, y0) := match c < 0 with
+      | true -> (b, a)
+      | false -> (a, b);
+    let u := stack_alloc m arena_sizeof;        // Arena U((size_t)1 << 16);
+    arena_ctor m u 65536;
+    let (x, y) := bn_gcd_euclid m x0 y0 0 t u;
+    let yn := ld32 m (y + bn_n);
+    let res := match yn with
+      | 0 -> (
+        let xn := ld32 m (x + bn_n);
+        bn_from_limbs m ar (x + bn_d) (u64 xn)
+      )
+      | _ -> (
+        let yv := ld64 m (y + bn_d);
+        let xn := ld32 m (x + bn_n);
+        let q := xmalloc m (u64 xn * 8);
+        let xn1 := ld32 m (x + bn_n);
+        let q0 := divrem_1 m q (x + bn_d) (u64 xn1) yv;
+        xfree m q;
+        let g := gcd64 m yv q0;
+        bn_from_u64 m ar g
+      );
+    arena_free_all m t;
+    arena_free_all m u;
+    stack_release m top;
+    res
+  )
+
+// const BN* bn_gcd(Arena* A, const BN* a, const BN* b)  (bignum.cpp:642)
+let {pub} bn_gcd : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let an := ld32 m (a + bn_n);
+    match an with
+      | 0 -> b
+      | _ -> (
+        let bn := ld32 m (b + bn_n);
+        match bn with
+          | 0 -> a
+          | _ -> match decide_bool (an = 1) with
+            | false -> bn_gcd_big m ar a b
+            | true -> match decide_bool (bn = 1) with
+              | false -> bn_gcd_big m ar a b
+              | true -> (
+                let x0 := ld64 m (a + bn_d);
+                let y0 := ld64 m (b + bn_d);
+                let g := gcd64 m x0 y0;
+                bn_from_u64 m ar g
+              )
+      )
+  )
+
+// the for (;;) of bn_pow (bignum.cpp:694-699); gives acc
+let bn_pow_loop : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t base_ acc e -> (
+    let acc1 := match e & 1 with
+      | 0 -> acc
+      | _ -> match acc with
+        | 0 -> base_
+        | _ -> bn_mul m t acc base_;
+    let e1 := e >> 1;
+    match e1 with
+      | 0 -> acc1
+      | _ -> (
+        let square := bn_mul m t base_ base_;
+        bn_pow_loop m t square acc1 e1
+      )
+  )
+
+// bn_pow from "Arena T" to the end (bignum.cpp:691-702)
+let bn_pow_square : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a e -> (
+    let top := stack_top m;
+    let t := stack_alloc m arena_sizeof;        // Arena T((size_t)1 << 16);
+    arena_ctor m t 65536;
+    let acc := bn_pow_loop m t a 0 e;
+    let n := ld32 m (acc + bn_n);
+    let r := bn_from_limbs m ar (acc + bn_d) (u64 n);
+    arena_free_all m t;
+    stack_release m top;
+    r
+  )
+
+// const BN* bn_pow(Arena* A, const BN* a, u64 e)  (bignum.cpp:686)
+let {pub} bn_pow : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a e -> match e with
+    | 0 -> bn_from_u64 m ar 1
+    | _ -> (
+      let an := ld32 m (a + bn_n);
+      match an with
+        | 0 -> bn_from_u64 m ar 0
+        | 1 -> (
+          let d0 := ld64 m (a + bn_d);
+          match d0 with
+            | 1 -> a
+            | 2 -> (
+              let one := bn_from_u64 m ar 1;
+              bn_shl m ar one e
+            )
+            | _ -> bn_pow_square m ar a e
+        )
+        | _ -> bn_pow_square m ar a e
+    )
+
+// const BN* bn_shl(Arena* A, const BN* a, u64 k)  (bignum.cpp:705)
+let {pub} bn_shl : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a k -> (
+    let an := ld32 m (a + bn_n);
+    match an with
+      | 0 -> a
+      | _ -> match k with
+        | 0 -> a
+        | _ -> (
+          let limbs := k >> 6;                  // k / 64
+          let s := u32 (k & 63);                // k % 64
+          let total := u64 an + limbs + 1;
+          (match 0x7FFFFFFF < total with
+            | true -> (
+              let e := decline m "natural number too large";
+              fail e
+            )
+            | false -> ());
+          let r := bn_new m ar total;
+          memset m (r + bn_d) 0 (limbs * 8);
+          let hi := lshift m (r + bn_d + limbs * 8) (a + bn_d) (u64 an) s;
+          st64 m (r + bn_d + (u64 an + limbs) * 8) hi;
+          bn_trim m r;
+          r
+        )
+  )
+
+// const BN* bn_shr(Arena* A, const BN* a, u64 k)  (bignum.cpp:718)
+let {pub} bn_shr : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a k -> (
+    let limbs := k >> 6;                        // k / 64
+    let an := ld32 m (a + bn_n);
+    match u64 an ≤ limbs with
+      | true -> bn_from_u64 m ar 0
+      | false -> match k with
+        | 0 -> a
+        | _ -> (
+          let s := u32 (k & 63);                // k % 64
+          let n := u64 an - limbs;
+          let r := bn_new m ar n;
+          rshift m (r + bn_d) (a + bn_d + limbs * 8) n s;
+          bn_trim m r;
+          r
+        )
+  )
+
+// The lambdas given to combine (bignum.cpp:750, 798, 812, 820): f says which.
+let combine_and : u64 := 0
+let combine_or : u64 := 1
+let combine_xor : u64 := 2
+
+let bn_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri ai bi cnt when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
+    w[ri] := w[ai] & w[bi];
+    bn_and_words w (ri + 1) (ai + 1) (bi + 1) (cnt - 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let bn_or_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri ai bi cnt when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
+    w[ri] := w[ai] | w[bi];
+    bn_or_words w (ri + 1) (ai + 1) (bi + 1) (cnt - 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let bn_xor_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri ai bi cnt when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
+    w[ri] := w[ai] ^ w[bi];
+    bn_xor_words w (ri + 1) (ai + 1) (bi + 1) (cnt - 1)
+  )
+  | _ _ _ _ _ -> ()
+
+// void combine<...>(u64* r, const u64* a, const u64* b, size_t n, f)  (bignum.cpp:732)
+let {pub} combine : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r a b n f when 0 < n -> (
+    let (ri, ai, bi, cnt) := bn_pages3 m r a b n;
+    (match f with
+      | 0 -> bn_and_words m.w ri ai bi cnt
+      | 1 -> bn_or_words m.w ri ai bi cnt
+      | _ -> bn_xor_words m.w ri ai bi cnt);
+    let bytes := u64 cnt << 3;
+    combine m (r + bytes) (a + bytes) (b + bytes) (n - u64 cnt) f
+  )
+  | _ _ _ _ _ _ -> ()
+
+// const BN* bn_and(Arena* A, const BN* a, const BN* b)  (bignum.cpp:747)
+let {pub} bn_and : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let an := ld32 m (a + bn_n);
+    let bn := ld32 m (b + bn_n);
+    let n := match an < bn with
+      | true -> u64 an
+      | false -> u64 bn;
+    let r := bn_new m ar n;
+    combine m (r + bn_d) (a + bn_d) (b + bn_d) n combine_and;
+    bn_trim m r;
+    r
+  )
+
+// for (u32 i = 0; i < n; ++i) if (r->d[i]) r->d[n + r->nz++] = i;  (bignum.cpp:765)
+let bn_index_fill : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r n i -> match u64 i < n with
+    | false -> ()
+    | true -> (
+      let v := ld64 m (r + bn_d + u64 i * 8);
+      (match v with
+        | 0 -> ()
+        | _ -> (
+          let nz := ld32 m (r + bn_nz);
+          st32 m (r + bn_nz) (nz + 1);
+          st64 m (r + bn_d + (n + u64 nz) * 8) (u64 i)
+        ));
+      bn_index_fill m r n (i + 1)
+    )
+
+// const BN* bn_index(Arena* A, const BN* mask)  (bignum.cpp:757)
+let {pub} bn_index : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar mask -> (
+    let n32 := ld32 m (mask + bn_n);
+    let n := u64 n32;
+    match n < 128 with
+      | true -> mask
+      | false -> (
+        let nz := ld32 m (mask + bn_nz);
+        match nz with
+          | 0 -> (
+            let count := nonzero_limbs m (mask + bn_d) n;
+            match (n >> 3) < count with           // count > n / 8
+              | true -> mask
+              | false -> (
+                let r := bn_new m ar (n + count);
+                let mn := ld32 m (mask + bn_n);
+                st32 m (r + bn_n) mn;
+                memcpy m (r + bn_d) (mask + bn_d) (n * 8);
+                bn_index_fill m r n 0;
+                r
+              )
+          )
+          | _ -> mask
+      )
+  )
+
+// the loop over the index of the mask (bignum.cpp:782-793), hoisted nz/mn/rnz/rn
+let bn_shr_and_index :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m rd x left_ n s md mn nz j rnz rn -> match j < nz with
+    | false -> (rnz, rn)
+    | true -> (
+      let i := ld64 m (md + u64 (mn + j) * 8);
+      match i < n with
+        | false -> (rnz, rn)                    // if (i >= n) break;
+        | true -> (
+          let xi := ld64 m (x + i * 8);
+          let v0 := xi >> (s & 63);
+          let v1 := match s with
+            | 0 -> v0
+            | _ -> match i + 1 < left_ with
+              | false -> v0
+              | true -> (
+                let xj := ld64 m (x + (i + 1) * 8);
+                (v0 | (xj << ((64 - s) & 63)))
+              );
+          let d := ld64 m (md + i * 8);
+          let v := v1 & d;
+          match v with
+            | 0 -> bn_shr_and_index m rd x left_ n s md mn nz (j + 1) rnz rn
+            | _ -> (
+              st64 m (rd + i * 8) v;
+              st64 m (rd + (n + u64 rnz) * 8) i;
+              bn_shr_and_index m rd x left_ n s md mn nz (j + 1) (rnz + 1) (u32 ((i + 1) & 0xffffffff))
+            )
+        )
+    )
+
+// the branch if (mask->nz) of bn_shr_and (bignum.cpp:776-796)
+let bn_shr_and_sparse :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar x left_ n s mask -> (
+    let nz := ld32 m (mask + bn_nz);
+    let mn := ld32 m (mask + bn_n);
+    let extra := match u64 nz < n with
+      | true -> u64 nz
+      | false -> n;
+    let r := bn_new m ar (n + extra);
+    memset m (r + bn_d) 0 (n * 8);
+    let (rnz, rn) := bn_shr_and_index m (r + bn_d) x left_ n s (mask + bn_d) mn nz 0 0 0;
+    st32 m (r + bn_nz) rnz;
+    st32 m (r + bn_n) rn;
+    memmove m (r + bn_d + u64 rn * 8) (r + bn_d + n * 8) (u64 rnz * 8);
+    r
+  )
+
+let bn_shr_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w ri xi mi cnt sh rs last_next when 1 < cnt -> (
+    let xi1 := xi + 1;
+    match true with
+      | _ when (ri < vec.len w) ∧ (xi < vec.len w) ∧ (xi1 < vec.len w) ∧ (mi < vec.len w) -> (
+        w[ri] := ((w[xi] >> (sh & 63)) | (w[xi1] << (rs & 63))) & w[mi];
+        bn_shr_and_words w (ri + 1) xi1 (mi + 1) (cnt - 1) sh rs last_next
+      )
+      | _ -> ()
+  )
+  | w ri xi mi 1 sh rs last_next when (ri < vec.len w) ∧ (xi < vec.len w) ∧ (mi < vec.len w) -> (
+    w[ri] := ((w[xi] >> (sh & 63)) | (last_next << (rs & 63))) & w[mi];
+  )
+  | _ _ _ _ _ _ _ _ -> ()
+
+let bn_shr_and_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r x md left_ n sh rs when 0 < n -> (
+    let (ri, xi, mi, cnt) := bn_pages3 m r x md n;
+    let bytes := u64 cnt << 3;
+    let next_limb := match u64 cnt < left_ with
+      | true -> ld64 m (x + bytes)
+      | false -> 0;
+    bn_shr_and_words m.w ri xi mi cnt sh rs next_limb;
+    bn_shr_and_pages m (r + bytes) (x + bytes) (md + bytes) (left_ - u64 cnt) (n - u64 cnt) sh rs
+  )
+  | _ _ _ _ _ _ _ _ -> ()
+
+// the rest of bn_shr_and, for a mask without an index (bignum.cpp:797-806)
+let bn_shr_and_dense :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar x left_ n s mask -> (
+    let r := bn_new m ar n;
+    (match s with
+      | 0 -> combine m (r + bn_d) x (mask + bn_d) n combine_and
+      | _ -> bn_shr_and_pages m (r + bn_d) x (mask + bn_d) left_ n (u32 (s & 63)) (u32 ((64 - s) & 63)));
+    bn_trim m r;
+    r
+  )
+
+// const BN* bn_shr_and(Arena* A, const BN* a, u64 k, const BN* mask)  (bignum.cpp:770)
+let {pub} bn_shr_and : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a k mask -> (
+    let an := ld32 m (a + bn_n);
+    match u64 an ≤ (k >> 6) with                // k / 64 >= a->n
+      | true -> bn_from_u64 m ar 0
+      | false -> (
+        let mn := ld32 m (mask + bn_n);
+        match mn with
+          | 0 -> bn_from_u64 m ar 0
+          | _ -> (
+            let x := a + bn_d + (k >> 6) * 8;
+            let left_ := u64 an - (k >> 6);
+            let n := match left_ < u64 mn with
+              | true -> left_
+              | false -> u64 mn;
+            let s := k & 63;                      // k % 64
+            let nz := ld32 m (mask + bn_nz);
+            match nz with
+              | 0 -> bn_shr_and_dense m ar x left_ n s mask
+              | _ -> bn_shr_and_sparse m ar x left_ n s mask
+          )
+      )
+  )
+
+// const BN* bn_or(Arena* A, const BN* a, const BN* b)  (bignum.cpp:809)
+let {pub} bn_or : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let an0 := ld32 m (a + bn_n);
+    let bn0 := ld32 m (b + bn_n);
+    // if (a->n < b->n) swap(a, b)
+    let (a, b) := match an0 < bn0 with
+      | true -> (b, a)
+      | false -> (a, b);
+    let an := ld32 m (a + bn_n);
+    let bn := ld32 m (b + bn_n);
+    let r := bn_new m ar (u64 an);
+    combine m (r + bn_d) (a + bn_d) (b + bn_d) (u64 bn) combine_or;
+    (match bn < an with
+      | true -> memcpy m (r + bn_d + u64 bn * 8) (a + bn_d + u64 bn * 8) (u64 (an - bn) * 8)
+      | false -> ());
+    r
+  )
+
+// const BN* bn_xor(Arena* A, const BN* a, const BN* b)  (bignum.cpp:817)
+let {pub} bn_xor : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m ar a b -> (
+    let an0 := ld32 m (a + bn_n);
+    let bn0 := ld32 m (b + bn_n);
+    // if (a->n < b->n) swap(a, b)
+    let (a, b) := match an0 < bn0 with
+      | true -> (b, a)
+      | false -> (a, b);
+    let an := ld32 m (a + bn_n);
+    let bn := ld32 m (b + bn_n);
+    let r := bn_new m ar (u64 an);
+    combine m (r + bn_d) (a + bn_d) (b + bn_d) (u64 bn) combine_xor;
+    (match bn < an with
+      | true -> memcpy m (r + bn_d + u64 bn * 8) (a + bn_d + u64 bn * 8) (u64 (an - bn) * 8)
+      | false -> ());
+    bn_trim m r;
+    r
+  )
+
+// while (n && t[n - 1] == 0) n--;  (bignum.cpp:842)
+let bn_to_decimal_trim : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t n -> match n with
+    | 0 -> u64 0
+    | _ -> (
+      let v := ld64 m (t + (n - 1) * 8);
+      match v with
+        | 0 -> bn_to_decimal_trim m t (n - 1)
+        | _ -> n
+    )
+
+// for (int i = 0; i < 19; i++) (bignum.cpp:843-847); gives pos
+let bn_to_decimal_digits :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> i32 -> u64 / alloc, state, diverge, fail escape :=
+  | m buf pos rem n i -> match i < 19 with
+    | false -> pos
+    | true -> (
+      let p := pos - 1;
+      st8 m (buf + p) (u8 ((48 + mod rem 10) & 0xff));    // '0' + rem % 10
+      let rem1 := div rem 10;
+      match n with
+        | 0 -> (match rem1 with
+          | 0 -> p
+          | _ -> bn_to_decimal_digits m buf p rem1 n (i + 1))
+        | _ -> bn_to_decimal_digits m buf p rem1 n (i + 1)
+    )
+
+// the while (n) of bn_to_decimal (bignum.cpp:840-848); gives pos
+let bn_to_decimal_chunks :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m t n buf pos -> match n with
+    | 0 -> pos
+    | _ -> (
+      let rem := divrem_1 m t t n ten19;
+      let n1 := bn_to_decimal_trim m t n;
+      let pos1 := bn_to_decimal_digits m buf pos rem n1 0;
+      bn_to_decimal_chunks m t n1 buf pos1
+    )
+
+// char* bn_to_decimal(const BN* a)  (bignum.cpp:826)
+let {pub} bn_to_decimal : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let an := ld32 m (a + bn_n);
+    match an with
+      | 0 -> (
+        let z := xmalloc m 2;
+        st8 m z 48;                             // '0'
+        st8 m (z + 1) 0;
+        z
+      )
+      | _ -> (
+        let n := u64 an;
+        let t := xmalloc m (n * 8);
+        memcpy m t (a + bn_d) (n * 8);
+        let cap := n * 20 + 2;
+        let buf := xmalloc m cap;
+        let pos := cap - 1;
+        st8 m (buf + pos) 0;
+        let first := bn_to_decimal_chunks m t n buf pos;
+        xfree m t;
+        memmove m buf (buf + first) (cap - first);
+        buf
+      )
+  )

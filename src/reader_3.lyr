@@ -1,0 +1,3156 @@
+// Port of pluplu's reader.cpp (lines 3610 to 4178).
+let env.package.base.(
+  clock_rate, expect_large_file, large_pages_ready, lone_read, memory_counts, memory_free, now_seconds,
+  release_pages, reserve_pages,
+)
+let env.package.base_h.(
+  vec_at, vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32, vec_get64, vec_len, vec_push32, vec_push64,
+  vec_release, vec_resize, vec_resize_zero, vec_set32,
+)
+let env.package.bignum.(bn_hash)
+let env.package.const_base_h.(exit_reject, none_)
+let env.package.const_closed.(num, row)
+let env.package.const_fast_h.(spare, type_, value)
+let env.package.const_fast_info.(data, unknown_)
+let env.package.const_reader.(chunk, parsed, piece)
+let env.package.const_store_h.(
+  cref_bytes, cref_str, dk_ctor, dk_def, dk_induct, dk_rec, dk_thm, f_x, hint_abbrev, hint_opaque,
+  hint_regular, huge_file, l_param, l_zero, large_file, lv_param, lv_ready, nk_num, partial, rows_max, safe,
+  t_app, t_bvar, t_lam, t_let, t_pi, t_proj, t_sort, t_str, unsafe_,
+)
+let env.package.globals.(
+  gv_g, gv_g_copies, gv_g_fitted, gv_g_lists, gv_g_meanwhile, gv_g_name_index_bad, gv_g_name_room,
+  gv_g_params, gv_g_times,
+)
+let env.package.lay_base_h.(str_len, str_s, vec_n, vec_sizeof)
+let env.package.lay_reader.(
+  chunk_bare, chunk_crefs, chunk_decls, chunk_failed, chunk_first, chunk_from, chunk_known, chunk_lets,
+  chunk_lines, chunk_next, chunk_quot, chunk_row_base, chunk_sizeof, chunk_tasks, chunk_twins, chunk_upto,
+  copytable_bytes, copytable_slot, done_ci, done_r, done_sizeof, feed_direct, feed_last_at, feed_no_room,
+  feed_nslots, feed_nthreads, feed_waited, feedslot_from, feedslot_have, feedslot_text, reader_begun,
+  reader_chunks, reader_cold, reader_declared_twice, reader_failed, reader_fd, reader_feed, reader_in_table,
+  reader_look_first, reader_misfit, reader_nchunks, reader_ncrefs, reader_ndecls, reader_next_chunk,
+  reader_nfit, reader_nlate, reader_nlets, reader_nparsing, reader_nplaced, reader_ntasks, reader_parsed,
+  reader_ready, reader_rows, reader_rows_met, reader_run, reader_size, reader_sizeof, reader_some_there,
+  reader_starts, reader_tables, reader_workers, readerpieces_n, readerpieces_next, spare_sizeof,
+  worker_at_file_end, worker_buf, worker_ck, worker_claimed, worker_data_end, worker_list,
+  worker_others_from, worker_parsed_for, worker_reader, worker_seen, worker_sizeof, worker_unfinished,
+  workerd_all_n, workerd_d, workerd_lps_at, workerd_lps_n, workerd_sizeof,
+)
+let env.package.lay_store_h.(
+  decl_ext, decl_flags, decl_height, decl_hint, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4,
+  decl_name, decl_nlp, decl_safety, decl_sizeof, decl_task, decl_type, decl_value, levelent_a, levelent_b,
+  levelent_kind, levelent_sizeof, nameent_len_kind, nameent_num, nameent_pre, nameent_sizeof, nameent_str,
+  row_a, row_b, row_c, row_hi, row_sizeof, row_w, store_bare_blocks, store_crefs, store_decl_of_name,
+  store_decls, store_dup_names, store_file_size, store_format, store_has_quot, store_lets, store_level_cap,
+  store_level_flags, store_levels, store_name_cap, store_name_index, store_name_index_mask, store_names,
+  store_ncrefs, store_ndecls, store_nlets, store_nlevels, store_nlines, store_nnames, store_nnodes,
+  store_node_cap, store_nodes, store_ntasks, store_tasks, task_first, task_kind, task_nctors, task_nrecs,
+  task_ntypes, task_rows_end, task_sizeof, times_at_first, times_bytes, times_clock, times_disk,
+  times_free_at_first, times_from_disk, times_last_chunk, times_lone, times_parse, times_read,
+  times_ready_at_first, times_room, times_when_read,
+)
+let env.package.machine.(
+  decline, div64, escape, file_size, i32_of_u32, ld32, ld64, ld64u, ld8, ldb, lit, memchr, memcpy, memmove,
+  memset, out_f64, parse_error, ram, say, say_cstr, st32, st64, st8, stack_alloc, stack_release, stack_top,
+  stb, stderr_, try_begin, try_end, u32_of_i32, u64_of_i64, xfree, xmalloc,
+)
+let env.package.options.(env_chunk, env_cold, env_force_cold, env_look, env_piece, env_pool, setting_or)
+let env.package.reader_1.(
+  chunk_ctor, copytable_open, listtable_close, listtable_open, name_ent_eq, stall, stall_chunk, worker_cap,
+  worker_ctor, worker_d_ctor, worker_finish_lps, worker_keep_list, worker_keep_str, worker_put,
+  worker_put_const, worker_put_name, worker_put_name_num, worker_put_nat, worker_put_ptr, worker_ref,
+)
+let env.package.reader_2.(
+  add_wellknown_names, claim_step, fast_binfo, fast_num, feed_close, feed_give_back, feed_many_here,
+  feed_slot, feed_take, feed_wait, feed_wake, header_format, looks_like_31, make_name_index,
+  name_index_insert, reader_begin_checking, reader_check_some, reader_ctor, reader_dtor, reader_fill,
+  reader_fit, reader_on_disk, reader_open_cold, reader_pieces_for, reader_pieces_make_one,
+  reader_pieces_wait, reader_place, reader_plan_memory, reader_settle, spare_ctor, spare_take,
+  worker_emit_single, worker_parse,
+)
+let env.package.store_h.(
+  binder_info, binder_name, const_levels, derive_classic_flags, first_copy_1, name_kind, name_len, node_ptr,
+  node_tag, node_u64, row_at, row_number, rows_at,
+)
+let env.std.(fs)
+let env.core.arith.(bits)
+let env.core.arith.(div)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(f64, i32, u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(string)
+
+// ---- Reader: the threads
+
+// bool Reader::may_go_on_checking()  (reader.cpp:3610)
+let {pub} reader_may_go_on_checking : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let nplaced := ld64 m (self + reader_nplaced);
+    let nchunks := ld64 m (self + reader_nchunks);
+    match decide_bool (nplaced = nchunks) with
+      | true -> false   // it all goes faster from now on
+      | false -> (
+        let nparsing := ld32 m (self + reader_nparsing);
+        let nslots := ld32 m (self + reader_feed + feed_nslots);
+        let many : u64 := 4 * (u64 nparsing + 1);
+        let most : u64 := u64 (div (nslots + 1) 2);
+        let want := match many < most with
+          | true -> many
+          | false -> most;
+        let here := feed_many_here m (self + reader_feed) want;
+        match here with
+          | true -> false
+          | false -> true
+      )
+  )
+
+// void Reader::look_at_machine()  (reader.cpp:3617)
+let {pub} reader_look_at_machine : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let records := ld32 m (self + reader_ready);
+    let lines := match records with
+      | 0 -> u64 0
+      | _ -> (
+        let tasks := ld64 m (gv_g + store_tasks);
+        let rows_end := ld32 m (tasks + u64 (records - 1) * task_sizeof + task_rows_end);
+        div (u64 rows_end * row_sizeof) 64
+      );
+    match true with
+      | _ when (lines = 0) ∨ (0x100000000 ≤ lines) -> ()
+      | _ -> (
+        let nodes := ld64 m (gv_g + store_nodes);
+        let lone := lone_read m nodes lines;
+        st64 m (gv_g_times + times_lone) (bits.u64 lone);
+        let clock := clock_rate m;
+        st64 m (gv_g_times + times_clock) (bits.u64 clock)
+      )
+  )
+
+// while (tables.make_one()) {}
+let reader_make_all : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m pieces -> (
+    let made := reader_pieces_make_one m pieces;
+    match made with
+      | true -> reader_make_all m pieces
+      | false -> ()
+  )
+
+// while (rows.next.load() < pieces_for(ci, 64) && rows.make_one()) {}   (reader.cpp:3642)
+let reader_make_ahead : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self ci -> (
+    let next_ := ld32 m (self + reader_rows + readerpieces_next);
+    let want := reader_pieces_for m self ci 64;
+    match (u64 next_) < want with
+      | false -> ()
+      | true -> (
+        let made := reader_pieces_make_one m (self + reader_rows);
+        match made with
+          | true -> reader_make_ahead m self ci
+          | false -> ()
+      )
+  )
+
+// (look_first || (!parsing && may_go_on_checking())) && check_some(t)   (reader.cpp:3634)
+let reader_checks_first : mut ram -> u64 -> u32 -> bool -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self t parsing -> (
+    let look_first := ldb m (self + reader_look_first);
+    let may := match look_first with
+      | true -> true
+      | false -> (match parsing with
+        | true -> false
+        | false -> reader_may_go_on_checking m self);
+    match may with
+      | false -> false
+      | true -> reader_check_some m self t
+  )
+
+// the branch ci < nchunks of work_cold  (reader.cpp:3640-3647)
+let reader_cold_parse : mut ram -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self w ci -> (
+    // The pages must be there when somebody comes: so well ahead of the parsing.
+    reader_make_ahead m self ci;
+    let nchunks := ld64 m (self + reader_nchunks);
+    let size := ld64 m (self + reader_size);
+    (match true with
+      | _ when (ci + 1 = nchunks) ∧ (huge_file ≤ size) -> reader_look_at_machine m self
+      | _ -> ());
+    let t0 := now_seconds m;
+    let held := feed_slot m (self + reader_feed) ci;
+    reader_parse_chunk m self w ci held;
+    let t1 := now_seconds m;
+    let elapsed := ld64 m (w + worker_parsed_for);
+    st64 m (w + worker_parsed_for) (bits.u64 (bits.f64 elapsed + (t1 - t0)));
+    feed_give_back m (self + reader_feed) ci
+  )
+
+// else if (look_first || !check_some(t)) feed.wait();   (reader.cpp:3650)
+let reader_cold_idle : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let look_first := ldb m (self + reader_look_first);
+    let pause := match look_first with
+      | true -> true
+      | false -> (
+        let some_ := reader_check_some m self t;
+        match some_ with
+          | true -> false
+          | false -> true
+      );
+    match pause with
+      | true -> feed_wait m (self + reader_feed)
+      | false -> ()
+  )
+
+// reader.cpp:3635-3652; gives (break, parsing)
+let reader_cold_take :
+  mut ram -> u64 -> u64 -> u32 -> bool -> (bool, bool) / clock, alloc, state, diverge, fail escape :=
+  | m self w t parsing -> (
+    let ci := feed_take m (self + reader_feed);
+    let nchunks := ld64 m (self + reader_nchunks);
+    let is_chunk := match ci < nchunks with
+      | true -> true
+      | false -> false;
+    let differs := match parsing with
+      | true -> (match is_chunk with
+        | true -> false
+        | false -> true)
+      | false -> is_chunk;
+    (match differs with
+      | false -> ()
+      | true -> (
+        let delta : u32 := match is_chunk with
+          | true -> 1
+          | false -> 0xffffffff;
+        let nparsing := ld32 m (self + reader_nparsing);
+        st32 m (self + reader_nparsing) (nparsing + delta)
+      ));
+    // parsing is now what is_chunk says
+    match is_chunk with
+      | true -> (
+        reader_cold_parse m self w ci;
+        (false, is_chunk)
+      )
+      | false -> (
+        let nplaced := ld64 m (self + reader_nplaced);
+        match decide_bool (nplaced = nchunks) with
+          | true -> (true, is_chunk)
+          | false -> (
+            reader_cold_idle m self t;
+            (false, is_chunk)
+          )
+      )
+  )
+
+// while (!failed.load()) { ... }   (reader.cpp:3631-3653)
+let reader_cold_loop :
+  mut ram -> u64 -> u64 -> u32 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m self w t stack parsing -> (
+    let failed := ldb m (self + reader_failed);
+    match failed with
+      | true -> ()
+      | false -> (
+        reader_settle m self stack;
+        reader_place m self;
+        let checked := reader_checks_first m self t parsing;
+        match checked with
+          | true -> reader_cold_loop m self w t stack parsing
+          | false -> (
+            let (done_, parsing_) := reader_cold_take m self w t parsing;
+            match done_ with
+              | true -> ()
+              | false -> reader_cold_loop m self w t stack parsing_
+          )
+      )
+  )
+
+// void Reader::work_cold(u32 t)  (reader.cpp:3625)
+let {pub} reader_work_cold : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let top := stack_top m;
+    let workers := ld64 m (self + reader_workers);
+    let w := ld64 m (workers + u64 t * 8);
+    reader_make_all m (self + reader_tables);
+    let stack := stack_alloc m vec_sizeof;
+    vec_ctor m stack;
+    let nparsing := ld32 m (self + reader_nparsing);
+    st32 m (self + reader_nparsing) (nparsing + 1);
+    reader_cold_loop m self w t stack true;
+    feed_wake m (self + reader_feed);
+    vec_dtor m stack;
+    stack_release m top
+  )
+
+// for (;;) { settle; take a chunk; parse it }   (reader.cpp:3662-3667)
+let reader_work_loop : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self w stack -> (
+    reader_settle m self stack;
+    let ci := ld64 m (self + reader_next_chunk);
+    st64 m (self + reader_next_chunk) (ci + 1);
+    let nchunks := ld64 m (self + reader_nchunks);
+    match ci < nchunks with
+      | false -> ()
+      | true -> (
+        let failed := ldb m (self + reader_failed);
+        match failed with
+          | true -> ()
+          | false -> (
+            reader_parse_chunk m self w ci 0;
+            reader_work_loop m self w stack
+          )
+      )
+  )
+
+// void Reader::work(u32 t)  (reader.cpp:3657)
+let {pub} reader_work : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let top := stack_top m;
+    let workers := ld64 m (self + reader_workers);
+    let w := ld64 m (workers + u64 t * 8);
+    reader_make_all m (self + reader_tables);
+    reader_make_all m (self + reader_rows);
+    let stack := stack_alloc m vec_sizeof;
+    vec_ctor m stack;
+    reader_work_loop m self w stack;
+    vec_dtor m stack;
+    stack_release m top
+  )
+
+// ---- Reader: one chunk
+
+// while (whole > lo && text[whole - base - 1] != '\n') whole--;
+// (text - base is the address of the file's byte 0 as far as the loop goes)
+let reader_line_end : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m text base lo whole -> match lo < whole with
+    | false -> whole
+    | true -> (
+      let c := ld8 m (text + (whole - base - 1));
+      match c with
+        | 10 -> whole
+        | _ -> reader_line_end m text base lo (whole - 1)
+    )
+
+// if (to < whole && to < stop) { ... w.parse ... }  of the held text  (reader.cpp:3709-3714)
+// gives the new `header`
+let reader_held_parse :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool -> bool -> bool
+    / alloc, state, diverge, fail escape :=
+  | m w text from to_ whole stop_ is_all header -> match true with
+    | _ when (to_ < whole) ∧ (to_ < stop_) -> (
+      st64 m (w + worker_data_end) (text + (whole - from));
+      stb m (w + worker_at_file_end) is_all;
+      let lim := match whole < stop_ with
+        | true -> whole
+        | false -> stop_;
+      worker_parse m w (text + (to_ - from)) (text + (lim - from)) header;
+      false
+    )
+    | _ -> header
+
+// if (!found) { ... } of the held text  (reader.cpp:3699-3705)
+// gives (to, a line starts in the chunk)
+let reader_held_find :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> (u64, bool) / alloc, state, diverge, fail escape :=
+  | m text from to_ end_ stop_ -> (
+    let last := match stop_ < end_ with
+      | true -> stop_
+      | false -> end_;
+    let nl := match to_ < last with
+      | true -> memchr m (text + (to_ - from)) 10 (last - to_)
+      | false -> u64 0;
+    match nl with
+      | 0 -> (to_, false)
+      | _ -> (from + (nl + 1 - text), true)
+  )
+
+// if (held) { ... }  (reader.cpp:3694-3717); gives (returned, to, found, header)
+let reader_held :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> bool -> bool -> (bool, u64, bool, bool)
+    / alloc, state, diverge, fail escape :=
+  | m self w held stop_ to_ found header -> (
+    // All is here, but for the end of a long last line.
+    let text := ld64 m (held + feedslot_text);
+    let from := ld64 m (held + feedslot_from);
+    let have := ld64 m (held + feedslot_have);
+    let end_ := from + have;
+    let size := ld64 m (self + reader_size);
+    let is_all := match end_ < size with
+      | true -> false
+      | false -> true;
+    let (to2, found2) := match found with
+      | true -> (to_, true)
+      | false -> reader_held_find m text from to_ end_ stop_;
+    match found2 with
+      | false -> (true, to2, found2, header)
+      | true -> (
+        let whole := match is_all with
+          | true -> end_
+          | false -> reader_line_end m text from to2 end_;
+        let header2 := reader_held_parse m w text from to2 whole stop_ is_all header;
+        let ret := match is_all with
+          | true -> true
+          | false -> (match whole < stop_ with
+            | true -> false
+            | false -> true);
+        match ret with
+          | true -> (true, to2, found2, header2)
+          | false -> (false, whole, found2, header2)   // that line starts here
+      )
+  )
+
+// reader.cpp:3733-3759: what is done with the `have` bytes at `text`, after the
+// chunk's first line has been found at `at`. Gives (break, have, want, header).
+let reader_piece_lines :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> bool -> bool -> u64 -> (bool, u64, u64, bool)
+    / alloc, state, diverge, fail escape :=
+  | m w text have own at_ is_all header want -> (
+    // the end of the last line that is here to its end
+    let whole := match is_all with
+      | true -> have
+      | false -> reader_line_end m text 0 at_ have;
+    let header2 := match true with
+      | _ when (at_ < whole) ∧ (at_ < own) -> (
+        st64 m (w + worker_data_end) (text + whole);
+        stb m (w + worker_at_file_end) is_all;
+        let lim := match whole < own with
+          | true -> whole
+          | false -> own;
+        worker_parse m w (text + at_) (text + lim) header;
+        false
+      )
+      | _ -> header;
+    let brk := match is_all with
+      | true -> true
+      | false -> (match whole < own with
+        | true -> false
+        | false -> true);
+    match brk with
+      | true -> (true, have, want, header2)
+      | false -> (
+        let have2 := have - whole;
+        memmove m text (text + whole) have2;
+        // a long line is not to be looked through many times
+        let piece_bytes := setting_or m env_piece piece;
+        let want2 := match piece_bytes < have2 with
+          | true -> have2
+          | false -> piece_bytes;
+        (false, have2, want2, header2)
+      )
+  )
+
+// if (!found) { ... }  (reader.cpp:3737-3745); gives (code, at): code 0 go on
+// with the lines from `at`, 1 break, 2 continue with have = 0
+let reader_first_line :
+  mut ram -> u64 -> u64 -> u64 -> bool -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m text have own is_all -> (
+    let n := match have < own with
+      | true -> have
+      | false -> own;
+    let nl := memchr m text 10 n;
+    match nl with
+      | 0 -> (
+        let brk := match is_all with
+          | true -> true
+          | false -> (match have < own with
+            | true -> false
+            | false -> true);
+        match brk with
+          | true -> (1, 0)   // no line starts in this chunk
+          | false -> (2, 0)
+      )
+      | _ -> (0, nl + 1 - text)
+  )
+
+// for (;;) { ... }  (reader.cpp:3718-3759)
+let reader_pieces_loop :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> bool -> bool -> u64 -> ()
+    / alloc, state, diverge, fail escape :=
+  | m self w stop_ to_ have found header want -> (
+    let got := reader_fill m self w to_ want (64 + have);   // FRONT + have
+    let to2 := to_ + got;
+    let have2 := have + got;
+    let buf := vec_data m (w + worker_buf);
+    let text := buf + 64;   // FRONT
+    let size := ld64 m (self + reader_size);
+    let is_all := match true with
+      | _ when (got = 0) ∨ (size ≤ to2) -> true
+      | _ -> false;
+    // Lines that start before `own` are the chunk's.
+    let own := stop_ - (to2 - have2);
+    let (code, at_) := match found with
+      | true -> (0, 0)
+      | false -> reader_first_line m text have2 own is_all;
+    match code with
+      | 1 -> ()
+      | 2 -> reader_pieces_loop m self w stop_ to2 0 found header want
+      | _ -> (
+        let (brk, have3, want3, header3) := reader_piece_lines m w text have2 own at_ is_all header want;
+        match brk with
+          | true -> ()
+          | false -> reader_pieces_loop m self w stop_ to2 have3 true header3 want3
+      )
+  )
+
+// the body of the try of parse_chunk  (reader.cpp:3693-3759)
+let reader_parse_body :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self w ci held stop_ -> (
+    let chunk_bytes := setting_or m env_chunk chunk;
+    let piece_bytes := setting_or m env_piece piece;
+    // One byte before the chunk tells whether a line starts at its start.
+    let to_ := match ci with
+      | 0 -> u64 0
+      | _ -> ci * chunk_bytes - 1;   // the file has been read up to here,
+    let found := match ci with   // and there is the chunk's first line
+      | 0 -> true
+      | _ -> false;
+    let header := match ci with
+      | 0 -> true
+      | _ -> false;
+    match held with
+      | 0 -> reader_pieces_loop m self w stop_ to_ 0 found header piece_bytes
+      | _ -> (
+        let (ret, to2, found2, header2) := reader_held m self w held stop_ to_ found header;
+        match ret with
+          | true -> ()
+          | false -> reader_pieces_loop m self w stop_ to2 0 found2 header2 piece_bytes
+      )
+  )
+
+// if (ci == 0) { ... }  (reader.cpp:3691-3697)
+let reader_first_chunk : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m w ck -> (
+    stb m (ck + chunk_known + 0) true;
+    stb m (ck + chunk_known + 1) true;
+    stb m (ck + chunk_known + 2) true;
+    st32 m (ck + chunk_first + 0) 1;
+    st32 m (ck + chunk_next + 0) 1;
+    st32 m (ck + chunk_first + 4) 1;
+    st32 m (ck + chunk_next + 4) 1;
+    st32 m (ck + chunk_first + 8) 0;
+    st32 m (ck + chunk_next + 8) 0;
+    st32 m (w + worker_unfinished) 0
+  )
+
+// void Reader::parse_chunk(Worker* w, u64 ci, const Feed::Slot* held)  (reader.cpp:3671)
+let {pub} reader_parse_chunk : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self w ci held -> (
+    let top := stack_top m;
+    stall_chunk m ci;
+    let ntables := ld32 m (self + reader_tables + readerpieces_n);
+    reader_pieces_wait m (self + reader_tables) (u64 ntables);
+    let need := reader_pieces_for m self ci 1;
+    reader_pieces_wait m (self + reader_rows) need;
+    let chunks := ld64 m (self + reader_chunks);
+    let ck := chunks + ci * chunk_sizeof;
+    let n := ld64 m (self + reader_begun);
+    (match n ≤ ci with
+      | true -> st64 m (self + reader_begun) (ci + 1)
+      | false -> ());
+    // Done: however the chunk is left
+    let done_ := stack_alloc m done_sizeof;
+    st64 m (done_ + done_r) self;
+    st64 m (done_ + done_ci) ci;
+    st64 m (w + worker_ck) ck;
+    st32 m (w + worker_others_from) 0;
+    st32 m (w + worker_claimed) 0;
+    (match ci with
+      | 0 -> reader_first_chunk m w ck
+      | _ -> ());
+    let size := ld64 m (self + reader_size);
+    let chunk_bytes := setting_or m env_chunk chunk;
+    let upper := (ci + 1) * chunk_bytes;
+    let stop_ := match upper < size with
+      | true -> upper
+      | false -> size;
+    let mark := try_begin m;
+    let broke := match with attempt (reader_parse_body m self w ci held stop_) with
+      | ok _ -> false
+      | err parse_error -> true
+      | err e -> fail e;
+    try_end m mark;
+    (match broke with
+      | true -> (
+        stb m (ck + chunk_failed) true;
+        stb m (self + reader_failed) true
+      )
+      | false -> ());
+    done_dtor m done_;
+    stack_release m top
+  )
+
+// void Done::~Done()  (reader.cpp:3680)
+let {pub} done_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let r := ld64 m (self + done_r);
+    let ci := ld64 m (self + done_ci);
+    let failed := ldb m (r + reader_failed);
+    match failed with
+      | true -> ()
+      | false -> (
+        let chunks := ld64 m (r + reader_chunks);
+        let ck := chunks + ci * chunk_sizeof;
+        let end_ := ld32 m (ck + chunk_next + 8);
+        st32 m (ck + chunk_upto) end_;
+        let n := ld32 m (r + reader_rows_met);
+        (match n < end_ with
+          | true -> st32 m (r + reader_rows_met) end_
+          | false -> ());
+        let parsed_ := ld64 m (r + reader_parsed);
+        st8 m (parsed_ + ci) parsed;
+        reader_fit m r
+      )
+  )
+
+// ---- helpers of read_export
+
+// decline(text) if the condition holds
+let export_decline_if : mut ram -> bool -> string -> () / alloc, state, diverge, fail escape :=
+  | m true text -> (
+    let e := decline m text;
+    fail e
+  )
+  | _ false _ -> ()
+
+// ---- read_export, in the order it runs
+
+// reader.cpp:3829-3843
+let export_start : mut ram -> u64 -> () / fs.read, alloc, state, diverge, fail escape :=
+  | m r -> (
+    // open and fstat: main has read the file (file_base, file_size)
+    st32 m (r + reader_fd) 0;
+    let size := file_size m;
+    st64 m (r + reader_size) size;
+    st64 m (gv_g + store_file_size) size;
+    match large_file ≤ size with
+      | false -> (match ldb m env_pool with
+        | true -> expect_large_file m
+        | false -> ())
+      | true -> (
+        expect_large_file m;
+        memory_counts m (gv_g_times + times_at_first);
+        let free_ := memory_free m;
+        st64 m (gv_g_times + times_free_at_first) free_;
+        let ready := large_pages_ready m;
+        st64 m (gv_g_times + times_ready_at_first) (u64_of_i64 ready)
+      )
+  )
+
+// Capacities follow from the shortest possible row of each kind.  (reader.cpp:3845-3864)
+let export_capacities : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let size := ld64 m (r + reader_size);
+    let ncap := div size 30 + 160;
+    let lcap := div size 18 + 16;
+    let ecap0 := div size 17 + 16;
+    let too_large := match true with
+      | _ when (0x3fffffff ≤ ncap) ∨ (0x7fffffff ≤ lcap) -> true
+      | _ -> false;
+    export_decline_if m too_large "export too large";
+    let most : u64 := u64 rows_max;
+    let ecap := match most < ecap0 with
+      | true -> most
+      | false -> ecap0;
+    st32 m (gv_g + store_name_cap) (u32 (ncap & 0xffffffff));
+    st32 m (gv_g + store_level_cap) (u32 (lcap & 0xffffffff));
+    st32 m (gv_g + store_node_cap) (u32 (ecap & 0xffffffff));
+    let names := reserve_pages m (ncap * nameent_sizeof) true;
+    st64 m (gv_g + store_names) names;
+    let levels := reserve_pages m (lcap * levelent_sizeof) true;
+    st64 m (gv_g + store_levels) levels;
+    let nodes := reserve_pages m (ecap * row_sizeof) false;   // see plan_memory
+    st64 m (gv_g + store_nodes) nodes;
+    m.cached_nodes_p := nodes;
+    copytable_open m gv_g_copies size;
+    listtable_open m gv_g_lists size;
+    listtable_open m gv_g_params (div size 64);
+    st32 m (names + nameent_pre) 0;
+    st32 m (names + nameent_len_kind) 0;
+    let empty_ := lit m "";
+    st64 m (names + nameent_str) empty_;
+    st32 m (levels + levelent_kind) l_zero;
+    let flags := reserve_pages m lcap true;
+    st64 m (gv_g + store_level_flags) flags;
+    st8 m flags lv_ready
+    // PLU_READER is loaded at CLI startup.
+  )
+
+// R.workers.push_back(w): a std::vector<Worker*> (begin, end, end of storage)
+let export_push_worker : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v w -> (
+    let begin_ := ld64 m v;
+    let end_ := ld64 m (v + 8);
+    let cap_ := ld64 m (v + 16);
+    (match decide_bool (end_ = cap_) with
+      | false -> ()
+      | true -> (
+        let used := end_ - begin_;
+        let bytes := match used with
+          | 0 -> u64 8
+          | _ -> used * 2;
+        let fresh := xmalloc m bytes;
+        memcpy m fresh begin_ used;
+        xfree m begin_;
+        st64 m v fresh;
+        st64 m (v + 8) (fresh + used);
+        st64 m (v + 16) (fresh + bytes)
+      ));
+    let at_ := ld64 m (v + 8);
+    st64 m at_ w;
+    st64 m (v + 8) (at_ + 8)
+  )
+
+// for (int t = 0; t < threads; t++) ...  (reader.cpp:3868-3871)
+let export_new_workers : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r t threads -> match t < threads with
+    | false -> ()
+    | true -> (
+      let w := xmalloc m worker_sizeof;
+      memset m w 0 worker_sizeof;   // new Worker() clears it first
+      worker_ctor m w;
+      export_push_worker m (r + reader_workers) w;
+      let workers := ld64 m (r + reader_workers);
+      let made := ld64 m (workers + t * 8);
+      st64 m (made + worker_reader) r;
+      export_new_workers m r (t + 1) threads
+    )
+
+let export_new_chunks : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m chunks i n -> match i < n with
+    | false -> ()
+    | true -> (
+      chunk_ctor m (chunks + i * chunk_sizeof);
+      export_new_chunks m chunks (i + 1) n
+    )
+
+// reader.cpp:3866-3873
+let export_workers : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let size := ld64 m (r + reader_size);
+    let chunk_bytes := setting_or m env_chunk chunk;
+    let nchunks := div64 (size + chunk_bytes - 1) chunk_bytes;
+    st64 m (r + reader_nchunks) nchunks;
+    // The port has one thread. That is also what C++ makes of threads < 1, and
+    // of more threads than chunks when there is no chunk.
+    export_new_workers m r 0 1;
+    let count := match nchunks with
+      | 0 -> u64 1
+      | _ -> nchunks;
+    let chunks := xmalloc m (count * chunk_sizeof);
+    export_new_chunks m chunks 0 count;
+    st64 m (r + reader_chunks) chunks;
+    let parsed_ := xmalloc m count;
+    memset m parsed_ 0 count;
+    st64 m (r + reader_parsed) parsed_
+  )
+
+// for (;;) { have = R.fill(w, 0, want, 0); ... }  (reader.cpp:3882-3887); gives (have, nl)
+let export_header_line : mut ram -> u64 -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m r w want -> (
+    let have := reader_fill m r w 0 want 0;
+    let buf := vec_data m (w + worker_buf);
+    let nl := memchr m buf 10 have;
+    let size := ld64 m (r + reader_size);
+    let done_ := match nl with
+      | 0 -> (match have < size with
+        | true -> false
+        | false -> true)
+      | _ -> true;
+    match done_ with
+      | true -> (have, nl)
+      | false -> export_header_line m r w (want * 4)
+  )
+
+// The header decides the format before anything else is parsed. A file of
+// no bytes has none: it is the empty environment.  (reader.cpp:3875-3900)
+// true: return EXIT_REJECT
+let export_header : mut ram -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m r verbose -> (
+    let size := ld64 m (r + reader_size);
+    match size with
+      | 0 -> false
+      | _ -> (
+        let workers := ld64 m (r + reader_workers);
+        let w := ld64 m workers;
+        let (have, nl) := export_header_line m r w 65536;
+        let buf := vec_data m (w + worker_buf);
+        let end_ := match nl with
+          | 0 -> buf + have
+          | _ -> nl;
+        st64 m (w + worker_data_end) (buf + have);
+        export_header_format m w buf end_ verbose
+      )
+  )
+
+// int fmt; try { ... } catch (const ParseError&) { ... }  (reader.cpp:3890-3899)
+let export_header_format : mut ram -> u64 -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m w buf end_ verbose -> (
+    let mark := try_begin m;
+    let (broke, fmt) := match with attempt (header_format m w buf end_) with
+      | ok f -> (false, f)
+      | err parse_error -> (true, 0)
+      | err e -> fail e;
+    try_end m mark;
+    match broke with
+      | true -> (
+        let like := looks_like_31 m buf end_;
+        export_decline_if m like "the first line is not a well-formed header; Lean 4.37 does not read it";
+        (match verbose with
+          | true -> say m "rejected: the first line is not a well-formed header\n"
+          | false -> ());
+        true
+      )
+      | false -> (
+        let unknown_ := match fmt with
+          | 0 -> true
+          | _ -> false;
+        export_decline_if m unknown_ "unknown export format version";
+        st32 m (gv_g + store_format) (u32_of_i32 fmt);
+        false
+      )
+  )
+
+// reader.cpp:3902-3920
+let export_parse : mut ram -> u64 -> u64 -> u64 -> () / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m r path meanwhile -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    (match 1 < nchunks with
+      | false -> ()
+      | true -> (
+        let size := ld64 m (r + reader_size);
+        let forced := ldb m env_force_cold;
+        let cold := match forced with
+          | true -> (
+            stb m (r + reader_some_there) true;
+            ldb m env_cold
+          )
+          | false when large_file ≤ size -> reader_on_disk m r
+          | false -> false;
+        stb m (r + reader_cold) cold;
+        let look := ldb m env_look;
+        stb m (r + reader_look_first) look
+      ));
+    let cold := ldb m (r + reader_cold);
+    (match cold with
+      | true -> reader_open_cold m r path
+      | false -> ());
+    (match 1 < nchunks with
+      | true -> (
+        let workers := ld64 m (r + reader_workers);
+        let w := ld64 m workers;
+        reader_plan_memory m r w
+      )
+      | false -> ());
+    match cold with
+      | true -> (
+        reader_begin_checking m r meanwhile;
+        // meanwhile->run(1, work) and run_parallel(1, work) both call work(0)
+        reader_work_cold m r 0;
+        feed_close m (r + reader_feed)
+      )
+      | false -> reader_work m r 0   // run_parallel with one thread: f(0)
+  )
+
+// reader.cpp:3921-3932
+let export_times : mut ram -> u64 -> f64 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m r -> (
+    // close(R.fd): nothing
+    listtable_close m gv_g_lists;
+    listtable_close m gv_g_params;
+    let t1 := now_seconds m;
+    let size := ld64 m (r + reader_size);
+    st64 m (gv_g_times + times_bytes) size;
+    let cold := ldb m (r + reader_cold);
+    stb m (gv_g_times + times_from_disk) cold;
+    // the doubles are copied as their bits
+    let last_at := ld64 m (r + reader_feed + feed_last_at);
+    st64 m (gv_g_times + times_last_chunk) last_at;
+    st64 m (gv_g_times + times_read) (bits.u64 t1);
+    (match large_file ≤ size with
+      | true -> memory_counts m (gv_g_times + times_when_read)
+      | false -> ());
+    let waited := ld64 m (r + reader_feed + feed_waited);
+    st64 m (gv_g_times + times_disk) waited;
+    let no_room := ld64 m (r + reader_feed + feed_no_room);
+    st64 m (gv_g_times + times_room) no_room;
+    let workers := ld64 m (r + reader_workers);
+    let end_ := ld64 m (r + reader_workers + 8);
+    (match workers < end_ with
+      | true -> (
+        let w := ld64 m workers;
+        let elapsed := ld64 m (w + worker_parsed_for);
+        st64 m (gv_g_times + times_parse) elapsed
+      )
+      | false -> ());
+    t1
+  )
+
+// if (R.misfit || R.failed.load())  (reader.cpp:3934-3937); true: return EXIT_REJECT
+let export_failed : mut ram -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m r verbose -> (
+    let misfit := ld64 m (r + reader_misfit);
+    let bad_ := match misfit with
+      | 0 -> ldb m (r + reader_failed)
+      | _ -> true;
+    (match bad_ with
+      | false -> ()
+      | true -> (match verbose with
+        | false -> ()
+        | true -> (
+          say m "rejected: ";
+          (match misfit with
+            | 0 -> say m "malformed export"
+            | _ -> say_cstr m misfit);
+          say m "\n"
+        )));
+    bad_
+  )
+
+// reader.cpp:3940-3946; gives (ndecls, ntasks, lines)
+let export_sum :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> (u64, u64, u64) / alloc, state, diverge, fail escape :=
+  | m r i ndecls ntasks lines -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    match i < nchunks with
+      | false -> (ndecls, ntasks, lines)
+      | true -> (
+        let chunks := ld64 m (r + reader_chunks);
+        let ck := chunks + i * chunk_sizeof;
+        let d := ld32 m (ck + chunk_decls + vec_n);
+        let t := ld32 m (ck + chunk_tasks + vec_n);
+        let l := ld64 m (ck + chunk_lines);
+        let bare := ldb m (ck + chunk_bare);
+        (match bare with
+          | true -> stb m (gv_g + store_bare_blocks) true
+          | false -> ());
+        let quot := ldb m (ck + chunk_quot);
+        (match quot with
+          | true -> stb m (gv_g + store_has_quot) true
+          | false -> ());
+        export_sum m r (i + 1) (ndecls + u64 d) (ntasks + u64 t) (lines + l)
+      )
+  )
+
+// reader.cpp:3938-3955
+let export_counts : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let (nd, nt, lines) := export_sum m r 0 0 0 0;
+    let cold := ldb m (r + reader_cold);
+    let (ndecls, ntasks) := match cold with
+      | false -> (nd, nt)
+      | true -> (
+        let a := ld32 m (r + reader_ndecls);
+        let b := ld32 m (r + reader_ntasks);
+        (u64 a, u64 b)
+      );
+    let too_many := match 0x7fffffff ≤ ndecls with
+      | true -> true
+      | false -> false;
+    export_decline_if m too_many "too many declarations";
+    let run0 := ld32 m (r + reader_run);
+    let run1 := ld32 m (r + reader_run + 4);
+    let run2 := ld32 m (r + reader_run + 8);
+    st32 m (gv_g + store_nnames) run0;
+    st32 m (gv_g + store_nlevels) run1;
+    st32 m (gv_g + store_nnodes) run2;
+    st64 m (gv_g + store_nlines) lines;
+    st32 m (gv_g + store_ndecls) (u32 (ndecls & 0xffffffff));
+    st32 m (gv_g + store_ntasks) (u32 (ntasks & 0xffffffff));
+    lines
+  )
+
+// for (u32 i = 0; i < G.nlevels; i++) G.level_flags[i] &= LV_PARAM;
+let export_level_flags : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i -> (
+    let n := ld32 m (gv_g + store_nlevels);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let flags := ld64 m (gv_g + store_level_flags);
+        let f := ld8 m (flags + u64 i);
+        st8 m (flags + u64 i) (f & lv_param);
+        export_level_flags m (i + 1)
+      )
+  )
+
+// The last of the late rows.  (reader.cpp:3956-3964)
+let export_last_settle : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let top := stack_top m;
+    // run_parallel with one thread: f(0)
+    let stack := stack_alloc m vec_sizeof;
+    vec_ctor m stack;
+    reader_settle m r stack;
+    vec_dtor m stack;
+    stack_release m top;
+    stb m gv_g_meanwhile false
+  )
+
+// for (i...) { dbase[i] = d; tbase[i] = tk; d += ...; tk += ...; }
+let export_bases : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r dbase tbase i d tk -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    match i < nchunks with
+      | false -> ()
+      | true -> (
+        st64 m (dbase + i * 8) d;
+        st64 m (tbase + i * 8) tk;
+        let chunks := ld64 m (r + reader_chunks);
+        let ck := chunks + i * chunk_sizeof;
+        let nd := ld32 m (ck + chunk_decls + vec_n);
+        let nt := ld32 m (ck + chunk_tasks + vec_n);
+        export_bases m r dbase tbase (i + 1) (d + u64 nd) (tk + u64 nt)
+      )
+  )
+
+// for (u32 j = 0; j < ck.decls.n; j++) ...
+let export_copy_decls : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ck dbase tbase j -> (
+    let n := ld32 m (ck + chunk_decls + vec_n);
+    match j < n with
+      | false -> ()
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let dd := decls + (dbase + u64 j) * decl_sizeof;
+        let src := vec_at m (ck + chunk_decls) decl_sizeof j;
+        memcpy m dd src decl_sizeof;
+        let task := ld32 m (dd + decl_task);
+        st32 m (dd + decl_task) (task + u32 (tbase & 0xffffffff));
+        let format := ld32 m (gv_g + store_format);
+        (match format < 32 with
+          | true -> derive_classic_flags m dd
+          | false -> ());
+        export_copy_decls m ck dbase tbase (j + 1)
+      )
+  )
+
+// for (u32 j = 0; j < ck.tasks.n; j++) ...
+let export_copy_tasks : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ck dbase tbase j -> (
+    let n := ld32 m (ck + chunk_tasks + vec_n);
+    match j < n with
+      | false -> ()
+      | true -> (
+        let tasks := ld64 m (gv_g + store_tasks);
+        let tt := tasks + (tbase + u64 j) * task_sizeof;
+        let src := vec_at m (ck + chunk_tasks) task_sizeof j;
+        memcpy m tt src task_sizeof;
+        let first := ld32 m (tt + task_first);
+        st32 m (tt + task_first) (first + u32 (dbase & 0xffffffff));
+        let rows_end := ld32 m (tt + task_rows_end);
+        (match decide_bool (rows_end = none_) with
+          | true -> (
+            let row_base := ld32 m (ck + chunk_row_base);
+            st32 m (tt + task_rows_end) row_base
+          )
+          | false -> ());
+        export_copy_tasks m ck dbase tbase (j + 1)
+      )
+  )
+
+// the lambda of reader.cpp:3979-3997
+let export_place_chunks : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r dbases tbases i -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    match i < nchunks with
+      | false -> ()
+      | true -> (
+        let chunks := ld64 m (r + reader_chunks);
+        let ck := chunks + i * chunk_sizeof;
+        let dbase := ld64 m (dbases + i * 8);
+        let tbase := ld64 m (tbases + i * 8);
+        export_copy_decls m ck dbase tbase 0;
+        export_copy_tasks m ck dbase tbase 0;
+        vec_release m (ck + chunk_decls);
+        vec_release m (ck + chunk_tasks);
+        export_place_chunks m r dbases tbases (i + 1)
+      )
+  )
+
+// if (!R.cold) { ... }  (reader.cpp:3966-3999)
+let export_decls : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r spare -> (
+    let cold := ldb m (r + reader_cold);
+    match cold with
+      | true -> ()
+      | false -> (
+        let ndecls := ld32 m (gv_g + store_ndecls);
+        let decls := spare_take m spare (u64 ndecls * decl_sizeof);
+        st64 m (gv_g + store_decls) decls;
+        let ntasks := ld32 m (gv_g + store_ntasks);
+        let tasks := spare_take m spare (u64 ntasks * task_sizeof);
+        st64 m (gv_g + store_tasks) tasks;
+        let nchunks := ld64 m (r + reader_nchunks);
+        let bytes := (nchunks + 1) * 8;
+        let dbase := xmalloc m bytes;
+        memset m dbase 0 bytes;
+        let tbase := xmalloc m bytes;
+        memset m tbase 0 bytes;
+        export_bases m r dbase tbase 0 0 0;
+        export_place_chunks m r dbase tbase 0;
+        xfree m tbase;
+        xfree m dbase
+      )
+  )
+
+// lets[i + 1] = lets[i] + ...; crefs[i + 1] = crefs[i] + ...;
+let export_list_bases : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r lets crefs i -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    match i < nchunks with
+      | false -> ()
+      | true -> (
+        let chunks := ld64 m (r + reader_chunks);
+        let ck := chunks + i * chunk_sizeof;
+        let l := ld64 m (lets + i * 8);
+        let nl := ld32 m (ck + chunk_lets + vec_n);
+        st64 m (lets + (i + 1) * 8) (l + u64 nl);
+        let c := ld64 m (crefs + i * 8);
+        let nc := ld32 m (ck + chunk_crefs + vec_n);
+        st64 m (crefs + (i + 1) * 8) (c + u64 nc);
+        export_list_bases m r lets crefs (i + 1)
+      )
+  )
+
+// if (ck.x.n) memcpy(to + base, ck.x.d, ck.x.n * 8);
+let export_copy_list : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v dst base -> (
+    let n := ld32 m (v + vec_n);
+    match n with
+      | 0 -> ()
+      | _ -> (
+        let d := vec_data m v;
+        memcpy m (dst + base * 8) d (u64 n * 8)
+      )
+  )
+
+// the lambda of reader.cpp:4020-4027
+let export_join_chunks : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r lets crefs i -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    match i < nchunks with
+      | false -> ()
+      | true -> (
+        let chunks := ld64 m (r + reader_chunks);
+        let ck := chunks + i * chunk_sizeof;
+        let glets := ld64 m (gv_g + store_lets);
+        let l := ld64 m (lets + i * 8);
+        export_copy_list m (ck + chunk_lets) glets l;
+        let gcrefs := ld64 m (gv_g + store_crefs);
+        let c := ld64 m (crefs + i * 8);
+        export_copy_list m (ck + chunk_crefs) gcrefs c;
+        vec_release m (ck + chunk_lets);
+        vec_release m (ck + chunk_crefs);
+        export_join_chunks m r lets crefs (i + 1)
+      )
+  )
+
+// The lists of all chunks together, in order of expression id: the binder
+// names of lets, and the rows that name a constant or are a literal.  (reader.cpp:4001-4028)
+let export_lists : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r spare -> (
+    let cold := ldb m (r + reader_cold);
+    match cold with
+      | true -> (
+        let nlets := ld64 m (r + reader_nlets);
+        let too_many := match 0xfffffff0 ≤ nlets with
+          | true -> true
+          | false -> false;
+        export_decline_if m too_many "too many lets";
+        st32 m (gv_g + store_nlets) (u32 (nlets & 0xffffffff));
+        let ncrefs := ld64 m (r + reader_ncrefs);
+        st64 m (gv_g + store_ncrefs) ncrefs
+      )
+      | false -> export_lists_join m r spare
+  )
+
+let export_lists_join : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r spare -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    let bytes := (nchunks + 1) * 8;
+    let lets := xmalloc m bytes;
+    memset m lets 0 bytes;
+    let crefs := xmalloc m bytes;
+    memset m crefs 0 bytes;
+    export_list_bases m r lets crefs 0;
+    let all_lets := ld64 m (lets + nchunks * 8);
+    let too_many := match 0xfffffff0 ≤ all_lets with
+      | true -> true
+      | false -> false;
+    export_decline_if m too_many "too many lets";
+    let nlets := u32 (all_lets & 0xffffffff);
+    st32 m (gv_g + store_nlets) nlets;
+    let ncrefs := ld64 m (crefs + nchunks * 8);
+    st64 m (gv_g + store_ncrefs) ncrefs;
+    let glets := spare_take m spare ((u64 nlets + 1) * 8);
+    st64 m (gv_g + store_lets) glets;
+    let gcrefs := spare_take m spare ((ncrefs + 1) * 8);
+    st64 m (gv_g + store_crefs) gcrefs;
+    export_join_chunks m r lets crefs 0;
+    xfree m crefs;
+    xfree m lets
+  )
+
+// for (u64 x : R.chunks[i].twins) G.dup_names |= name_ent_eq(...);
+let export_twins : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ck j -> (
+    let n := ld32 m (ck + chunk_twins + vec_n);
+    match j < n with
+      | false -> ()
+      | true -> (
+        let x := vec_get64 m (ck + chunk_twins) j;
+        let names := ld64 m (gv_g + store_names);
+        let same := name_ent_eq m (names + (x >> 32) * nameent_sizeof) (names + (x & 0xffffffff) * nameent_sizeof);
+        (match same with
+          | true -> stb m (gv_g + store_dup_names) true
+          | false -> ());
+        export_twins m ck (j + 1)
+      )
+  )
+
+let export_all_twins : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r i -> (
+    let nchunks := ld64 m (r + reader_nchunks);
+    match i < nchunks with
+      | false -> ()
+      | true -> (
+        let chunks := ld64 m (r + reader_chunks);
+        export_twins m (chunks + i * chunk_sizeof) 0;
+        export_all_twins m r (i + 1)
+      )
+  )
+
+// for (u32 i = lo; i < hi; i++) if (name_index_insert(i) != NONE) dup.store(true);
+let export_index_range : mut ram -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m i hi dup -> match i < hi with
+    | false -> dup
+    | true -> (
+      let prev := name_index_insert m i;
+      let dup2 := match decide_bool (prev = none_) with
+        | true -> dup
+        | false -> true;
+      export_index_range m (i + 1) hi dup2
+    )
+
+// the lambda of reader.cpp:4045-4054
+let export_index_all : mut ram -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m lo dup -> (
+    let n := ld32 m (gv_g + store_nnames);
+    match lo < n with
+      | false -> dup
+      | true -> (
+        let hi := match (lo + 4096) < n with
+          | true -> lo + 4096
+          | false -> n;
+        let dup2 := export_index_range m lo hi dup;
+        export_index_all m (lo + 4096) dup2
+      )
+  )
+
+// Do two ids have one spelling?  (reader.cpp:4030-4057)
+let export_spellings : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    let room := ld32 m gv_g_name_room;
+    let by_twins := match (u64 nnames + 128) ≤ (u64 room) with
+      | false -> false
+      | true -> (
+        let bad_ := ldb m gv_g_name_index_bad;
+        match bad_ with
+          | true -> false
+          | false -> true
+      );
+    match by_twins with
+      | true -> export_all_twins m r 0
+      | false -> (
+        // A small file, or not as it was thought to be: the names are indexed now.
+        let index := ld64 m (gv_g + store_name_index);
+        (match index with
+          | 0 -> ()
+          | _ -> (
+            let mask := ld32 m (gv_g + store_name_index_mask);
+            release_pages m index ((u64 mask + 1) * 8)
+          ));
+        make_name_index m (u64 nnames);
+        let dup := export_index_all m 1 false;
+        stb m (gv_g + store_dup_names) dup
+      )
+  )
+
+// for (u32 i = 1; i < G.nnames; i++) ...  (reader.cpp:4072-4076)
+let export_canon_names : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m canon i -> (
+    let n := ld32 m (gv_g + store_nnames);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let names := ld64 m (gv_g + store_names);
+        let e := names + u64 i * nameent_sizeof;
+        let pre := ld32 m (e + nameent_pre);
+        let cpre := vec_get32 m canon pre;
+        st32 m (e + nameent_pre) cpre;
+        let prev := name_index_insert m i;
+        let id := match decide_bool (prev = none_) with
+          | true -> i
+          | false -> prev;
+        vec_set32 m canon i id;
+        export_canon_names m canon (i + 1)
+      )
+  )
+
+// switch (node_tag(n.w)) of reader.cpp:4079-4083
+let export_canon_row : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m canon n -> (
+    let w := ld32 m (n + row_w);
+    let tag := node_tag m w;
+    match tag with
+      | 2 -> export_canon_a m canon n   // T_CONST
+      | 7 -> export_canon_a m canon n   // T_PROJ
+      | 4 -> export_canon_binder m canon n   // T_LAM
+      | 5 -> export_canon_binder m canon n   // T_PI
+      | _ -> ()
+  )
+
+let export_canon_a : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m canon n -> (
+    let a := ld32 m (n + row_a);
+    let c := vec_get32 m canon a;
+    st32 m (n + row_a) c
+  )
+
+let export_canon_binder : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m canon n -> (
+    let name := binder_name m n;
+    let c := vec_get32 m canon name;
+    let info := binder_info m n;
+    st32 m (n + row_c) (c | (info << 30))
+  )
+
+let export_canon_rows : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m canon i -> (
+    let count := ld32 m (gv_g + store_nnodes);
+    match i < count with
+      | false -> ()
+      | true -> (
+        let row := row_at m i;
+        let n := rows_at m (gv_g + store_nodes) (u64 row);
+        export_canon_row m canon n;
+        export_canon_rows m canon (i + 1)
+      )
+  )
+
+// if (G.levels[i].kind == L_PARAM) G.levels[i].a = canon[G.levels[i].a];
+let export_canon_levels : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m canon i -> (
+    let count := ld32 m (gv_g + store_nlevels);
+    match i < count with
+      | false -> ()
+      | true -> (
+        let levels := ld64 m (gv_g + store_levels);
+        let l := levels + u64 i * levelent_sizeof;
+        let kind := ld32 m (l + levelent_kind);
+        (match decide_bool (kind = l_param) with
+          | true -> (
+            let a := ld32 m (l + levelent_a);
+            let c := vec_get32 m canon a;
+            st32 m (l + levelent_a) c
+          )
+          | false -> ());
+        export_canon_levels m canon (i + 1)
+      )
+  )
+
+let export_canon_lets : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m canon i -> (
+    let count := ld32 m (gv_g + store_nlets);
+    match i < count with
+      | false -> ()
+      | true -> (
+        let lets := ld64 m (gv_g + store_lets);
+        let x := ld64 m (lets + u64 i * 8);
+        let c := vec_get32 m canon (u32 (x & 0xffffffff));
+        st64 m (lets + u64 i * 8) ((x & 0xffffffff00000000) | u64 c);
+        export_canon_lets m canon (i + 1)
+      )
+  )
+
+let export_canon_crefs : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m canon i -> (
+    let count := ld64 m (gv_g + store_ncrefs);
+    match i < count with
+      | false -> ()
+      | true -> (
+        let crefs := ld64 m (gv_g + store_crefs);
+        let x := ld64 m (crefs + i * 8);
+        let nm := u32 (x & 0xffffffff);
+        (match nm < cref_bytes with
+          | true -> (
+            let c := vec_get32 m canon nm;
+            st64 m (crefs + i * 8) ((x & 0xffffffff00000000) | u64 c)
+          )
+          | false -> ());
+        export_canon_crefs m canon (i + 1)
+      )
+  )
+
+// for (u32 j = from; j < end; j++) p[j * step + off] = canon[...]:
+// the words at p, p + step, ..., count of them
+let export_canon_words : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m canon p step count -> match count with
+    | 0 -> ()
+    | _ -> (
+      let a := ld32 m p;
+      let c := vec_get32 m canon a;
+      st32 m p c;
+      export_canon_words m canon (p + step) step (count - 1)
+    )
+
+// if (x) { ... }  of reader.cpp:4097-4107
+let export_canon_ext : mut ram -> u64 -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
+  | m canon x kind -> (
+    let nall := ld32 m x;
+    export_canon_words m canon (x + 4) 4 nall;
+    let after := x + 4 + u64 nall * 4;
+    match kind with
+      | 5 -> (   // DK_INDUCT: c = x + 1 + nall
+        let nc := ld32 m after;
+        export_canon_words m canon (after + 4) 4 nc
+      )
+      | 7 -> (   // DK_REC: r = x + 1 + nall
+        let nr := ld32 m after;
+        export_canon_words m canon (after + 4) 12 nr
+      )
+      | _ -> ()
+  )
+
+let export_canon_decl : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m canon d -> (
+    let name := ld32 m (d + decl_name);
+    let cname := vec_get32 m canon name;
+    st32 m (d + decl_name) cname;
+    let lps := ld64 m (d + decl_lps);
+    let nlp := ld32 m (d + decl_nlp);
+    export_canon_words m canon lps 4 nlp;
+    let x := ld64 m (d + decl_ext);
+    let kind := ld8 m (d + decl_kind);
+    (match decide_bool (kind = dk_ctor) with
+      | true -> (
+        let n1 := ld32 m (d + decl_n1);
+        let c := vec_get32 m canon n1;
+        st32 m (d + decl_n1) c
+      )
+      | false -> ());
+    match x with
+      | 0 -> ()
+      | _ -> export_canon_ext m canon x kind
+  )
+
+let export_canon_decls : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m canon i -> (
+    let count := ld32 m (gv_g + store_ndecls);
+    match i < count with
+      | false -> ()
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        export_canon_decl m canon (decls + u64 i * decl_sizeof);
+        export_canon_decls m canon (i + 1)
+      )
+  )
+
+// Two ids spell the same name. Rewrite every use to the first such id, so
+// that from here on equal ids mean equal names.  (reader.cpp:4066-4108)
+let export_merge_names : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let canon := stack_alloc m vec_sizeof;
+    vec_ctor m canon;
+    let nnames := ld32 m (gv_g + store_nnames);
+    vec_resize m canon 4 (u64 nnames);
+    let index := ld64 m (gv_g + store_name_index);
+    let mask := ld32 m (gv_g + store_name_index_mask);
+    memset m index 0 ((u64 mask + 1) * 8);
+    vec_set32 m canon 0 0;
+    export_canon_names m canon 1;
+    export_canon_rows m canon 0;
+    export_canon_levels m canon 1;
+    export_canon_lets m canon 0;
+    export_canon_crefs m canon 0;
+    export_canon_decls m canon 0;
+    vec_dtor m canon;
+    stack_release m top
+  )
+
+// for (u32 i = run[0]; i < G.nnames; i++) G.decl_of_name[i] = NONE;
+let export_clear_names : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i -> (
+    let n := ld32 m (gv_g + store_nnames);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let of_name := ld64 m (gv_g + store_decl_of_name);
+        st32 m (of_name + u64 i * 4) none_;
+        export_clear_names m (i + 1)
+      )
+  )
+
+// for (u32 i = lo; i < hi; i++) compare_exchange ...
+let export_name_range : mut ram -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m i hi dup -> match i < hi with
+    | false -> dup
+    | true -> (
+      let of_name := ld64 m (gv_g + store_decl_of_name);
+      let decls := ld64 m (gv_g + store_decls);
+      let name := ld32 m (decls + u64 i * decl_sizeof + decl_name);
+      let had := ld32 m (of_name + u64 name * 4);
+      let dup2 := match decide_bool (had = none_) with
+        | true -> (
+          st32 m (of_name + u64 name * 4) i;
+          dup
+        )
+        | false -> true;
+      export_name_range m (i + 1) hi dup2
+    )
+
+// the lambda of reader.cpp:4136-4147
+let export_name_all : mut ram -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m lo dup -> (
+    let n := ld32 m (gv_g + store_ndecls);
+    match lo < n with
+      | false -> dup
+      | true -> (
+        let hi := match (lo + 4096) < n with
+          | true -> lo + 4096
+          | false -> n;
+        let dup2 := export_name_range m lo hi dup;
+        export_name_all m (lo + 4096) dup2
+      )
+  )
+
+let export_twice : mut ram -> bool -> () / alloc, state, diverge, fail escape :=
+  | m true -> say m "rejected: a name is declared twice\n"
+  | _ false -> ()
+
+// Declarations by name; a name may be declared once. While the file was read
+// this was noted already, unless there was nothing to check it for.
+// (reader.cpp:4113-4152); true: return EXIT_REJECT
+let export_by_name : mut ram -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m r spare verbose -> (
+    let in_table_ := ldb m (r + reader_in_table);
+    let noted := match in_table_ with
+      | false -> false
+      | true -> (
+        let dup_names := ldb m (gv_g + store_dup_names);
+        match dup_names with
+          | true -> false
+          | false -> true
+      );
+    match noted with
+      | true -> (
+        let run0 := ld32 m (r + reader_run);
+        export_clear_names m run0;
+        let twice := ldb m (r + reader_declared_twice);
+        (match twice with
+          | true -> export_twice m verbose
+          | false -> ());
+        twice
+      )
+      | false -> (
+        let nnames := ld32 m (gv_g + store_nnames);
+        let of_name := spare_take m spare (u64 nnames * 4);
+        st64 m (gv_g + store_decl_of_name) of_name;
+        memset m of_name 0xff (u64 nnames * 4);
+        let dup := export_name_all m 0 false;
+        (match dup with
+          | true -> export_twice m verbose
+          | false -> ());
+        dup
+      )
+  )
+
+// the verbose report  (reader.cpp:4154-4167)
+let export_report :
+  mut ram -> u64 -> f64 -> f64 -> f64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r t0 t1 t2 lines nlate -> (
+    let parse_time := t1 - t0;
+    let join_time := t2 - t1;
+    say m "read ";
+    out_f64 m stderr_ parse_time 3;
+    say m "s + join ";
+    out_f64 m stderr_ join_time 3;
+    let nnames := ld32 m (gv_g + store_nnames);
+    let nlevels := ld32 m (gv_g + store_nlevels);
+    let nnodes := ld32 m (gv_g + store_nnodes);
+    say m "s: ${lines} lines, ${nnames} names, ${nlevels} levels, ${nnodes} exprs (${nlate} settled late), ";
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    let ntasks := ld32 m (gv_g + store_ntasks);
+    let format := ld32 m (gv_g + store_format);
+    let minor : u32 := match format with
+      | 31 -> 1
+      | _ -> 2;
+    say m "${ndecls} decls, ${ntasks} tasks, format 3.${minor}";
+    let dup_names := ldb m (gv_g + store_dup_names);
+    (match dup_names with
+      | true -> say m ", duplicate names merged"
+      | false -> ());
+    say m "\n";
+    let cold := ldb m (r + reader_cold);
+    match cold with
+      | true -> export_report_cold m r
+      | false -> ()
+  )
+
+let export_report_cold : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m r -> (
+    let direct := ld32 m (r + reader_feed + feed_direct);
+    say m "read from the disk";
+    (match direct < 0x80000000 with   // direct >= 0
+      | true -> say m " past the system's memory"
+      | false -> ());
+    let nthreads := ld32 m (r + reader_feed + feed_nthreads);
+    let nslots := ld32 m (r + reader_feed + feed_nslots);
+    say m " by ${nthreads} threads into ${nslots} places; the others had nothing to do for ";
+    let waited := ld64 m (r + reader_feed + feed_waited);
+    out_f64 m stderr_ (bits.f64 waited) 3;
+    say m "s, all together\n"
+  )
+
+// reader.cpp:3956-4169: all that follows when the rows are there
+let export_finish :
+  mut ram -> u64 -> bool -> f64 -> f64 -> u64 -> i32 / clock, alloc, state, diverge, fail escape :=
+  | m r verbose t0 t1 lines -> (
+    let top := stack_top m;
+    export_last_settle m r;
+    let nlate := ld64 m (r + reader_nlate);
+    export_level_flags m 0;
+    let spare := stack_alloc m spare_sizeof;
+    let slot := ld64 m (gv_g_copies + copytable_slot);
+    let bytes := ld64 m (gv_g_copies + copytable_bytes);
+    spare_ctor m spare slot bytes;
+    export_decls m r spare;
+    export_lists m r spare;
+    export_spellings m r;
+    // PLU_DEBUG: not defined
+    let dup_names := ldb m (gv_g + store_dup_names);
+    (match dup_names with
+      | true -> export_merge_names m
+      | false -> ());
+    // Names the kernel refers to by spelling get ids of their own.
+    add_wellknown_names m;
+    let rejected_ := export_by_name m r spare verbose;
+    let rc := match rejected_ with
+      | true -> i32_of_u32 exit_reject
+      | false -> (
+        let t2 := now_seconds m;
+        (match verbose with
+          | true -> export_report m r t0 t1 t2 lines nlate
+          | false -> ());
+        0
+      );
+    stack_release m top;
+    rc
+  )
+
+// reader.cpp:3921-4169
+let export_after : mut ram -> u64 -> bool -> f64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m r verbose t0 -> (
+    let t1 := export_times m r;
+    let failed := export_failed m r verbose;
+    match failed with
+      | true -> i32_of_u32 exit_reject
+      | false -> (
+        let lines := export_counts m r;
+        export_finish m r verbose t0 t1 lines
+      )
+  )
+
+// int read_export(const char* path, int threads, bool verbose, const Meanwhile* meanwhile)  (reader.cpp:3825)
+let {pub} read_export : mut ram -> u64 -> i32 -> bool -> u64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m path threads verbose meanwhile -> (
+    let top := stack_top m;
+    let t0 := now_seconds m;
+    let r := stack_alloc m reader_sizeof;
+    reader_ctor m r;
+    export_start m r;
+    // `threads` is not looked at: the port has one worker (see export_workers)
+    export_capacities m r;
+    export_workers m r;
+    let no_header := export_header m r verbose;
+    let rc := match no_header with
+      | true -> i32_of_u32 exit_reject
+      | false -> (
+        export_parse m r path meanwhile;
+        export_after m r verbose t0
+      );
+    reader_dtor m r;
+    stack_release m top;
+    rc
+  )
+
+// ---------------------------------------------------------------------------
+// For tests.
+
+// auto word = [&](u64 x) { ... };   h is given and taken
+let digest_word : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ h x -> (
+    let k := (h ^ x) * 0x9e3779b97f4a7c15;
+    k ^ (k >> 32)
+  )
+
+let digest_u32s : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h p n i -> match i < n with
+    | false -> h
+    | true -> (
+      let x := ld32 m (p + i * 4);
+      let h2 := digest_word m h (u64 x);
+      digest_u32s m h2 p n (i + 1)
+    )
+
+// auto words = [&](const u32* p, size_t n)
+let digest_words : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h p n -> (
+    let h2 := digest_word m h n;
+    digest_u32s m h2 p n 0
+  )
+
+let digest_u8s : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h p n i -> match i < n with
+    | false -> h
+    | true -> (
+      let x := ld8 m (p + i);
+      let h2 := digest_word m h (u64 x);
+      digest_u8s m h2 p n (i + 1)
+    )
+
+// auto bytes = [&](const u8* p, size_t n)
+let digest_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h p n -> (
+    let h2 := digest_word m h n;
+    digest_u8s m h2 p n 0
+  )
+
+let digest_counts : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let format := ld32 m (gv_g + store_format);
+    let h1 := digest_word m 0 (u64 format);
+    let nnames := ld32 m (gv_g + store_nnames);
+    let h2 := digest_word m h1 (u64 nnames);
+    let nlevels := ld32 m (gv_g + store_nlevels);
+    let h3 := digest_word m h2 (u64 nlevels);
+    let nnodes := ld32 m (gv_g + store_nnodes);
+    let h4 := digest_word m h3 (u64 nnodes);
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    let h5 := digest_word m h4 (u64 ndecls);
+    let ntasks := ld32 m (gv_g + store_ntasks);
+    let h6 := digest_word m h5 (u64 ntasks);
+    let nlines := ld64 m (gv_g + store_nlines);
+    digest_word m h6 nlines
+  )
+
+let digest_names : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h i -> (
+    let n := ld32 m (gv_g + store_nnames);
+    match i < n with
+      | false -> h
+      | true -> (
+        let names := ld64 m (gv_g + store_names);
+        let h2 := digest_name m h (names + u64 i * nameent_sizeof);
+        digest_names m h2 (i + 1)
+      )
+  )
+
+let digest_name : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h e -> (
+    let pre := ld32 m (e + nameent_pre);
+    let h1 := digest_word m h (u64 pre);
+    let len_kind := ld32 m (e + nameent_len_kind);
+    let h2 := digest_word m h1 (u64 len_kind);
+    let kind := name_kind m e;
+    match decide_bool (kind = nk_num) with
+      | true -> (
+        let num := ld64 m (e + nameent_num);
+        digest_word m h2 num
+      )
+      | false -> (
+        let s := ld64 m (e + nameent_str);
+        let len_ := name_len m e;
+        digest_bytes m h2 s (u64 len_)
+      )
+  )
+
+let digest_levels : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h i -> (
+    let n := ld32 m (gv_g + store_nlevels);
+    match i < n with
+      | false -> h
+      | true -> (
+        let levels := ld64 m (gv_g + store_levels);
+        let l := levels + u64 i * levelent_sizeof;
+        let kind := ld32 m (l + levelent_kind);
+        let a := ld32 m (l + levelent_a);
+        let b := ld32 m (l + levelent_b);
+        let flags := ld64 m (gv_g + store_level_flags);
+        let f := ld8 m (flags + u64 i);
+        let h1 := digest_word m h (u64 kind);
+        let h2 := digest_word m h1 (u64 a);
+        let h3 := digest_word m h2 (u64 b);
+        let h4 := digest_word m h3 (u64 f);
+        digest_levels m h4 (i + 1)
+      )
+  )
+
+// default: of the switch
+let digest_parts : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h n tag -> (
+    let a := ld32 m (n + row_a);
+    let h1 := digest_word m h (u64 a);
+    let b := ld32 m (n + row_b);
+    let h2 := digest_word m h1 (u64 b);
+    match tag with
+      | 3 -> h2   // T_APP
+      | _ -> (
+        let c := ld32 m (n + row_c);
+        digest_word m h2 (u64 c)
+      )
+  )
+
+let digest_const : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h n -> (
+    let l := const_levels m n;
+    let a := ld32 m (n + row_a);
+    let h1 := digest_word m h (u64 a);
+    let count := ld32 m l;
+    digest_words m h1 (l + 4) (u64 count)
+  )
+
+let digest_str : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h n -> (
+    let s := node_ptr m n;
+    let len_ := ld32 m (s + str_len);
+    digest_bytes m h (s + str_s) (u64 len_)
+  )
+
+let digest_nat : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h n w -> match decide_bool ((w & f_x) = 0) with
+    | false -> (
+      let p := node_ptr m n;
+      let x := bn_hash m p;
+      digest_word m h x
+    )
+    | true -> (
+      let x := node_u64 m n;
+      digest_word m h x
+    )
+
+let digest_row : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h n -> (
+    let w := ld32 m (n + row_w);
+    let h1 := digest_word m h (u64 (w & 0xfffffeff));   // ~F_COPY
+    let hi := ld32 m (n + row_hi);
+    let h2 := digest_word m h1 (u64 hi);
+    let tag := node_tag m w;
+    match tag with
+      | 2 -> digest_const m h2 n   // T_CONST
+      | 9 -> digest_str m h2 n   // T_STR
+      | 10 -> digest_str m h2 n   // T_BYTES
+      | 8 -> digest_nat m h2 n w   // T_NAT
+      | _ -> digest_parts m h2 n tag
+  )
+
+let digest_rows : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h i -> (
+    let count := ld32 m (gv_g + store_nnodes);
+    match i < count with
+      | false -> h
+      | true -> (
+        let row := row_at m i;
+        let n := rows_at m (gv_g + store_nodes) (u64 row);
+        let h2 := digest_row m h n;
+        digest_rows m h2 (i + 1)
+      )
+  )
+
+// if (!d.ext) continue; ... words(d.ext, n);
+let digest_ext : mut ram -> u64 -> u64 -> u8 -> u64 / alloc, state, diverge, fail escape :=
+  | m h ext kind -> match ext with
+    | 0 -> h
+    | _ -> (
+      let first := ld32 m ext;
+      let n0 := 1 + first;
+      let n1 := match decide_bool (kind = dk_induct) with
+        | true -> (
+          let x := ld32 m (ext + u64 n0 * 4);
+          n0 + (1 + x)
+        )
+        | false -> n0;
+      let n2 := match decide_bool (kind = dk_rec) with
+        | true -> (
+          let x := ld32 m (ext + u64 n1 * 4);
+          n1 + (1 + 3 * x)
+        )
+        | false -> n1;
+      digest_words m h ext (u64 n2)
+    )
+
+let digest_decl_head : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h d -> (
+    let name := ld32 m (d + decl_name);
+    let h1 := digest_word m h (u64 name);
+    let type_ := ld32 m (d + decl_type);
+    let h2 := digest_word m h1 (u64 type_);
+    let value := ld32 m (d + decl_value);
+    let h3 := digest_word m h2 (u64 value);
+    let kind := ld8 m (d + decl_kind);
+    let h4 := digest_word m h3 (u64 kind);
+    let safety := ld8 m (d + decl_safety);
+    let h5 := digest_word m h4 (u64 safety);
+    let hint := ld8 m (d + decl_hint);
+    let h6 := digest_word m h5 (u64 hint);
+    let flags := ld8 m (d + decl_flags);
+    digest_word m h6 (u64 flags)
+  )
+
+let digest_decl_tail : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h d -> (
+    let height := ld32 m (d + decl_height);
+    let h1 := digest_word m h (u64 height);
+    let task := ld32 m (d + decl_task);
+    let h2 := digest_word m h1 (u64 task);
+    let n1 := ld32 m (d + decl_n1);
+    let h3 := digest_word m h2 (u64 n1);
+    let n2 := ld32 m (d + decl_n2);
+    let h4 := digest_word m h3 (u64 n2);
+    let n3 := ld32 m (d + decl_n3);
+    let h5 := digest_word m h4 (u64 n3);
+    let n4 := ld32 m (d + decl_n4);
+    digest_word m h5 (u64 n4)
+  )
+
+let digest_decl : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h d -> (
+    let h1 := digest_decl_head m h d;
+    let h2 := digest_decl_tail m h1 d;
+    let lps := ld64 m (d + decl_lps);
+    let nlp := ld32 m (d + decl_nlp);
+    let h3 := digest_words m h2 lps (u64 nlp);
+    let ext := ld64 m (d + decl_ext);
+    let kind := ld8 m (d + decl_kind);
+    digest_ext m h3 ext kind
+  )
+
+let digest_decls : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h i -> (
+    let count := ld32 m (gv_g + store_ndecls);
+    match i < count with
+      | false -> h
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let h2 := digest_decl m h (decls + u64 i * decl_sizeof);
+        digest_decls m h2 (i + 1)
+      )
+  )
+
+let digest_task : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h t -> (
+    let first := ld32 m (t + task_first);
+    let h1 := digest_word m h (u64 first);
+    let ntypes := ld32 m (t + task_ntypes);
+    let h2 := digest_word m h1 (u64 ntypes);
+    let nctors := ld32 m (t + task_nctors);
+    let h3 := digest_word m h2 (u64 nctors);
+    let nrecs := ld32 m (t + task_nrecs);
+    let h4 := digest_word m h3 (u64 nrecs);
+    let rows_end := ld32 m (t + task_rows_end);
+    let h5 := digest_word m h4 (u64 rows_end);
+    let kind := ld8 m (t + task_kind);
+    digest_word m h5 (u64 kind)
+  )
+
+let digest_tasks : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h i -> (
+    let count := ld32 m (gv_g + store_ntasks);
+    match i < count with
+      | false -> h
+      | true -> (
+        let tasks := ld64 m (gv_g + store_tasks);
+        let h2 := digest_task m h (tasks + u64 i * task_sizeof);
+        digest_tasks m h2 (i + 1)
+      )
+  )
+
+let digest_u64s : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m h p n i -> match i < n with
+    | false -> h
+    | true -> (
+      let x := ld64 m (p + i * 8);
+      let h2 := digest_word m h x;
+      digest_u64s m h2 p n (i + 1)
+    )
+
+// Each row's class by its first row in the file.
+let digest_classes : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m h least i -> (
+    let count := ld32 m (gv_g + store_nnodes);
+    match i < count with
+      | false -> h
+      | true -> (
+        let row := row_at m i;
+        let first := first_copy_1 m row;
+        let number := row_number m first;
+        let had := vec_get32 m least number;
+        let x := match had with
+          | 0 -> (
+            vec_set32 m least number (i + 1);
+            i + 1
+          )
+          | _ -> had;
+        let h2 := digest_word m h (u64 x);
+        digest_classes m h2 least (i + 1)
+      )
+  )
+
+let digest_store : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let h1 := digest_counts m;
+    let h2 := digest_names m h1 1;
+    let h3 := digest_levels m h2 0;
+    let h4 := digest_rows m h3 0;
+    let h5 := digest_decls m h4 0;
+    let h6 := digest_tasks m h5 0;
+    let lets := ld64 m (gv_g + store_lets);
+    let nlets := ld32 m (gv_g + store_nlets);
+    let h7 := digest_u64s m h6 lets (u64 nlets) 0;
+    let crefs := ld64 m (gv_g + store_crefs);
+    let ncrefs := ld64 m (gv_g + store_ncrefs);
+    digest_u64s m h7 crefs ncrefs 0
+  )
+
+// void store_digest(u64* out)  (reader.cpp:4178)
+let {pub} store_digest : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m out_ -> (
+    let top := stack_top m;
+    let h := digest_store m;
+    st64 m out_ h;
+    let least := stack_alloc m vec_sizeof;
+    vec_ctor m least;
+    let nnodes := ld32 m (gv_g + store_nnodes);
+    vec_resize_zero m least 4 (u64 nnodes);
+    let h2 := digest_classes m 0 least 0;
+    st64 m (out_ + 8) h2;
+    vec_dtor m least;
+    stack_release m top
+  )
+
+// Port of pluplu's reader.cpp: the methods of Worker that the class only declares
+// (lines 1061 to 1063, 878 and 879) and that are defined further down: fast_line at
+// line 2167, fast_ids at 2420, fast_decl at 2435, claim at 3770, look_around at 3794.
+// The private helpers stand above the function that uses them.
+
+// ---- the steps of fast_line and fast_decl
+//
+// EQ8/EQ16/EQ24(p, s) followed by the advance by the length of s (SKIP(s) or
+// p += n). v0, v1, v2 are the words of s as eq_lit has them, mask is that of the
+// last of them, n the length. p is the address of the cursor. ok is false when a
+// step before has failed (`return false`): then nothing is done.
+
+let worker_fast_line_eq_rest : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m q v1 v2 mask n -> (
+    let y := ld64u m (q + 8);
+    match n ≤ 16 with
+      | true -> decide_bool ((y & mask) = v1)
+      | false -> (match decide_bool (y = v1) with
+        | false -> false
+        | true -> (
+          let z := ld64u m (q + 16);
+          decide_bool ((z & mask) = v2)
+        ))
+  )
+
+// bool eq_lit<L>(const u8* p)  (reader.cpp:2100)
+let worker_fast_line_eq : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m q v0 v1 v2 mask n -> (
+    let x := ld64u m q;
+    match n ≤ 8 with
+      | true -> decide_bool ((x & mask) = v0)
+      | false -> (match decide_bool (x = v0) with
+        | false -> false
+        | true -> worker_fast_line_eq_rest m q v1 v2 mask n)
+  )
+
+let worker_fast_line_lit : mut ram -> bool -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p v0 v1 v2 mask n -> match ok_ with
+    | false -> false
+    | true -> (
+      let q := ld64 m p;
+      let same := worker_fast_line_eq m q v0 v1 v2 mask n;
+      match same with
+        | false -> false
+        | true -> (
+          st64 m p (q + n);
+          true
+        )
+    )
+
+// fast_num(p, r) as a step
+let worker_fast_line_num : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p r -> match ok_ with
+    | false -> false
+    | true -> fast_num m p r
+
+let worker_fast_line_at_end : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self p q -> (
+    let at_end := ldb m (self + worker_at_file_end);
+    match at_end with
+      | false -> false
+      | true -> (
+        st64 m p q;
+        true
+      )
+  )
+
+// the newline, or the end of the file, k bytes after q
+let worker_fast_line_newline : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self p q k -> (
+    let c := ld8 m (q + k);
+    match c with
+      | 10 -> (
+        st64 m p (q + k + 1);
+        true
+      )
+      | _ -> (
+        let data_end := ld64 m (self + worker_data_end);
+        match decide_bool (q + k = data_end) with
+          | false -> false
+          | true -> worker_fast_line_at_end m self p (q + k)
+      )
+  )
+
+// #define END_ROW()  (reader.cpp:2171)
+let worker_fast_line_end_row : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ self p -> match ok_ with
+    | false -> false
+    | true -> (
+      let q := ld64 m p;
+      let c0 := ld8 m q;
+      match c0 with
+        | 125 -> worker_fast_line_newline m self p q 1
+        | _ -> false
+    )
+
+// #define END_ROW2()  (reader.cpp:2178)
+let worker_fast_line_end_row2 : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ self p -> match ok_ with
+    | false -> false
+    | true -> (
+      let q := ld64 m p;
+      let c0 := ld8 m q;
+      match c0 with
+        | 125 -> (
+          let c1 := ld8 m (q + 1);
+          match c1 with
+            | 125 -> worker_fast_line_newline m self p q 2
+            | _ -> false
+        )
+        | _ -> false
+    )
+
+// while ((u32)*p - '0' <= 9) p++;
+let worker_fast_line_digits : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m q -> (
+    let c := ld8 m q;
+    match (u32 c - 48) ≤ 9 with
+      | true -> worker_fast_line_digits m (q + 1)
+      | false -> q
+  )
+
+// plain ASCII without escapes only: the address of the closing quote, or 0
+let worker_fast_line_plain : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m q -> (
+    let ch := ld8 m q;
+    match ch with
+      | 34 -> q
+      | 92 -> 0
+      | _ when (32 ≤ ch) ∧ (ch < 128) -> worker_fast_line_plain m (q + 1)
+      | _ -> 0
+  )
+
+// ---- the cases of fast_line, in the order of the source.
+// pp: the caller's cursor, p: the address of the local one, s: scratch for
+// a (s), b (s + 4), c (s + 8), ie (s + 12).
+
+// {"app":{  (reader.cpp:2184)
+let worker_fast_line_app : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_lit m true p 0x00003a2267726122 0x0000000000000000 0x0000000000000000 0x0000ffffffffffff 6;  // "\"arg\":"
+    let k2 := worker_fast_line_num m k1 p (s + 4);
+    let k3 := worker_fast_line_lit m k2 p 0x00003a226e66222c 0x0000000000000000 0x0000000000000000 0x0000ffffffffffff 6;  // ",\"fn\":"
+    let k4 := worker_fast_line_num m k3 p s;
+    let k5 := worker_fast_line_lit m k4 p 0x003a226569222c7d 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // "},\"ie\":"
+    let k6 := worker_fast_line_num m k5 p (s + 12);
+    let k7 := worker_fast_line_end_row m k6 self p;
+    match k7 with
+      | false -> false
+      | true -> (
+        let a := ld32 m s;
+        let b := ld32 m (s + 4);
+        let ie := ld32 m (s + 12);
+        worker_ref m self 2 (u64 a);
+        worker_ref m self 2 (u64 b);
+        let ra := row_at m a;
+        let rb := row_at m b;
+        worker_put m self (u64 ie) t_app ra rb 0;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+let worker_fast_line_binfo : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p bip -> match ok_ with
+    | false -> false
+    | true -> fast_binfo m p bip
+
+// ref(2, a); ref(2, b); ref(0, c); put(ie, tag, row_at(a), row_at(b), c | (bi << 30));
+let worker_fast_line_put_binder : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self s tag -> (
+    let a := ld32 m s;
+    let b := ld32 m (s + 4);
+    let c := ld32 m (s + 8);
+    let ie := ld32 m (s + 12);
+    let bi := ld32 m (s + 16);
+    worker_ref m self 2 (u64 a);
+    worker_ref m self 2 (u64 b);
+    worker_ref m self 0 (u64 c);
+    let ra := row_at m a;
+    let rb := row_at m b;
+    worker_put m self (u64 ie) tag ra rb (c | (bi << 30))
+  )
+
+// ,"lam":{  (reader.cpp:2205)
+let worker_fast_line_lam : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let bip := s + 16;                               // u32 bi;
+    let k1 := worker_fast_line_lit m true p 0x497265646e696222 0x0000003a226f666e 0x0000000000000000 0x000000ffffffffff 13;  // "\"binderInfo\":"
+    let k2 := worker_fast_line_binfo m k1 p bip;
+    let k3 := worker_fast_line_lit m k2 p 0x003a2279646f6222 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // "\"body\":"
+    let k4 := worker_fast_line_num m k3 p (s + 4);
+    let k5 := worker_fast_line_lit m k4 p 0x3a22656d616e222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"name\":"
+    let k6 := worker_fast_line_num m k5 p (s + 8);
+    let k7 := worker_fast_line_lit m k6 p 0x3a2265707974222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"type\":"
+    let k8 := worker_fast_line_num m k7 p s;
+    let k9 := worker_fast_line_end_row2 m k8 self p;
+    match k9 with
+      | false -> false
+      | true -> (
+        worker_fast_line_put_binder m self s t_lam;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+// ,"sort":  (reader.cpp:2228)
+let worker_fast_line_sort : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_num m true p s;
+    let k2 := worker_fast_line_end_row m k1 self p;
+    match k2 with
+      | false -> false
+      | true -> (
+        let a := ld32 m s;
+        let ie := ld32 m (s + 12);
+        worker_ref m self 1 (u64 a);
+        worker_put m self (u64 ie) t_sort a 0 0;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+// ,"proj":{"idx":  (reader.cpp:2237)
+let worker_fast_line_proj : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_num m true p (s + 4);
+    let k2 := worker_fast_line_lit m k1 p 0x746375727473222c 0x0000000000003a22 0x0000000000000000 0x000000000000ffff 10;  // ",\"struct\":"
+    let k3 := worker_fast_line_num m k2 p (s + 8);
+    let k4 := worker_fast_line_lit m k3 p 0x614e65707974222c 0x000000003a22656d 0x0000000000000000 0x00000000ffffffff 12;  // ",\"typeName\":"
+    let k5 := worker_fast_line_num m k4 p s;
+    let k6 := worker_fast_line_end_row2 m k5 self p;
+    match k6 with
+      | false -> false
+      | true -> (
+        let a := ld32 m s;
+        let b := ld32 m (s + 4);
+        let c := ld32 m (s + 8);
+        let ie := ld32 m (s + 12);
+        worker_ref m self 0 (u64 a);
+        worker_ref m self 2 (u64 c);
+        let rc := row_at m c;
+        worker_put m self (u64 ie) t_proj a b rc;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+let worker_fast_line_nondep_true : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m p ndp -> (
+    let yes := worker_fast_line_lit m true p 0x7065646e6f6e222c 0x002c657572743a22 0x0000000000000000 0x00ffffffffffffff 15;  // ",\"nondep\":true,"
+    match yes with
+      | true -> (
+        st32 m ndp f_x;
+        true
+      )
+      | false -> false
+  )
+
+// if (EQ16(p, ",\"nondep\":false,")) ... else if (... true ...) ... else return false;
+let worker_fast_line_nondep : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p ndp -> match ok_ with
+    | false -> false
+    | true -> (
+      let no := worker_fast_line_lit m true p 0x7065646e6f6e222c 0x2c65736c61663a22 0x0000000000000000 0xffffffffffffffff 16;  // ",\"nondep\":false,"
+      match no with
+        | true -> (
+          st32 m ndp 0;
+          true
+        )
+        | false -> worker_fast_line_nondep_true m p ndp
+    )
+
+let worker_fast_line_put_let : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self s -> (
+    let body := ld32 m s;
+    let name := ld32 m (s + 4);
+    let type_ := ld32 m (s + 8);
+    let ie := ld32 m (s + 12);
+    let value := ld32 m (s + 16);
+    let nd := ld32 m (s + 20);
+    worker_ref m self 2 (u64 body);
+    worker_ref m self 0 (u64 name);
+    worker_ref m self 2 (u64 type_);
+    worker_ref m self 2 (u64 value);
+    let rt := row_at m type_;
+    let rv := row_at m value;
+    let rb := row_at m body;
+    worker_put m self (u64 ie) (t_let | nd) rt rv rb;
+    let ck := ld64 m (self + worker_ck);
+    vec_push64 m (ck + chunk_lets) ((u64 ie << 32) | u64 name)
+  )
+
+// ,"letE":{"body":  (reader.cpp:2253)
+// body (s), name (s + 4), type (s + 8), value (s + 16), nd (s + 20)
+let worker_fast_line_let : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_num m true p s;
+    let k2 := worker_fast_line_lit m k1 p 0x3a22656d616e222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"name\":"
+    let k3 := worker_fast_line_num m k2 p (s + 4);
+    let k4 := worker_fast_line_nondep m k3 p (s + 20);
+    let k5 := worker_fast_line_lit m k4 p 0x003a226570797422 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // "\"type\":"
+    let k6 := worker_fast_line_num m k5 p (s + 8);
+    let k7 := worker_fast_line_lit m k6 p 0x2265756c6176222c 0x000000000000003a 0x0000000000000000 0x00000000000000ff 9;  // ",\"value\":"
+    let k8 := worker_fast_line_num m k7 p (s + 16);
+    let k9 := worker_fast_line_end_row2 m k8 self p;
+    match k9 with
+      | false -> false
+      | true -> (
+        worker_fast_line_put_let m self s;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+// ,"natVal":"  (reader.cpp:2279)
+let worker_fast_line_nat : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let digits := ld64 m p;
+    let q := worker_fast_line_digits m digits;
+    let c := ld8 m q;
+    match decide_bool (q = digits) with
+      | true -> false
+      | false -> (match c with
+        | 34 -> (
+          let n := q - digits;
+          st64 m p (q + 1);
+          let k := worker_fast_line_end_row m true self p;
+          match k with
+            | false -> false
+            | true -> (
+              let ie := ld32 m (s + 12);
+              worker_put_nat m self (u64 ie) digits n;
+              let r := ld64 m p;
+              st64 m pp r;
+              true
+            )
+        )
+        | _ -> false)
+  )
+
+let worker_fast_line_put_str : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self ie text n -> (
+    let kept := worker_keep_str m self text n;
+    worker_put_ptr m self (u64 ie) t_str kept 0;
+    let ck := ld64 m (self + worker_ck);
+    vec_push64 m (ck + chunk_crefs) ((u64 ie << 32) | u64 cref_str)
+  )
+
+// ,"strVal":"  (reader.cpp:2291)
+let worker_fast_line_str : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let text := ld64 m p;
+    let q := worker_fast_line_plain m text;
+    match q with
+      | 0 -> false
+      | _ -> (
+        let n := q - text;
+        st64 m p (q + 1);
+        let k := worker_fast_line_end_row m true self p;
+        match k with
+          | false -> false
+          | true -> (
+            let ie := ld32 m (s + 12);
+            worker_fast_line_put_str m self ie text n;
+            let r := ld64 m p;
+            st64 m pp r;
+            true
+          )
+      )
+  )
+
+let worker_fast_line_ie_which_3 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let k5 := worker_fast_line_lit m true p 0x6c615674616e222c 0x0000000000223a22 0x0000000000000000 0x0000000000ffffff 11;  // ",\"natVal\":\""
+    match k5 with
+      | true -> 5
+      | false -> (
+        let k6 := worker_fast_line_lit m true p 0x6c6156727473222c 0x0000000000223a22 0x0000000000000000 0x0000000000ffffff 11;  // ",\"strVal\":\""
+        match k6 with
+          | true -> 6
+          | false -> 0
+      )
+  )
+
+let worker_fast_line_ie_which_2 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let k3 := worker_fast_line_lit m true p 0x3a226a6f7270222c 0x003a22786469227b 0x0000000000000000 0x00ffffffffffffff 15;  // ",\"proj\":{\"idx\":"
+    match k3 with
+      | true -> 3
+      | false -> (
+        let k4 := worker_fast_line_lit m true p 0x3a224574656c222c 0x3a2279646f62227b 0x0000000000000000 0xffffffffffffffff 16;  // ",\"letE\":{\"body\":"
+        match k4 with
+          | true -> 4
+          | false -> worker_fast_line_ie_which_3 m p
+      )
+  )
+
+// the tests of the key behind the id, in the order of the source
+let worker_fast_line_ie_which : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let k1 := worker_fast_line_lit m true p 0x7b3a226d616c222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"lam\":{"
+    match k1 with
+      | true -> 1
+      | false -> (
+        let k2 := worker_fast_line_lit m true p 0x3a2274726f73222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"sort\":"
+        match k2 with
+          | true -> 2
+          | false -> worker_fast_line_ie_which_2 m p
+      )
+  )
+
+// {"ie":  (reader.cpp:2202)
+let worker_fast_line_ie : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_num m true p (s + 12);
+    match k1 with
+      | false -> false
+      | true -> (
+        let which := worker_fast_line_ie_which m p;
+        match which with
+          | 1 -> worker_fast_line_lam m self pp p s
+          | 2 -> worker_fast_line_sort m self pp p s
+          | 3 -> worker_fast_line_proj m self pp p s
+          | 4 -> worker_fast_line_let m self pp p s
+          | 5 -> worker_fast_line_nat m self pp p s
+          | 6 -> worker_fast_line_str m self pp p s
+          | _ -> false
+      )
+  )
+
+// for (;;) of the levels of a constant: how many there are, or 9 for `return false`
+let worker_fast_line_us : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m p us n -> match n with
+    | 8 -> 9
+    | _ -> (
+      let k := fast_num m p (us + u64 n * 4);
+      match k with
+        | false -> 9
+        | true -> (
+          let q := ld64 m p;
+          let c := ld8 m q;
+          match c with
+            | 44 -> (
+              st64 m p (q + 1);
+              worker_fast_line_us m p us (n + 1)
+            )
+            | 93 -> (
+              st64 m p (q + 1);
+              n + 1
+            )
+            | _ -> 9
+        )
+    )
+
+// if (*p == ']') p++; else for (;;) ...
+let worker_fast_line_us_list : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p us -> (
+    let q := ld64 m p;
+    let c := ld8 m q;
+    match c with
+      | 93 -> (
+        st64 m p (q + 1);
+        0
+      )
+      | _ -> worker_fast_line_us m p us 0
+  )
+
+// for (u32 i = 0; i < n; i++) ref(1, us[i]);
+let worker_fast_line_ref_us : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self us n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let u := ld32 m (us + u64 i * 4);
+      worker_ref m self 1 (u64 u);
+      worker_fast_line_ref_us m self us n (i + 1)
+    )
+
+let worker_fast_line_const_end : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s n -> (
+    let us := s + 32;
+    let k3 := worker_fast_line_lit m true p 0x003a226569222c7d 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // "},\"ie\":"
+    let k4 := worker_fast_line_num m k3 p (s + 12);
+    let k5 := worker_fast_line_end_row m k4 self p;
+    match k5 with
+      | false -> false
+      | true -> (
+        let a := ld32 m s;
+        let ie := ld32 m (s + 12);
+        worker_ref m self 0 (u64 a);
+        worker_fast_line_ref_us m self us n 0;
+        worker_put_const m self (u64 ie) a us (u64 n);
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+// {"const":{"name":  (reader.cpp:2311)
+let worker_fast_line_const : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let us := s + 32;                                // u32 us[8];
+    let k1 := worker_fast_line_num m true p s;
+    let k2 := worker_fast_line_lit m k1 p 0x005b3a227375222c 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // ",\"us\":["
+    match k2 with
+      | false -> false
+      | true -> (
+        let n := worker_fast_line_us_list m p us;
+        match n with
+          | 9 -> false
+          | _ -> worker_fast_line_const_end m self pp p s n
+      )
+  )
+
+// {"bvar":  (reader.cpp:2340)
+let worker_fast_line_bvar : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_num m true p s;
+    let k2 := worker_fast_line_lit m k1 p 0x00003a226569222c 0x0000000000000000 0x0000000000000000 0x0000ffffffffffff 6;  // ",\"ie\":"
+    let k3 := worker_fast_line_num m k2 p (s + 12);
+    let k4 := worker_fast_line_end_row m k3 self p;
+    match k4 with
+      | false -> false
+      | true -> (
+        let a := ld32 m s;
+        let ie := ld32 m (s + 12);
+        worker_put m self (u64 ie) t_bvar a 0 0;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+// {"forallE":{  (reader.cpp:2351)
+let worker_fast_line_forall : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let bip := s + 16;                               // u32 bi;
+    let k1 := worker_fast_line_lit m true p 0x497265646e696222 0x0000003a226f666e 0x0000000000000000 0x000000ffffffffff 13;  // "\"binderInfo\":"
+    let k2 := worker_fast_line_binfo m k1 p bip;
+    let k3 := worker_fast_line_lit m k2 p 0x003a2279646f6222 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // "\"body\":"
+    let k4 := worker_fast_line_num m k3 p (s + 4);
+    let k5 := worker_fast_line_lit m k4 p 0x3a22656d616e222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"name\":"
+    let k6 := worker_fast_line_num m k5 p (s + 8);
+    let k7 := worker_fast_line_lit m k6 p 0x3a2265707974222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"type\":"
+    let k8 := worker_fast_line_num m k7 p s;
+    let k9 := worker_fast_line_lit m k8 p 0x003a226569222c7d 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // "},\"ie\":"
+    let k10 := worker_fast_line_num m k9 p (s + 12);
+    let k11 := worker_fast_line_end_row m k10 self p;
+    match k11 with
+      | false -> false
+      | true -> (
+        worker_fast_line_put_binder m self s t_pi;
+        let q := ld64 m p;
+        st64 m pp q;
+        true
+      )
+  )
+
+// ,"num":{"i":  (reader.cpp:2376)
+let worker_fast_line_name_num : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let digits := ld64 m p;
+    let q := worker_fast_line_digits m digits;
+    st64 m p q;
+    let n := q - digits;
+    let c0 := ld8 m digits;
+    match true with
+      | _ when n = 0 -> false
+      | _ when (1 < n) ∧ (c0 = 48) -> false
+      | _ -> (
+        let k1 := worker_fast_line_lit m true p 0x003a22657270222c 0x0000000000000000 0x0000000000000000 0x00ffffffffffffff 7;  // ",\"pre\":"
+        let k2 := worker_fast_line_num m k1 p s;
+        let k3 := worker_fast_line_end_row2 m k2 self p;
+        match k3 with
+          | false -> false
+          | true -> (
+            let in_ := ld32 m (s + 12);
+            let a := ld32 m s;
+            worker_put_name_num m self (u64 in_) a digits n;
+            let r := ld64 m p;
+            st64 m pp r;
+            true
+          )
+      )
+  )
+
+let worker_fast_line_name_str_end : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s text q -> (
+    let n := q - text;
+    st64 m p (q + 1);
+    let k := worker_fast_line_end_row2 m true self p;
+    match k with
+      | false -> false
+      | true -> (
+        let in_ := ld32 m (s + 12);
+        let a := ld32 m s;
+        let kept := worker_keep_str m self text n;
+        worker_put_name m self (u64 in_) a (kept + str_s) n;
+        let r := ld64 m p;
+        st64 m pp r;
+        true
+      )
+  )
+
+// ,"str":{"pre":  (reader.cpp:2389)
+let worker_fast_line_name_str : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_lit m true p 0x7b3a22727473222c 0x00003a2265727022 0x0000000000000000 0x0000ffffffffffff 14;  // ",\"str\":{\"pre\":"
+    let k2 := worker_fast_line_num m k1 p s;
+    let k3 := worker_fast_line_lit m k2 p 0x223a22727473222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"str\":\""
+    match k3 with
+      | false -> false
+      | true -> (
+        let text := ld64 m p;
+        let q := worker_fast_line_plain m text;
+        match q with
+          | 0 -> false
+          | _ -> worker_fast_line_name_str_end m self pp p s text q
+      )
+  )
+
+// {"in":  (reader.cpp:2372), the id goes to s + 12
+let worker_fast_line_in : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p s -> (
+    let k1 := worker_fast_line_num m true p (s + 12);
+    match k1 with
+      | false -> false
+      | true -> (
+        let num_ := worker_fast_line_lit m true p 0x7b3a226d756e222c 0x000000003a226922 0x0000000000000000 0x00000000ffffffff 12;  // ",\"num\":{\"i\":"
+        match num_ with
+          | true -> worker_fast_line_name_num m self pp p s
+          | false -> worker_fast_line_name_str m self pp p s
+      )
+  )
+
+let worker_fast_line_which_3 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let k5 := worker_fast_line_lit m true p 0x6c6c61726f66227b 0x000000007b3a2245 0x0000000000000000 0x00000000ffffffff 12;  // "{\"forallE\":{"
+    match k5 with
+      | true -> 5
+      | false -> (
+        let k6 := worker_fast_line_lit m true p 0x00003a226e69227b 0x0000000000000000 0x0000000000000000 0x0000ffffffffffff 6;  // "{\"in\":"
+        match k6 with
+          | true -> 6
+          | false -> 0
+      )
+  )
+
+let worker_fast_line_which_2 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let k3 := worker_fast_line_lit m true p 0x2274736e6f63227b 0x22656d616e227b3a 0x000000000000003a 0x00000000000000ff 17;  // "{\"const\":{\"name\":"
+    match k3 with
+      | true -> 3
+      | false -> (
+        let k4 := worker_fast_line_lit m true p 0x3a2272617662227b 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // "{\"bvar\":"
+        match k4 with
+          | true -> 4
+          | false -> worker_fast_line_which_3 m p
+      )
+  )
+
+// the tests of the first key, in the order of the source
+let worker_fast_line_which : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let k1 := worker_fast_line_lit m true p 0x7b3a22707061227b 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // "{\"app\":{"
+    match k1 with
+      | true -> 1
+      | false -> (
+        let k2 := worker_fast_line_lit m true p 0x00003a226569227b 0x0000000000000000 0x0000000000000000 0x0000ffffffffffff 6;  // "{\"ie\":"
+        match k2 with
+          | true -> 2
+          | false -> worker_fast_line_which_2 m p
+      )
+  )
+
+// bool Worker::fast_line(const u8** pp)  (reader.cpp:1061, defined at reader.cpp:2167)
+let {pub} worker_fast_line : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp -> (
+    let top := stack_top m;
+    let p := stack_alloc m 8;                        // const u8* p = pp;
+    let s := stack_alloc m 64;                       // a, b, c, ie and what a case adds
+    let start := ld64 m pp;
+    st64 m p start;
+    let which := worker_fast_line_which m p;
+    let r := match which with
+      | 1 -> worker_fast_line_app m self pp p s
+      | 2 -> worker_fast_line_ie m self pp p s
+      | 3 -> worker_fast_line_const m self pp p s
+      | 4 -> worker_fast_line_bvar m self pp p s
+      | 5 -> worker_fast_line_forall m self pp p s
+      | 6 -> worker_fast_line_in m self pp p s
+      | _ -> false;
+    stack_release m top;
+    r
+  )
+
+// the for (;;) of fast_ids
+let worker_fast_ids_from : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self p n x -> (
+    let k := fast_num m p x;
+    match k with
+      | false -> false
+      | true -> (
+        let v := ld32 m x;
+        vec_push32 m (self + worker_list) v;
+        let had := ld32 m n;
+        st32 m n (had + 1);
+        let q := ld64 m p;
+        let c := ld8 m q;
+        st64 m p (q + 1);
+        match c with
+          | 93 -> true
+          | 44 -> worker_fast_ids_from m self p n x
+          | _ -> false
+      )
+  )
+
+let worker_fast_ids_open : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self p n -> (
+    let q := ld64 m p;
+    let c := ld8 m q;
+    match c with
+      | 93 -> (
+        st64 m p (q + 1);
+        true
+      )
+      | _ -> (
+        let top := stack_top m;
+        let x := stack_alloc m 4;                    // u32 x;
+        let r := worker_fast_ids_from m self p n x;
+        stack_release m top;
+        r
+      )
+  )
+
+// bool Worker::fast_ids(const u8** p, u32* n)  (reader.cpp:1062, defined at reader.cpp:2420)
+let {pub} worker_fast_ids : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self p n -> (
+    st32 m n 0;
+    let q := ld64 m p;
+    let c := ld8 m q;
+    st64 m p (q + 1);
+    match c with
+      | 91 -> worker_fast_ids_open m self p n
+      | _ -> false
+  )
+
+// fast_ids(p, n) as a step
+let worker_fast_decl_ids : mut ram -> bool -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ self p n -> match ok_ with
+    | false -> false
+    | true -> worker_fast_ids m self p n
+
+let worker_fast_decl_height : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m p x -> (
+    st8 m (x + workerd_d + decl_hint) hint_regular;
+    let k := fast_num m p (x + workerd_d + decl_height);
+    match k with
+      | false -> false
+      | true -> (
+        let q := ld64 m p;
+        let c := ld8 m q;
+        st64 m p (q + 1);
+        match c with
+          | 125 -> true
+          | _ -> false
+      )
+  )
+
+let worker_fast_decl_hints_2 : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m p x -> (
+    let opaque_ := worker_fast_line_lit m true p 0x2265757161706f22 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // "\"opaque\""
+    match opaque_ with
+      | true -> (
+        st8 m (x + workerd_d + decl_hint) hint_opaque;
+        true
+      )
+      | false -> (
+        let regular := worker_fast_line_lit m true p 0x616c75676572227b 0x00000000003a2272 0x0000000000000000 0x0000000000ffffff 11;  // "{\"regular\":"
+        match regular with
+          | true -> worker_fast_decl_height m p x
+          | false -> false
+      )
+  )
+
+// the hints of a definition  (reader.cpp:2444)
+let worker_fast_decl_hints : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p x -> (
+    let k := worker_fast_line_lit m ok_ p 0x2273746e6968222c 0x000000000000003a 0x0000000000000000 0x00000000000000ff 9;  // ",\"hints\":"
+    match k with
+      | false -> false
+      | true -> (
+        let abbrev := worker_fast_line_lit m true p 0x2276657262626122 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // "\"abbrev\""
+        match abbrev with
+          | true -> (
+            st8 m (x + workerd_d + decl_hint) hint_abbrev;
+            true
+          )
+          | false -> worker_fast_decl_hints_2 m p x
+      )
+  )
+
+let worker_fast_decl_safety_2 : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m p x -> (
+    let is_unsafe := worker_fast_line_lit m true p 0x797465666173222c 0x6661736e75223a22 0x0000000000002265 0x000000000000ffff 18;  // ",\"safety\":\"unsafe\""
+    match is_unsafe with
+      | true -> (
+        st8 m (x + workerd_d + decl_safety) unsafe_;
+        true
+      )
+      | false -> (
+        let is_partial := worker_fast_line_lit m true p 0x797465666173222c 0x6974726170223a22 0x0000000000226c61 0x0000000000ffffff 19;  // ",\"safety\":\"partial\""
+        match is_partial with
+          | true -> (
+            st8 m (x + workerd_d + decl_safety) partial;
+            true
+          )
+          | false -> false
+      )
+  )
+
+// the safety of a definition  (reader.cpp:2461)
+let worker_fast_decl_safety : mut ram -> bool -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p x -> match ok_ with
+    | false -> false
+    | true -> (
+      let is_safe := worker_fast_line_lit m true p 0x797465666173222c 0x2265666173223a22 0x0000000000000000 0xffffffffffffffff 16;  // ",\"safety\":\"safe\""
+      match is_safe with
+        | true -> (
+          st8 m (x + workerd_d + decl_safety) safe;
+          true
+        )
+        | false -> worker_fast_decl_safety_2 m p x
+    )
+
+// for (u32 i = 0; i < list.n; i++) ref(0, list[i]);
+let worker_fast_decl_ref_list : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let n := vec_len m (self + worker_list);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let v := vec_get32 m (self + worker_list) i;
+        worker_ref m self 0 (u64 v);
+        worker_fast_decl_ref_list m self (i + 1)
+      )
+  )
+
+// what follows when the whole row has been read  (reader.cpp:2474)
+let worker_fast_decl_store : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m self x is_def -> (
+    let d := x + workerd_d;
+    let name := ld32 m (d + decl_name);
+    worker_ref m self 0 (u64 name);
+    let type0 := ld32 m (d + decl_type);
+    worker_ref m self 2 (u64 type0);
+    let value0 := ld32 m (d + decl_value);
+    worker_ref m self 2 (u64 value0);
+    let type1 := ld32 m (d + decl_type);
+    let rt := row_at m type1;
+    st32 m (d + decl_type) rt;
+    let value1 := ld32 m (d + decl_value);
+    let rv := row_at m value1;
+    st32 m (d + decl_value) rv;
+    worker_fast_decl_ref_list m self 0;
+    (match is_def with
+      | true -> st8 m (d + decl_kind) dk_def
+      | false -> st8 m (d + decl_kind) dk_thm);
+    worker_finish_lps m self x;
+    let data := vec_data m (self + worker_list);
+    let all_n := ld32 m (x + workerd_all_n);
+    let ext := worker_keep_list m self data (u64 all_n);
+    st64 m (d + decl_ext) ext;
+    worker_emit_single m self d
+  )
+
+// from "all" to the name  (reader.cpp:2440)
+let worker_fast_decl_head : mut ram -> u64 -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m self p x is_def -> (
+    let k1 := worker_fast_line_lit m true p 0x00003a226c6c6122 0x0000000000000000 0x0000000000000000 0x0000ffffffffffff 6;  // "\"all\":"
+    let k2 := worker_fast_decl_ids m k1 self p (x + workerd_all_n);
+    let k3 := match is_def with
+      | true -> worker_fast_decl_hints m k2 p x
+      | false -> k2;
+    let k4 := worker_fast_line_lit m k3 p 0x506c6576656c222c 0x003a22736d617261 0x0000000000000000 0x00ffffffffffffff 15;  // ",\"levelParams\":"
+    match k4 with
+      | false -> false
+      | true -> (
+        let at_ := vec_len m (self + worker_list);
+        st32 m (x + workerd_lps_at) at_;
+        let k5 := worker_fast_ids m self p (x + workerd_lps_n);
+        let k6 := worker_fast_line_lit m k5 p 0x3a22656d616e222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"name\":"
+        worker_fast_line_num m k6 p (x + workerd_d + decl_name)
+      )
+  )
+
+// from the safety to the end of the line  (reader.cpp:2461)
+let worker_fast_decl_tail : mut ram -> bool -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m ok_ p x is_def -> (
+    let k1 := match is_def with
+      | true -> worker_fast_decl_safety m ok_ p x
+      | false -> ok_;
+    let k2 := worker_fast_line_lit m k1 p 0x3a2265707974222c 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // ",\"type\":"
+    let k3 := worker_fast_line_num m k2 p (x + workerd_d + decl_type);
+    let k4 := worker_fast_line_lit m k3 p 0x2265756c6176222c 0x000000000000003a 0x0000000000000000 0x00000000000000ff 9;  // ",\"value\":"
+    let k5 := worker_fast_line_num m k4 p (x + workerd_d + decl_value);
+    worker_fast_line_lit m k5 p 0x00000000000a7d7d 0x0000000000000000 0x0000000000000000 0x0000000000ffffff 3  // "}}\n"
+  )
+
+let worker_fast_decl_body : mut ram -> u64 -> u64 -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m self pp p x is_def -> (
+    worker_d_ctor m x;
+    vec_clear m (self + worker_list);
+    let k1 := worker_fast_decl_head m self p x is_def;
+    let k2 := worker_fast_decl_tail m k1 p x is_def;
+    match k2 with
+      | false -> false
+      | true -> (
+        let q := ld64 m p;                           // pp = p + 3; the step has advanced p
+        st64 m pp q;
+        worker_fast_decl_store m self x is_def;
+        true
+      )
+  )
+
+// if (!def && !EQ8(p, "{\"thm\":{")) return false; SKIP("{\"thm\":{");
+let worker_fast_decl_is_row : mut ram -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m is_def p -> match is_def with
+    | true -> true
+    | false -> worker_fast_line_lit m true p 0x7b3a226d6874227b 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8  // "{\"thm\":{"
+
+// The same as fast_line for theorems and definitions.
+// bool Worker::fast_decl(const u8** pp)  (reader.cpp:1063, defined at reader.cpp:2435)
+let {pub} worker_fast_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self pp -> (
+    let top := stack_top m;
+    let p := stack_alloc m 8;                        // const u8* p = pp;
+    let x := stack_alloc m workerd_sizeof;           // D x;
+    let start := ld64 m pp;
+    st64 m p start;
+    let is_def := worker_fast_line_lit m true p 0x7b3a22666564227b 0x0000000000000000 0x0000000000000000 0xffffffffffffffff 8;  // "{\"def\":{"
+    let is_row := worker_fast_decl_is_row m is_def p;
+    let r := match is_row with
+      | false -> false
+      | true -> worker_fast_decl_body m self pp p x is_def;
+    stack_release m top;
+    r
+  )
+
+// others_from = look_around(row, first);
+let worker_claim_look : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m self row first -> (
+    let others := worker_look_around m self row first;
+    st32 m (self + worker_others_from) others
+  )
+
+// for (bool first = begins;; first = false): the end of the claim
+let worker_claim_from : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self row end_ first -> (
+    let r := ld64 m (self + worker_reader);
+    let now := ld32 m (r + reader_starts);
+    let seen := ld32 m (self + worker_seen);
+    (match first with
+      | true -> worker_claim_look m self row first
+      | false -> (match decide_bool (now = seen) with
+        | true -> ()
+        | false -> worker_claim_look m self row first));
+    st32 m (self + worker_seen) now;
+    let others := ld32 m (self + worker_others_from);
+    let e := match others < end_ with
+      | true -> others
+      | false -> end_;
+    let ck := ld64 m (self + worker_ck);
+    st32 m (ck + chunk_upto) e;
+    stall m true;
+    let again := ld32 m (r + reader_starts);
+    match decide_bool (again = now) with
+      | true -> e
+      | false -> worker_claim_from m self row e false
+  )
+
+// if (begins) { ... }
+let worker_claim_begin : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self row end_ -> (
+    let ck := ld64 m (self + worker_ck);
+    st32 m (ck + chunk_upto) end_;
+    st32 m (ck + chunk_from + 8) (row + 1);
+    let r := ld64 m (self + worker_reader);
+    let starts := ld32 m (r + reader_starts);
+    st32 m (r + reader_starts) (starts + 1);
+    stall m true
+  )
+
+// Claims rows from `row` on, the next to be written, if there are any before the
+// next chunk's.
+// void Worker::claim(u32 row)  (reader.cpp:878, defined at reader.cpp:3770)
+let {pub} worker_claim : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self row -> (
+    let cap_ := worker_cap m self 2;
+    let most := cap_ - row;
+    let step := claim_step m;
+    let span := match most < step with
+      | true -> most
+      | false -> step;
+    let end_ := row + span;
+    let claimed := ld32 m (self + worker_claimed);
+    let begins := decide_bool (claimed = 0);
+    (match begins with
+      | true -> worker_claim_begin m self row end_
+      | false -> ());
+    let e := worker_claim_from m self row end_ begins;
+    st32 m (self + worker_claimed) e
+  )
+
+// for (u32 looks = 1;; looks++): waits for the chunk `other` that began after this one.
+// With one thread nothing changes while it waits: it must end at once.
+let worker_look_around_wait : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r other i first looks -> (
+    let flags := ld64 m (r + reader_parsed);
+    let flag := ld8 m (flags + i);
+    let upto := ld32 m (other + chunk_upto);
+    match upto ≤ first with
+      | true -> ()
+      | false -> (
+        let failed := ldb m (r + reader_failed);
+        (match flag with
+          | 0 -> (match failed with
+            | true -> fail parse_error
+            | false -> ())
+          | _ -> fail parse_error);
+        // if (looks % 64 == 0) sched_yield();
+        worker_look_around_wait m r other i first (looks + 1)
+      )
+  )
+
+// one other chunk that has begun: at is its first row. The new value of next.
+let worker_look_around_at : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self r other i at_ first row next_ begins -> (
+    let ck := ld64 m (self + worker_ck);
+    (match decide_bool (at_ = first) with
+      | true -> fail parse_error
+      | false -> ());
+    let later := ck < other;                         // &other > ck
+    match first < at_ with
+      | true -> (
+        (match later with
+          | false -> fail parse_error
+          | true -> ());
+        (match at_ < row with
+          | true -> fail parse_error
+          | false -> ());
+        match at_ < next_ with
+          | true -> at_
+          | false -> next_
+      )
+      | false -> (
+        (match later with
+          | true -> fail parse_error
+          | false -> ());
+        // One that began after this one has seen where this one begins.
+        (match begins with
+          | false -> ()
+          | true -> worker_look_around_wait m r other i first 1);
+        next_
+      )
+  )
+
+// for (; i < R.begun.load(); i++)
+let worker_look_around_from : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self i first row next_ begins -> (
+    let r := ld64 m (self + worker_reader);
+    let begun := ld64 m (r + reader_begun);
+    match i < begun with
+      | false -> next_
+      | true -> (
+        let chunks := ld64 m (r + reader_chunks);
+        let other := chunks + i * chunk_sizeof;
+        let from_ := ld32 m (other + chunk_from + 8);
+        let ck := ld64 m (self + worker_ck);
+        let found := match decide_bool (other = ck) with
+          | true -> next_
+          | false -> (match from_ with
+            | 0 -> next_
+            | _ -> worker_look_around_at m self r other i (from_ - 1) first row next_ begins);
+        worker_look_around_from m self (i + 1) first row found begins
+      )
+  )
+
+// Where the next chunk begins after this one's rows. The numbers of a file only
+// grow, and so do the first ones of its chunks.
+// u32 Worker::look_around(u32 row, bool begins)  (reader.cpp:879, defined at reader.cpp:3794)
+let {pub} worker_look_around : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self row begins -> (
+    let r := ld64 m (self + worker_reader);
+    let ck := ld64 m (self + worker_ck);
+    let first := ld32 m (ck + chunk_first + 8);
+    let cap_ := worker_cap m self 2;
+    let i := ld64 m (r + reader_nfit);
+    (match begins with
+      | false -> ()
+      | true -> (
+        let fitted := ld32 m (gv_g_fitted + 8);
+        match first < fitted with
+          | true -> fail parse_error
+          | false -> ()));
+    worker_look_around_from m self i first row cap_ begins
+  )
+

@@ -1,0 +1,5 @@
+// Constants of pluplu's ref_term.cpp, with the values that g++ gives them.
+// Written by scripts/consts.py. Do not change by hand.
+let env.core.num.(u32)
+
+let {pub} max_lbr : u32 := 0xfffff    // MAX_LBR (ref_term.cpp:5)

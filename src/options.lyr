@@ -1,0 +1,144 @@
+// Read the host environment once before starting the single CLI invocation.
+let env.package.globals.(gv_g_both, gv_g_fast, gv_g_general_only, gv_g_trace, gv_want_large_pages_off)
+let env.package.machine.(cstr, escape, ld64, ld8, ram, st64, stack_release, stack_top, stb)
+let env.core.bool.(bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u32, u64)
+let env.core.array.(slice)
+let env.core.option.(some)
+let env.core.result.(ok)
+let env.core.text.(str, string)
+let env.std.host.(variable)
+
+// After the allocator's free lists and before the literal table.
+let {pub} env_search : u64 := 0x500
+let {pub} env_pool : u64 := 0x501
+let {pub} env_parts : u64 := 0x502
+let {pub} env_share : u64 := 0x503
+
+let present : ref string -> bool / process :=
+  | name -> match variable name with
+    | ok (some _) -> true
+    | _ -> false
+
+let first_byte : ref string -> u32 / process :=
+  | name -> match variable name with
+    | ok (some setting) -> (
+      let b := str.bytes (string.view setting);
+      match 0 < slice.len b with
+        | true -> u32 b[0]
+        | false -> 0
+    )
+    | _ -> 256
+
+let flag : ref string -> bool -> bool / process :=
+  | name fallback -> match first_byte name with
+    | 256 -> fallback
+    | 48 -> false
+    | _ -> true
+
+// Numeric settings hold a count and up to six u64 fields. A present but
+// nonnumeric strtoull argument yields zero, unlike a failed sscanf conversion.
+let {pub} env_cold : u64 := 0x504
+let {pub} env_look : u64 := 0x505
+let {pub} env_skip_names : u64 := 0x506
+let {pub} env_force_cold : u64 := 0x507
+let {pub} env_large : u64 := 0x510
+let {pub} env_steps : u64 := 0x520
+let {pub} env_cap : u64 := 0x530
+let {pub} env_chunk : u64 := 0x540
+let {pub} env_piece : u64 := 0x550
+let {pub} env_feed : u64 := 0x560
+let {pub} env_pb : u64 := 0x580
+let {pub} env_values : u64 := 0x5a0
+let {pub} env_evc : u64 := 0x5c0
+
+let skip_spaces : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m p -> match ld8 m p with
+    | 32 -> skip_spaces m (p + 1)
+    | c when (8 < c) ∧ (c < 14) -> skip_spaces m (p + 1)
+    | _ -> p
+
+let unsigned_digits : mut ram -> u64 -> u64 -> bool -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m p v negative -> match ld8 m p with
+    | c when (47 < c) ∧ (c < 58) -> (
+      let d := u64 (c - 48);
+      match true with
+        | _ when 1844674407370955161 < v -> unsigned_digits m (p + 1) 0xffffffffffffffff false
+        | _ when (v = 1844674407370955161) ∧ (5 < d) -> unsigned_digits m (p + 1) 0xffffffffffffffff false
+        | _ -> unsigned_digits m (p + 1) (10 * v + d) negative
+    )
+    | _ -> match negative with
+      | true -> (p, (v ^ 0xffffffffffffffff) + 1)
+      | false -> (p, v)
+
+let scan_fields : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m dst p i limit -> (
+    let start := skip_spaces m p;
+    let sign := ld8 m start;
+    let digits := match sign with
+      | 43 -> start + 1
+      | 45 -> start + 1
+      | _ -> start;
+    let neg := match sign with | 45 -> true | _ -> false;
+    let (endptr, v) := unsigned_digits m digits 0 neg;
+    match (digits < endptr) ∨ (limit < 2) with
+      | false -> ()
+      | true -> (
+        st64 m (dst + i * 8) v;
+        st64 m dst i;
+        match ld8 m endptr with
+          | 44 when i < limit -> scan_fields m dst (endptr + 1) (i + 1) limit
+          | _ -> ()
+      )
+  )
+
+let read_numbers : mut ram -> ref string -> u64 -> u64 -> () / process, alloc, state, diverge, fail escape :=
+  | m name dst limit -> (
+    st64 m dst 0;
+    match variable name with
+      | ok (some s) -> (
+        let top := stack_top m;
+        let p := cstr m (string.view s);
+        scan_fields m dst p 1 limit;
+        stack_release m top
+      )
+      | _ -> ()
+  )
+
+let {pub} setting_or : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m dst fallback -> match ld64 m dst with
+    | 0 -> fallback
+    | _ -> ld64 m (dst + 8)
+
+let {pub} read_environment : mut ram -> () / process, alloc, state, diverge, fail escape :=
+  | m -> (
+    stb m gv_g_fast (flag "PLU_FAST" true);
+    stb m gv_g_both (flag "PLU_BOTH" false);
+    stb m gv_g_trace (present "PLU_TRACE");
+    stb m gv_want_large_pages_off (present "PLU_SMALL_PAGES");
+    stb m env_search (present "PLU_SEARCH");
+    stb m env_pool (present "PLU_POOL");
+    let parts := first_byte "PLU_PARTS";
+    stb m env_parts (parts < 256);
+    stb m env_share (match parts with | 49 -> true | _ -> false);
+    let how := first_byte "PLU_COLD";
+    stb m env_force_cold (how < 256);
+    stb m env_cold (match how with | 48 -> false | _ -> true);
+    stb m env_look (match how with | 256 -> false | _ when (49 < how) ∧ (how < 128) -> true | _ -> false);
+    stb m env_skip_names (match how with | 50 -> true | _ -> false);
+    read_numbers m "PLU_LARGE" env_large 1;
+    read_numbers m "PLU_STEPS" env_steps 1;
+    read_numbers m "PLU_VALUE_CAP" env_cap 1;
+    read_numbers m "PLU_CHUNK" env_chunk 1;
+    read_numbers m "PLU_PIECE" env_piece 1;
+    read_numbers m "PLU_FEED" env_feed 2;
+    read_numbers m "PLU_PB" env_pb 3;
+    read_numbers m "PLU_VALUES" env_values 3;
+    read_numbers m "PLU_EVC" env_evc 6;
+    let general := match variable "PLU_READER" with
+      | ok (some s) when string.view s = "general" -> true
+      | _ -> false;
+    stb m gv_g_general_only general
+  )

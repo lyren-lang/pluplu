@@ -1,0 +1,46 @@
+// Port of pluplu's sha256.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.lay_sha256_h.(sha256_fill, sha256_total)
+let env.package.machine.(escape, ram, st32, st64, st8, stack_alloc, stack_release, stack_top)
+let env.package.sha256.(sha256_add, sha256_reset)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u8, u32, u64)
+
+// void Sha256::Sha256()  (sha256.h:11)
+let {pub} sha256_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    st64 m (self + sha256_total) 0;
+    st32 m (self + sha256_fill) 0;
+    sha256_reset m self
+  )
+
+// void Sha256::add_u8(u8 v)  (sha256.h:14)
+let {pub} sha256_add_u8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let top := stack_top m;
+    let pv := stack_alloc m 1;
+    st8 m pv v;
+    sha256_add m self pv 1;
+    stack_release m top
+  )
+
+// void Sha256::add_u32(u32 v)  (sha256.h:15)
+let {pub} sha256_add_u32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let top := stack_top m;
+    let b := stack_alloc m 4;
+    st8 m b (u8 (v & 0xff));
+    st8 m (b + 1) (u8 ((v >> 8) & 0xff));
+    st8 m (b + 2) (u8 ((v >> 16) & 0xff));
+    st8 m (b + 3) (u8 ((v >> 24) & 0xff));
+    sha256_add m self b 4;
+    stack_release m top
+  )
+
+// void Sha256::add_u64(u64 v)  (sha256.h:19)
+let {pub} sha256_add_u64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self v -> (
+    sha256_add_u32 m self (u32 (v & 0xffffffff));
+    sha256_add_u32 m self (u32 (v >> 32))
+  )

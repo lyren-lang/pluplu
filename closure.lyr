@@ -1,5 +1,0 @@
-let env.package.kernel.(term)
-let env.package.levels.(problem, unknown)
-
-let {pub} verify : bool -> ref term -> ref term -> () / alloc, fail oom, diverge, fail problem :=
-  | _ _ _ -> fail unknown

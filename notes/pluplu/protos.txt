@@ -1,0 +1,1680 @@
+# Every function of pluplu and its name and type in the port.
+# Written by scripts/skeleton.py from the DWARF of a g++ build.
+# module | Lyren name | Lyren type | C++ | where
+
+base | set_stack_limit | mut ram -> u64 -> () | void set_stack_limit(size_t stack_size) | base.cpp:47
+machine | pool_bytes_of | mut ram -> u32 -> u64 | size_t Pool::bytes_of(u32 size) | base.cpp:70
+machine | pool_is_for | mut ram -> u64 -> u64 -> bool | bool Pool::is_for(size_t n) | base.cpp:71
+machine | pool_has | mut ram -> u64 -> u64 -> bool | bool Pool::has(void* p) | base.cpp:72
+machine | pool_spoil | mut ram -> u64 -> u32 -> () | void Pool::spoil(void* p, u32 size) | base.cpp:74
+machine | pool_take | mut ram -> u64 -> u64 -> u64 | void* Pool::take(size_t n) | base.cpp:83
+machine | pool_give | mut ram -> u64 -> u64 -> () | void Pool::give(void* p) | base.cpp:99
+base | expect_large_file | mut ram -> () | void expect_large_file() | base.cpp:114
+base | large_pages_ready | mut ram -> i64 | long int large_pages_ready() | base.cpp:146
+base | number_after | mut ram -> u64 -> u64 -> u64 | u64 number_after(const char* text, const char* key) | base.cpp:177
+base | small_file | mut ram -> u64 -> u64 -> u64 -> bool | bool small_file(const char* path, char* text, size_t room) | base.cpp:187
+base | memory_counts | mut ram -> u64 -> () | MemoryCounts memory_counts() | base.cpp:196
+base | memory_free | mut ram -> u64 | u64 memory_free() | base.cpp:210
+base | want_large_pages | mut ram -> u64 -> u64 -> () | void want_large_pages(void* p, size_t bytes) | base.cpp:217
+base | large_pages_to_spare | mut ram -> u64 -> u64 | size_t large_pages_to_spare(size_t others) | base.cpp:227
+base | page_size | mut ram -> u64 | size_t page_size() | base.cpp:235
+base | whole_pages | mut ram -> u64 -> u64 | size_t whole_pages(size_t bytes) | base.cpp:239
+base | reserve_pages | mut ram -> u64 -> bool -> u64 | void* reserve_pages(size_t bytes, bool large) | base.cpp:243
+base | release_pages | mut ram -> u64 -> u64 -> () | void release_pages(void* p, size_t bytes) | base.cpp:263
+base | renew_pages | mut ram -> u64 -> u64 -> () | void renew_pages(void* p, size_t bytes) | base.cpp:267
+base | populate_pages | mut ram -> u64 -> u64 -> () | void populate_pages(void* p, size_t bytes) | base.cpp:292
+base | give_back_pages | mut ram -> u64 -> u64 -> i32 -> () | void give_back_pages(void* p, size_t bytes, int threads) | base.cpp:309
+base | now_seconds | mut ram -> f64 | double now_seconds() | base.cpp:339
+base | lone_read | mut ram -> u64 -> u64 -> f64 | double lone_read(void* from, u64 lines) | base.cpp:345
+base | clock_rate | mut ram -> f64 | double clock_rate() | base.cpp:353
+base | arena_alloc_slow | mut ram -> u64 -> u64 -> u64 | void* Arena::alloc_slow(size_t n) | base.cpp:362
+base | arena_reset | mut ram -> u64 -> () | void Arena::reset() | base.cpp:387
+base | arena_free_all | mut ram -> u64 -> () | void Arena::free_all() | base.cpp:398
+base | arena_release_to | mut ram -> u64 -> u64 -> () | void Arena::release_to(Arena::Mark m) | base.cpp:407
+base | mul_fold | mut ram -> u64 -> u64 -> u64 | u64 mul_fold(u64 a, u64 b) | base.cpp:425
+base | hash_bytes | mut ram -> u64 -> u64 -> u64 -> u64 | u64 hash_bytes(const u8* p, size_t n, u64 seed) | base.cpp:429
+base | map64_init | mut ram -> u64 -> u32 -> () | void Map64::init(u32 cap_pow2) | base.cpp:456
+base | map64_clear | mut ram -> u64 -> () | void Map64::clear() | base.cpp:465
+base | map64_grow | mut ram -> u64 -> () | void Map64::grow() | base.cpp:470
+base | genmap_clear | mut ram -> u64 -> () | void GenMap::clear() | base.cpp:488
+base | genmap_grow | mut ram -> u64 -> () | void GenMap::grow() | base.cpp:497
+base | idtable_init | mut ram -> u64 -> u32 -> () | void IdTable::init(u32 cap_pow2) | base.cpp:517
+base | idtable_clear | mut ram -> u64 -> () | void IdTable::clear() | base.cpp:526
+base_h | stack_below | mut ram -> u64 -> bool | bool stack_below(const char* limit) | base.h:81
+base_h | arena_ctor | mut ram -> u64 -> u64 -> () | void Arena::Arena(size_t block) | base.h:146
+base_h | arena_alloc | mut ram -> u64 -> u64 -> u64 | void* Arena::alloc(size_t n) | base.h:150
+base_h | arena_mark | mut ram -> u64 -> u64 -> () | Arena::Mark Arena::mark() | base.h:162
+base_h | mix64 | mut ram -> u64 -> u64 | u64 mix64(u64 x) | base.h:216
+base_h | hash2 | mut ram -> u64 -> u64 -> u64 | u64 hash2(u64 a, u64 b) | base.h:224
+base_h | hash3 | mut ram -> u64 -> u64 -> u64 -> u64 | u64 hash3(u64 a, u64 b, u64 c) | base.h:225
+base_h | load64 | mut ram -> u64 -> u64 | u64 load64(void* p) | base.h:226
+base_h | load32 | mut ram -> u64 -> u32 | u32 load32(void* p) | base.h:227
+base_h | map64_ctor | mut ram -> u64 -> () | void Map64::Map64() | base.h:236 (declared only)
+base_h | map64_dtor | mut ram -> u64 -> () | void Map64::~Map64() | base.h:239 (declared only)
+base_h | map64_slot | mut ram -> u64 -> u64 -> u64 -> u64 | u32* Map64::slot(u64, bool*) | base.h:245 (declared only)
+base_h | map64_get | mut ram -> u64 -> u64 -> u32 -> u32 | u32 Map64::get(u64, u32) | base.h:255 (declared only)
+base_h | map64_put | mut ram -> u64 -> u64 -> u32 -> () | void Map64::put(u64, u32) | base.h:265 (declared only)
+base_h | genmap_ctor | mut ram -> u64 -> () | void GenMap::GenMap() | base.h:285
+base_h | genmap_dtor | mut ram -> u64 -> () | void GenMap::~GenMap() | base.h:288
+base_h | genmap_find | mut ram -> u64 -> u64 -> u64 | u32* GenMap::find(u64 k) | base.h:291
+base_h | genmap_slot | mut ram -> u64 -> u64 -> u64 -> u64 | u32* GenMap::slot(u64 k, bool* found) | base.h:303
+base_h | genmap_put | mut ram -> u64 -> u64 -> u32 -> () | void GenMap::put(u64 k, u32 v) | base.h:319
+base_h | genmap_has | mut ram -> u64 -> u64 -> bool | bool GenMap::has(u64 k) | base.h:320
+base_h | idtable_ctor | mut ram -> u64 -> () | void IdTable::IdTable() | base.h:331
+base_h | idtable_dtor | mut ram -> u64 -> () | void IdTable::~IdTable() | base.h:334
+bignum | bn_new | mut ram -> u64 -> u64 -> u64 | BN* bn_new(Arena* A, size_t n) | bignum.cpp:6
+bignum | bn_copy | mut ram -> u64 -> u64 -> u64 | const BN* bn_copy(Arena* A, const BN* a) | bignum.cpp:14
+bignum | bn_trim | mut ram -> u64 -> () | void bn_trim(BN* r) | bignum.cpp:21
+bignum | add_n | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 add_n(u64* r, const u64* a, const u64* b, size_t n) | bignum.cpp:27
+bignum | sub_n | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 sub_n(u64* r, const u64* a, const u64* b, size_t n) | bignum.cpp:37
+bignum | add_1 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 add_1(u64* r, const u64* a, size_t n, u64 b) | bignum.cpp:51
+bignum | sub_1 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 sub_1(u64* r, const u64* a, size_t n, u64 b) | bignum.cpp:63
+bignum | mul_1 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 mul_1(u64* r, const u64* a, size_t n, u64 b) | bignum.cpp:75
+bignum | addmul_1 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 addmul_1(u64* r, const u64* a, size_t n, u64 b) | bignum.cpp:85
+bignum | submul_1 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 submul_1(u64* r, const u64* a, size_t n, u64 b) | bignum.cpp:95
+bignum | cmp_n | mut ram -> u64 -> u64 -> u64 -> i32 | int cmp_n(const u64* a, const u64* b, size_t n) | bignum.cpp:108
+bignum | mul_base | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () | void mul_base(u64* r, const u64* a, size_t an, const u64* b, size_t bn) | bignum.cpp:116
+bignum | kara_scratch | mut ram -> u64 -> u64 | size_t kara_scratch(size_t n) | bignum.cpp:124
+bignum | kara | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () | void kara(u64* r, const u64* a, const u64* b, size_t n, u64* s) | bignum.cpp:126
+bignum | lshift | mut ram -> u64 -> u64 -> u64 -> u32 -> u64 | u64 lshift(u64* r, const u64* a, size_t n, unsigned int s) | bignum.cpp:155
+bignum | mul_shifts | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool | bool mul_shifts(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz) | bignum.cpp:170
+bignum | nonzero_limbs | mut ram -> u64 -> u64 -> u64 | size_t nonzero_limbs(const u64* a, size_t n) | bignum.cpp:198
+bignum | mul_sparse | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () | void mul_sparse(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz) | bignum.cpp:205
+bignum | mul_any | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () | void mul_any(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz) | bignum.cpp:217
+bignum | div128 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 div128(u64 hi, u64 lo, u64 d, u64* rem) | bignum.cpp:258
+bignum | invert_limb | mut ram -> u64 -> u64 | u64 invert_limb(u64 d) | bignum.cpp:281
+bignum | div_preinv | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 | u64 div_preinv(u64 u1, u64 u0, u64 d, u64 v, u64* rem) | bignum.cpp:287
+bignum | rshift | mut ram -> u64 -> u64 -> u64 -> u32 -> () | void rshift(u64* r, const u64* a, size_t n, unsigned int s) | bignum.cpp:297
+bignum | divrem_1 | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | u64 divrem_1(u64* q, const u64* a, size_t an, u64 d) | bignum.cpp:312
+bignum | divrem | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () | void divrem(u64* q, u64* r, const u64* a, size_t an, const u64* b, size_t bn) | bignum.cpp:333
+bignum | bn_from_u64 | mut ram -> u64 -> u64 -> u64 | const BN* bn_from_u64(Arena* A, u64 v) | bignum.cpp:381
+bignum | bn_from_limbs | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_from_limbs(Arena* A, const u64* d, size_t n) | bignum.cpp:388
+bignum | bn_from_bytes_le | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_from_bytes_le(Arena* A, const u8* s, size_t len) | bignum.cpp:395
+bignum | dec_chunk | mut ram -> u64 -> u64 -> u64 | u64 dec_chunk(const u8* s, size_t len) | bignum.cpp:409
+bignum | dec_simple | mut ram -> u64 -> u64 -> u64 -> u64 | size_t dec_simple(u64* out, const u8* s, size_t len) | bignum.cpp:417
+bignum | dec_split | mut ram -> u64 -> u64 -> u64 -> u64 -> i32 -> u64 | size_t dec_split(u64* out, const u8* s, size_t len, PowTen* pows, int level) | bignum.cpp:443
+bignum | bn_from_decimal | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_from_decimal(Arena* A, const u8* s, size_t len) | bignum.cpp:473
+bignum | bn_cmp | mut ram -> u64 -> u64 -> i32 | int bn_cmp(const BN* a, const BN* b) | bignum.cpp:511
+bignum | bn_bits | mut ram -> u64 -> u64 | u64 bn_bits(const BN* a) | bignum.cpp:516
+bignum | bn_hash | mut ram -> u64 -> u64 | u64 bn_hash(const BN* a) | bignum.cpp:521
+bignum | bn_add | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_add(Arena* A, const BN* a, const BN* b) | bignum.cpp:526
+bignum | bn_sub | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_sub(Arena* A, const BN* a, const BN* b) | bignum.cpp:549
+bignum | bn_succ | mut ram -> u64 -> u64 -> u64 | const BN* bn_succ(Arena* A, const BN* a) | bignum.cpp:559
+bignum | bn_pred | mut ram -> u64 -> u64 -> u64 | const BN* bn_pred(Arena* A, const BN* a) | bignum.cpp:567
+bignum | bn_mul | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_mul(Arena* A, const BN* a, const BN* b) | bignum.cpp:575
+bignum | bn_divmod | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () | void bn_divmod(Arena* A, const BN* a, const BN* b, const BN** qo, const BN** ro) | bignum.cpp:588
+bignum | bn_div | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_div(Arena* A, const BN* a, const BN* b) | bignum.cpp:616
+bignum | bn_mod | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_mod(Arena* A, const BN* a, const BN* b) | bignum.cpp:622
+bignum | gcd64 | mut ram -> u64 -> u64 -> u64 | u64 gcd64(u64 a, u64 b) | bignum.cpp:628
+bignum | bn_gcd | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_gcd(Arena* A, const BN* a, const BN* b) | bignum.cpp:642
+bignum | bn_pow | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_pow(Arena* A, const BN* a, u64 e) | bignum.cpp:686
+bignum | bn_shl | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_shl(Arena* A, const BN* a, u64 k) | bignum.cpp:705
+bignum | bn_shr | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_shr(Arena* A, const BN* a, u64 k) | bignum.cpp:718
+bignum | combine | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () | void combine<bn_xor(Arena&, const BN*, const BN*)::<lambda(u64, u64)> >(u64* r, const u64* a, const u64* b, size_t n, (anonymous) f) | bignum.cpp:732
+bignum | bn_and | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_and(Arena* A, const BN* a, const BN* b) | bignum.cpp:747
+bignum | bn_index | mut ram -> u64 -> u64 -> u64 | const BN* bn_index(Arena* A, const BN* mask) | bignum.cpp:757
+bignum | bn_shr_and | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | const BN* bn_shr_and(Arena* A, const BN* a, u64 k, const BN* mask) | bignum.cpp:770
+bignum | bn_or | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_or(Arena* A, const BN* a, const BN* b) | bignum.cpp:809
+bignum | bn_xor | mut ram -> u64 -> u64 -> u64 -> u64 | const BN* bn_xor(Arena* A, const BN* a, const BN* b) | bignum.cpp:817
+bignum | bn_to_decimal | mut ram -> u64 -> u64 | char* bn_to_decimal(const BN* a) | bignum.cpp:826
+bignum_h | bn_is_zero | mut ram -> u64 -> bool | bool bn_is_zero(const BN* a) | bignum.h:21
+bignum_h | bn_fits_u64 | mut ram -> u64 -> bool | bool bn_fits_u64(const BN* a) | bignum.h:22
+bignum_h | bn_low | mut ram -> u64 -> u64 | u64 bn_low(const BN* a) | bignum.h:23
+bignum_h | bn_eq | mut ram -> u64 -> u64 -> bool | bool bn_eq(const BN* a, const BN* b) | bignum.h:25
+bignum_h | bn_bytes | mut ram -> u64 -> u64 | size_t bn_bytes(const BN* a) | bignum.h:29
+check | reject_now | mut ram -> u64 -> u64 -> () | void reject_now(const Decl* d, const char* msg) | check.cpp:35
+check | workerstate_ctor | mut ram -> u64 -> () | void WorkerState::WorkerState() | check.cpp:51
+check | cpu_ns | mut ram -> u64 | u64 cpu_ns() | check.cpp:77
+check | note_why | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () | void note_why(WhyCount* tab, u32* n, const char* why, u64 k, u64 ns) | check.cpp:83
+check | for_fast_kernel | mut ram -> u32 -> bool | bool for_fast_kernel(u32 t) | check.cpp:95
+check | fast_may_check | mut ram -> u64 -> u32 -> bool | bool fast_may_check(const WorkerState* W, u32 t) | check.cpp:101
+check | block_in_doubt | mut ram -> u64 -> bool | bool block_in_doubt(RK* K) | check.cpp:110
+check | fast_try | mut ram -> u64 -> u32 -> u64 -> u32 | unsigned int fast_try<unsigned int, fast_typed(WorkerState&, u32)::<lambda()> >(FK* K, unsigned int good, (anonymous)* f) | check.cpp:134
+check | fast_accepts | mut ram -> u64 -> u32 -> bool | bool fast_accepts(WorkerState* W, u32 t) | check.cpp:146
+check | fast_typed | mut ram -> u64 -> u32 -> u32 | u32 fast_typed(WorkerState* W, u32 t) | check.cpp:150
+check | check_by_kernels | mut ram -> u64 -> u32 -> () | void check_by_kernels(WorkerState* W, u32 t) | check.cpp:155
+check | run_task | mut ram -> u64 -> u32 -> () | void run_task(WorkerState* W, u32 t) | check.cpp:206
+check | bothrow_ctor | mut ram -> u64 -> () | void BothRow::BothRow() | check.cpp:228
+check | ref_answer | mut ram -> u64 -> u32 -> u64 -> u32 -> u8 | u8 ref_answer(RK* K, u32 t, const char** msg, u32 typed) | check.cpp:234
+check | fast_answer | mut ram -> u64 -> u32 -> u8 | u8 fast_answer(WorkerState* W, u32 t) | check.cpp:251
+check | run_both | mut ram -> u64 -> u32 -> () | void run_both(WorkerState* W, u32 t) | check.cpp:263
+check | stands_on_rejected | mut ram -> u32 -> bool -> bool | bool stands_on_rejected(u32 t, bool direct) | check.cpp:278
+check | new_fast_kernel | mut ram -> u64 -> () | void new_fast_kernel(WorkerState* W) | check.cpp:298
+check | new_ref_kernel | mut ram -> u64 -> () | void new_ref_kernel(WorkerState* W) | check.cpp:304
+check | new_kernels | mut ram -> u64 -> () | void new_kernels(WorkerState* W) | check.cpp:310
+check | fresh_thread | mut ram -> u64 -> u64 | void* fresh_thread(void* p) | check.cpp:324
+check | report_both | mut ram -> u64 -> i32 | int report_both(const pthread_attr_t* attr) | check.cpp:335
+check | rows_before | mut ram -> u32 -> u32 | u32 rows_before(u32 t) | check.cpp:411
+check | rows_of | mut ram -> u32 -> u32 | u32 rows_of(u32 t) | check.cpp:412
+check | run_ctor | mut ram -> u64 -> () | void Run::Run() | check.cpp:422
+check | run_of | mut ram -> u32 -> u32 -> u64 | u64 run_of(u32 lo, u32 hi) | check.cpp:427
+check | large_rows | mut ram -> u32 | u32 large_rows() | check.cpp:432
+check | with_rows | mut ram -> u32 -> u32 -> u64 -> u32 | u32 with_rows(u32 lo, u32 hi, u64 rows) | check.cpp:439
+check | share_out | mut ram -> u32 -> u32 -> () | void share_out(u32 threads, u32 seen) | check.cpp:451
+check | begin_large | mut ram -> u32 -> bool | bool begin_large(u32 t) | check.cpp:482
+check | take_run | mut ram -> u64 -> bool | bool take_run(Run* mine) | check.cpp:484
+check | take_whole | mut ram -> u64 -> bool | bool take_whole(Run* mine) | check.cpp:497
+check | take_half | mut ram -> u64 -> bool | bool take_half(Run* mine) | check.cpp:510
+check | next_record | mut ram -> u64 -> u32 | u32 next_record(Run* mine) | check.cpp:535
+check | rows_ahead | mut ram -> u32 -> u32 -> u64 -> u64 -> bool | bool rows_ahead(u32 t, u32 ntasks, u32* from, u32* to) | check.cpp:549
+check | fetch_rows | mut ram -> u32 -> u32 -> () | void fetch_rows(u32 t, u32 ntasks) | check.cpp:556
+check | fetch_parts | mut ram -> u32 -> u32 -> () | void fetch_parts(u32 t, u32 ntasks) | check.cpp:563
+check | work_left | mut ram -> bool | bool work_left() | check.cpp:575
+check | worker | mut ram -> u64 -> () | void worker(void* arg) | check.cpp:580
+check | print_totals | mut ram -> u64 -> i32 -> () | void print_totals(WorkerState* ws, int n) | check.cpp:607
+check | started | mut ram -> u64 -> u64 | void* started(void* p) | check.cpp:663
+check | start_thread | mut ram -> u64 -> u64 -> u64 -> bool | bool start_thread(const pthread_attr_t* attr, function* run, void* arg) | check.cpp:674
+check | all_done | mut ram -> () | void all_done() | check.cpp:685
+check | start_others | mut ram -> () | void start_others() | check.cpp:694
+check | fetch_help | mut ram -> () | void fetch_help() | check.cpp:698
+check | deepen_stack | mut ram -> bool | bool deepen_stack() | check.cpp:708
+check | early_begin | mut ram -> u32 -> bool | bool early_begin(u32 records) | check.cpp:776
+check | early_block | mut ram -> u64 -> u32 -> bool | bool early_block(WorkerState* W, u32 t) | check.cpp:813
+check | early_check | mut ram -> u64 -> u32 -> u64 -> bool | bool early_check(WorkerState* W, u32 t, u64 most_steps) | check.cpp:836
+check | put_off | mut ram -> u32 -> () | void put_off(u32 t) | check.cpp:854
+check | early_long | mut ram -> u64 -> u64 -> bool | bool early_long(WorkerState* W, u64 chunks_left) | check.cpp:858
+check | early_step | mut ram -> u32 -> u32 -> u64 -> bool | bool early_step(u32 thread, u32 records, u64 chunks_left) | check.cpp:873
+check | confirm_early | mut ram -> u64 -> i32 -> () | void confirm_early(WorkerState* ws, int threads) | check.cpp:903
+check | run_deep | mut ram -> u32 -> u64 -> u64 -> () | void run_deep(u32 n, function* f, void* arg) | check.cpp:935
+check | first_thread | mut ram -> u64 -> () | void first_thread(void* p) | check.cpp:964
+check | take_options | mut ram -> u64 -> () | void take_options(const CheckOptions* opt) | check.cpp:1021
+check | check_meanwhile | mut ram -> u64 -> u64 | const Meanwhile* check_meanwhile(const CheckOptions* opt) | check.cpp:1030
+check | check_export | mut ram -> u64 -> i32 | int check_export(const CheckOptions* opt) | check.cpp:1043
+closed | stop | mut ram -> () | void stop() | closed.cpp:14
+closed | numbers_ctor | mut ram -> u64 -> () | void Numbers::Numbers() | closed.cpp:35
+closed | numbers_dtor | mut ram -> u64 -> () | void Numbers::~Numbers() | closed.cpp:41
+closed | numbers_add | mut ram -> u64 -> u64 -> u32 -> u32 | u32 Numbers::add(const BN* value, u32 shift) | closed.cpp:43
+closed | machine_dtor | mut ram -> u64 -> () | void Machine::~Machine() | closed.cpp:49
+closed | machine_ctor | mut ram -> u64 -> u64 -> () | void Machine::Machine(FK* kernel) | closed.cpp:51
+closed | machine_tick | mut ram -> u64 -> () | void Machine::tick() | closed.cpp:77
+closed | machine_out_of_time | mut ram -> u64 -> () | void Machine::out_of_time() | closed.cpp:81
+closed | machine_alloc | mut ram -> u64 -> u64 -> u32 | Id Machine::alloc(Cell c) | closed.cpp:95
+closed | machine_collect | mut ram -> u64 -> u64 -> () | void Machine::collect(Cell* cur) | closed.cpp:105
+closed | machine_extend | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | Id Machine::extend(u32 body, Id val, Id env) | closed.cpp:146
+closed | machine_lookup | mut ram -> u64 -> u32 -> u32 -> u32 | Id Machine::lookup(Id env, u32 i) | closed.cpp:152
+closed | machine_captures | mut ram -> u64 -> u32 -> u32 | Id Machine::captures(V v) | closed.cpp:169
+closed | machine_delay | mut ram -> u64 -> u32 -> u32 -> u32 | Id Machine::delay(u32 row, Id env) | closed.cpp:181
+closed | machine_project | mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> () | Cell Machine::project(u32 name, u32 idx, Id object) | closed.cpp:193
+closed | machine_iota | mut ram -> u64 -> u64 -> u32 -> u64 -> () | Cell Machine::iota(const Decl* rec, u32 count) | closed.cpp:204
+closed | machine_number | mut ram -> u64 -> u32 -> u32 | u32 Machine::number(Id id) | closed.cpp:248
+closed | machine_numeral | mut ram -> u64 -> u64 -> u64 -> () | Cell Machine::numeral(u64 n) | closed.cpp:261
+closed | machine_big | mut ram -> u64 -> u64 -> u64 | const BN* Machine::big(Cell v) | closed.cpp:266
+closed | machine_shifted | mut ram -> u64 -> u64 -> u64 -> u64 -> () | Cell Machine::shifted(Cell lhs, Cell rhs) | closed.cpp:277
+closed | machine_masked | mut ram -> u64 -> u64 -> u64 -> u64 -> () | Cell Machine::masked(Cell lhs, Cell rhs) | closed.cpp:290
+closed | machine_wide_op | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> () | Cell Machine::wide_op(NatOp op, Cell lhs, Cell rhs) | closed.cpp:303
+closed | machine_uniform | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> () | Cell Machine::uniform(NatOp op, Cell a, Cell b) | closed.cpp:336
+closed | machine_nat_op | mut ram -> u64 -> u32 -> u64 -> bool | bool Machine::nat_op(u32 name, Cell* out) | closed.cpp:356
+closed | machine_list_get | mut ram -> u64 -> u64 -> bool | bool Machine::list_get(Cell* out) | closed.cpp:415
+closed | machine_bounded | mut ram -> u64 -> u64 -> bool | bool Machine::bounded(Cell* out) | closed.cpp:446
+closed | machine_constant | mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> () | Cell Machine::constant(u32 name, u32 levels, u32 count) | closed.cpp:476
+closed | machine_force | mut ram -> u64 -> u32 -> u64 -> () | Cell Machine::force(Id id) | closed.cpp:507
+closed | fk_closed_bool | mut ram -> u64 -> u32 -> u32 -> u64 -> i32 | int FK::closed_bool(V v, u32 expected, u64 budget) | closed.cpp:584
+fast_h | htab_ctor | mut ram -> u64 -> () | void HTab::HTab() | fast.h:136
+fast_h | htab_added | mut ram -> u64 -> () | void HTab::added() | fast.h:145
+fast_h | tier_used | mut ram -> u64 -> u32 | u32 Tier::used() | fast.h:179
+fast_h | faststats_ctor | mut ram -> u64 -> () | void FastStats::FastStats() | fast.h:190
+fast_h | faststats_add | mut ram -> u64 -> u64 -> () | void FastStats::add(const FastStats* o) | fast.h:194
+fast_h | fk_ctor | mut ram -> u64 -> () | void FK::FK() | fast.h:219
+fast_h | fk_spot | mut ram -> u64 -> u32 -> u64 | u64 FK::spot(u64 key, u32 drop) | fast.h:248
+fast_h | fk_under | mut ram -> u32 -> u32 -> u64 | u64 FK::under(u32 row, u32 sub) | fast.h:263
+fast_h | fk_named_place | mut ram -> u64 -> u64 -> u64 | FK::NamedSlot* FK::named_place(u64 key) | fast.h:264
+fast_h | fk_list_place | mut ram -> u64 -> u64 -> u32 -> u64 | FK::ListSlot* FK::list_place(const u32* gl, u32 sub) | fast.h:265
+fast_h | fk_const_place | mut ram -> u64 -> u64 -> u64 | FK::ConstSlot* FK::const_place(u64 key) | fast.h:268
+fast_h | fk_loose_place | mut ram -> u64 -> u64 -> u64 | FK::Loose* FK::loose_place(const vec::Key* key) | fast.h:283
+fast_h | fk_steps_in_all | mut ram -> u64 -> u64 | u64 FK::steps_in_all() | fast.h:331
+fast_h | fk_totals | mut ram -> u64 -> u64 -> () | FastStats FK::totals() | fast.h:357
+fast_h | fk_is_id | mut ram -> u64 -> u32 -> bool | bool FK::is_id(V) | fast.h:375 (declared only)
+fast_h | fk_at | mut ram -> u64 -> u32 -> u64 | Val* FK::at(V v) | fast.h:379
+fast_h | fk_tag | mut ram -> u64 -> u32 -> u32 | u32 FK::tag(V v) | fast.h:383
+fast_h | fk_is_open | mut ram -> u32 -> bool | bool FK::is_open(V v) | fast.h:384
+fast_h | fk_is_const | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::is_const(V v, u32 name) | fast.h:385
+fast_h | fk_is_const0 | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::is_const0(V v, u32 name) | fast.h:386
+fast_h | fk_is_pi | mut ram -> u64 -> u32 -> bool | bool FK::is_pi(V v) | fast.h:389
+fast_h | fk_head | mut ram -> u64 -> u32 -> u32 | V FK::head(V v) | fast.h:390
+fast_h | fk_nargs | mut ram -> u64 -> u32 -> u32 | u32 FK::nargs(V v) | fast.h:391
+fast_h | fk_rest | mut ram -> u64 -> u32 -> u64 | const V* FK::rest(V v) | fast.h:394
+fast_h | fk_arg | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::arg(V v, u32 i) | fast.h:395
+fast_h | fk_lvls | mut ram -> u64 -> u32 -> u64 | const u32* FK::lvls(V c) | fast.h:400
+fast_h | fk_info | mut ram -> u64 -> u32 -> u64 | u64 FK::info(V c) | fast.h:404
+fast_h | fk_decl_of | mut ram -> u64 -> u32 -> u64 | const Decl* FK::decl_of(V c) | fast.h:408
+fast_h | fk_keep | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::keep(V of, V known) | fast.h:415
+fast_h | fk_two | mut ram -> u32 -> u32 -> u64 | u64 FK::two(u32 a, u32 b) | fast.h:433
+fast_h | fk_intern1 | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 | V FK::intern1(u32 w, u32 a, u32 b, V newest) | fast.h:434
+fast_h | fk_is_value | mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool | bool FK::is_value(V id, u32 w, const u64* q, u32 k) | fast.h:439
+fast_h | fk_mk_sort | mut ram -> u64 -> u32 -> u32 | V FK::mk_sort(Lv l) | fast.h:451
+fast_h | fk_mk_const | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::mk_const(u32 name, u32 list) | fast.h:452
+fast_h | fk_mk_app1 | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::mk_app1(V h, V a) | fast.h:462
+fast_h | fk_mk_app2 | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | V FK::mk_app2(V h, V a, V b) | fast.h:467
+fast_h | fk_closure_word | mut ram -> u32 -> u32 -> u64 -> u32 | u32 FK::closure_word(u32 t, u32 row, u64 cx) | fast.h:474
+fast_h | fk_mk_lam | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::mk_lam(u32 row, const V* top, u64 cx) | fast.h:478
+fast_h | fk_mk_proj | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | V FK::mk_proj(u32 sname, u32 idx, V s) | fast.h:479
+fast_h | fk_field | mut ram -> u64 -> u32 -> u32 | u32 FK::field(V v) | fast.h:494
+fast_h | fk_mk_local | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::mk_local(u32 k, V ty) | fast.h:496
+fast_h | fk_mk_nat | mut ram -> u64 -> u64 -> u32 | V FK::mk_nat(u64 v) | fast.h:497
+fast_h | fk_nat_small | mut ram -> u64 -> u32 -> bool | bool FK::nat_small(V v) | fast.h:500
+fast_h | fk_nat_u64 | mut ram -> u64 -> u32 -> u64 | u64 FK::nat_u64(V v) | fast.h:504
+fast_h | fk_lit | mut ram -> u64 -> u32 -> u64 | const Str* FK::lit(V v) | fast.h:509
+fast_h | fk_wk | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::wk(u32 which, u32 name) | fast.h:513
+fast_h | fk_lvl_list | mut ram -> u64 -> u64 -> u32 -> u32 | u32 FK::lvl_list(const u32* gl, u32 sub) | fast.h:522
+fast_h | fk_need_cells | mut ram -> u64 -> u64 -> () | void FK::need_cells(u64 k) | fast.h:533
+fast_h | fk_reads0 | mut ram -> u32 -> bool | bool FK::reads0(u32 row) | fast.h:544
+fast_h | fk_closed_row | mut ram -> u32 -> bool | bool FK::closed_row(u32 row) | fast.h:547
+fast_h | fk_reads | mut ram -> u64 -> u32 -> u64 | u64 FK::reads(u32 row) | fast.h:548
+fast_h | fk_seen_wide | mut ram -> u64 -> u32 -> bool -> bool | bool FK::seen_wide(u32 row, bool value) | fast.h:557
+fast_h | fk_need_closed | mut ram -> u64 -> u32 -> () | void FK::need_closed(u32 row) | fast.h:564
+fast_h | fk_far_list | mut ram -> u64 -> u64 -> u64 | const u32* FK::far_list(const FK::RdSlot* s) | fast.h:572
+fast_h | fk_eval | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval(u32 row, const V* top, u64 cx) | fast.h:585
+fast_h | fk_eval_const | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval_const(u32 row, const Row* n, u64 cx) | fast.h:602
+fast_h | fk_shut_place | mut ram -> u64 -> u64 -> u64 | FK::Shut* FK::shut_place(u64 key) | fast.h:613
+fast_h | fk_known | mut ram -> u64 -> u32 -> u32 | V FK::known(u32 val) | fast.h:615
+fast_h | fk_shut_take | mut ram -> u64 -> u32 -> u32 -> u64 | FK::Shut* FK::shut_take(u32 row, u32 sub) | fast.h:620
+fast_h | fk_eval_closed | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::eval_closed(u32 row, u32 sub) | fast.h:626
+fast_h | fk_fetch_decl | mut ram -> u32 -> () | void FK::fetch_decl(u32 row) | fast.h:643
+fast_h | fk_eval_decl | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::eval_decl(u32 row, u32 sub) | fast.h:651
+fast_h | fk_cached_value | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::cached_value(u32 row, const V* top, u64 cx) | fast.h:661
+fast_h | fk_count_hit | mut ram -> u64 -> () | void FK::count_hit() | fast.h:670
+fast_h | fk_mark | mut ram -> u64 -> u64 -> u32 | u32 FK::mark<(FK::Kind)0>(u64 before) | fast.h:673
+fast_h | fk_is_binder | mut ram -> u64 -> u32 -> bool | bool FK::is_binder(V) | fast.h:677 (declared only)
+fast_h | fk_dom | mut ram -> u64 -> u32 -> u32 | V FK::dom(V b) | fast.h:678
+fast_h | fk_body_row | mut ram -> u64 -> u32 -> u32 | u32 FK::body_row(V b) | fast.h:683
+fast_h | fk_body_reads0 | mut ram -> u64 -> u32 -> bool | bool FK::body_reads0(V b) | fast.h:687
+fast_h | fk_find | mut ram -> u64 -> u32 -> u64 | const Decl* FK::find(u32 name) | fast.h:693
+fast_h | fk_get | mut ram -> u64 -> u32 -> u64 | const Decl* FK::get(u32 name) | fast.h:700
+fast_h | fk_tick | mut ram -> u64 -> () | void FK::tick() | fast.h:705
+fast_h | fk_spent | mut ram -> u64 -> bool | bool FK::spent() | fast.h:709
+fast_h | fk_may_core | mut ram -> u64 -> u32 -> bool | bool FK::may_core(V v) | fast.h:712
+fast_h | fk_whnf_core | mut ram -> u64 -> u32 -> bool -> u32 | V FK::whnf_core(V v, bool cheap_proj) | fast.h:716
+fast_h | fk_may_unfold | mut ram -> u64 -> u32 -> bool | bool FK::may_unfold(V v) | fast.h:724
+fast_h | fk_is_delta | mut ram -> u64 -> u32 -> u64 | const Decl* FK::is_delta(V v) | fast.h:726
+fast_h | fk_field_fn | mut ram -> u64 -> u64 -> u64 | const FK::FieldFn* FK::field_fn(const Decl* d) | fast.h:733
+fast_h | fk_field_row | mut ram -> u64 -> u64 -> u32 -> u32 -> u64 | const FK::FieldRow* FK::field_row(const Decl* d, u32 sname, u32 idx) | fast.h:747
+fast_h | fk_is_field_call | mut ram -> u64 -> u32 -> bool | bool FK::is_field_call(V v) | fast.h:755
+fast_h | fk_is_nat_op | mut ram -> u64 -> u32 -> bool | bool FK::is_nat_op(V v) | fast.h:770
+fast_h | fk_reduce_nat | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::reduce_nat(V v, V* out) | fast.h:771
+fast_h | fk_is_nat_lit_ext | mut ram -> u64 -> u32 -> bool | bool FK::is_nat_lit_ext(V v) | fast.h:773
+fast_h | fk_type_of | mut ram -> u64 -> u32 -> u32 | V FK::type_of(V v) | fast.h:780
+fast_h | fk_type_row_3 | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_row<false>(u32 row, const V* top, u64 cx) | fast.h:790
+fast_h | fk_type_row_4 | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 | V FK::type_row<false>(u32 row, const V* top, u64 cx, vec::Kept* wait) | fast.h:794
+fast_h | fk_skip_args | mut ram -> u64 -> u32 -> u64 | u64 FK::skip_args(V v) | fast.h:842
+fast_h | fk_skipped | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::skipped(u64 skip, u32 n, u32 i) | fast.h:849
+fast_h | fk_is_nat_zero | mut ram -> u64 -> u32 -> bool | bool FK::is_nat_zero(V v) | fast.h:904
+fast_h | fk_cached | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 | V FK::cached<(FK::Kind)2>(u32 row, const V* top, u64 cx, vec::Kept* wait) | fast.h:944
+fast_h | fast_fk_cached_miss | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 | V FK::cached_miss<(FK::Kind)1>(u32 row, const V* top, u64 cx, FK::Loose* e, const vec::Kept* wait) | fast.h:962
+fast_h | fk_cached_far | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::cached_far<(FK::Kind)0>(u32 row, const V* top, u64 cx) | fast.h:972
+fast_h | fk_cached_run | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::cached_run<(FK::Kind)0>(u32 row, const V* top, u64 cx) | fast.h:1001
+fast_eval | fast_fail | mut ram -> u64 -> () | void fast_fail(const char* why) | fast_eval.cpp:6
+fast_eval | fk_out_of_steps | mut ram -> u64 -> () | void FK::out_of_steps() | fast_eval.cpp:8
+fast_eval | faststats_print | mut ram -> u64 -> () | void FastStats::print() | fast_eval.cpp:13
+fast_eval | htab_init | mut ram -> u64 -> u32 -> () | void HTab::init(u32 cap_pow2) | fast_eval.cpp:28
+fast_eval | htab_clear | mut ram -> u64 -> () | void HTab::clear() | fast_eval.cpp:36
+fast_eval | htab_grow | mut ram -> u64 -> () | void HTab::grow() | fast_eval.cpp:46
+fast_eval | hstep | mut ram -> u64 -> u64 -> u64 | u64 hstep(u64 h, u64 x) | fast_eval.cpp:63
+fast_eval | hfin | mut ram -> u64 -> u32 | u32 hfin(u64 h) | fast_eval.cpp:67
+fast_eval | fk_words | mut ram -> u64 -> u32 -> u32 | u32 FK::words(V v) | fast_eval.cpp:81
+fast_eval | tab_init | mut ram -> u64 -> u32 -> () | void tab_init(Tier* T, u32 bits) | fast_eval.cpp:100
+fast_eval | fk_grow_tab | mut ram -> u64 -> u64 -> () | void FK::grow_tab(Tier* T) | fast_eval.cpp:109
+fast_eval | lines_between | mut ram -> u32 -> u32 -> u64 | size_t lines_between(u32 from, u32 to) | fast_eval.cpp:131
+fast_eval | fk_clear_tier | mut ram -> u64 -> u64 -> () | void FK::clear_tier(Tier* T) | fast_eval.cpp:135
+fast_eval | fk_more_room | mut ram -> u64 -> u64 -> u32 -> () | void FK::more_room(Tier* T, u32 units) | fast_eval.cpp:169
+fast_eval | fk_add_value | mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 | V FK::add_value(Tier* T, u32 w, const u64* q, u32 k) | fast_eval.cpp:184
+fast_eval | fk_find_near | mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 | V FK::find_near(const NearLine* L, u32 h, u32 w, const u64* q, u32 k) | fast_eval.cpp:200
+fast_eval | fk_put_near | mut ram -> u64 -> u32 -> u32 -> () | void FK::put_near(NearLine* L, u32 h, V id) | fast_eval.cpp:209
+fast_eval | block_line | mut ram -> u64 -> u32 -> u32 -> u64 | NearLine* block_line(Tier* T, u32 n, u32 h) | fast_eval.cpp:214
+fast_eval | fk_intern_here | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 | V FK::intern_here(u32 w, const u64* q, u32 k, V newest) | fast_eval.cpp:218
+fast_eval | fk_intern | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 | V FK::intern(u32 w, const u64* q, u32 k, V newest) | fast_eval.cpp:229
+fast_eval | fk_intern_block | mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 | V FK::intern_block(Tier* T, NearLine* L, u32 h, u32 w, const u64* q, u32 k) | fast_eval.cpp:231
+fast_eval | fk_larger_block | mut ram -> u64 -> u64 -> u64 -> bool | bool FK::larger_block(Tier* T, NearLine* L) | fast_eval.cpp:247
+fast_eval | fk_intern_far | mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 | V FK::intern_far(Tier* T, u32 h, u32 w, const u64* q, u32 k) | fast_eval.cpp:266
+fast_eval | fk_put_far | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 | V FK::put_far(Tier* T, u32 i, u32 hbits, V id) | fast_eval.cpp:277
+fast_eval | may_be_native | mut ram -> u32 -> bool | bool may_be_native(u32 name) | fast_eval.cpp:285
+fast_eval | native_op | mut ram -> u32 -> u32 | u32 native_op(u32 name) | fast_eval.cpp:293
+fast_eval | const_hash | mut ram -> u64 -> u32 | u32 const_hash(u64 name_list) | fast_eval.cpp:309
+fast_eval | fk_hash_of | mut ram -> u64 -> u32 -> u32 | u32 FK::hash_of(V v) | fast_eval.cpp:313
+fast_eval | fk_mk_const_miss | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::mk_const_miss(u32 name, u32 list) | fast_eval.cpp:324
+fast_eval | fk_eval_const_miss | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::eval_const_miss(u32 row, u32 sub) | fast_eval.cpp:363
+fast_eval | fk_mk_app | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | V FK::mk_app(V h, const V* as, u32 n) | fast_eval.cpp:372
+fast_eval | fk_mk_app_value | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | V FK::mk_app_value(V h, const V* as, u32 n) | fast_eval.cpp:379
+fast_eval | fk_mk_app_fwd | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | V FK::mk_app_fwd(V h, const V* as, u32 n) | fast_eval.cpp:423
+fast_eval | fk_mk_closure | mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 | V FK::mk_closure(u32 t, u32 row, const V* top, u64 cx) | fast_eval.cpp:434
+fast_eval | fk_mk_nat_bn | mut ram -> u64 -> u64 -> u32 | V FK::mk_nat_bn(const BN* b) | fast_eval.cpp:466
+fast_eval | fk_mk_lit | mut ram -> u64 -> u32 -> u64 -> u32 | V FK::mk_lit(u32 t, const Str* s) | fast_eval.cpp:482
+fast_eval | fk_nat_bn | mut ram -> u64 -> u32 -> u64 | const BN* FK::nat_bn(V v) | fast_eval.cpp:500
+fast_eval | fk_mk_levels | mut ram -> u64 -> u64 -> u32 -> u32 | u32 FK::mk_levels(const Lv* ls, u32 n) | fast_eval.cpp:508
+fast_eval | fk_mk_sub | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 | u32 FK::mk_sub(const u32* pnames, u32 n, u32 list) | fast_eval.cpp:540
+fast_eval | fk_lvl | mut ram -> u64 -> u32 -> u32 -> u32 | Lv FK::lvl(u32 gid, u32 sub) | fast_eval.cpp:563
+fast_eval | fk_lvl_list_miss | mut ram -> u64 -> u64 -> u32 -> u32 | u32 FK::lvl_list_miss(const u32* gl, u32 sub) | fast_eval.cpp:591
+fast_eval | fk_sub_of | mut ram -> u64 -> u32 -> u32 | u32 FK::sub_of(V c) | fast_eval.cpp:607
+fast_eval | fk_frame_width | mut ram -> u64 -> u32 -> u32 | u32 FK::frame_width(u32 row) | fast_eval.cpp:626
+fast_eval | wide_place | mut ram -> u32 -> u32 -> u32 | u32 wide_place(u32 row, u32 mask) | fast_eval.cpp:667
+fast_eval | fk_find_wide | mut ram -> u64 -> u32 -> u64 | FK::RdSlot* FK::find_wide(u32 row) | fast_eval.cpp:671
+fast_eval | fk_forget_reads | mut ram -> u64 -> () | void FK::forget_reads() | fast_eval.cpp:676
+fast_eval | fk_put_wide | mut ram -> u64 -> u64 -> u64 | const FK::RdSlot* FK::put_wide(const FK::RdSlot* s) | fast_eval.cpp:686
+fast_eval | fk_reads_far | mut ram -> u64 -> u32 -> u64 | u64 FK::reads_far(u32 row) | fast_eval.cpp:712
+fast_eval | leave_binder | mut ram -> u64 -> u32 -> () | void leave_binder(u64* m, u32 n) | fast_eval.cpp:720
+fast_eval | link_masks | mut ram -> u64 -> u32 -> () | void link_masks(u64* m, u32 n) | fast_eval.cpp:724
+fast_eval | fk_wide_masks | mut ram -> u64 -> u32 -> u64 | const FK::RdSlot* FK::wide_masks(u32 row) | fast_eval.cpp:731
+fast_eval | fk_wide_reads | mut ram -> u64 -> u32 -> u64 | const FK::RdSlot* FK::wide_reads(u32 row) | fast_eval.cpp:776
+fast_eval | fk_grow_frame | mut ram -> u64 -> u64 -> u64 -> u32 -> u64 | V* FK::grow_frame(const V* top, u64 cx, u32 more) | fast_eval.cpp:849
+fast_eval | fk_open_frame | mut ram -> u64 -> u32 -> u32 -> u64 -> u64 | V* FK::open_frame(V v, u32 more, u64* cx) | fast_eval.cpp:863
+fast_eval | fk_eval_closed_miss | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::eval_closed_miss(u32 row, u32 sub) | fast_eval.cpp:904
+fast_eval | fk_eval_open | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval_open(u32 row, const V* top, u64 cx) | fast_eval.cpp:911
+fast_eval | fk_value | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::value(u32 row, const V* top, u64 cx) | fast_eval.cpp:917
+fast_eval | fast_eval_fk_miss | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::miss<(FK::Kind)0>(u32 row, const V* top, u64 cx) | fast_eval.cpp:921
+fast_eval | fast_eval_row_tag | mut ram -> u32 -> u32 | u32 row_tag(u32 row) | fast_eval.cpp:923
+fast_eval | fk_eval_miss | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval_miss(u32 row, const V* top, u64 cx) | fast_eval.cpp:925
+fast_eval | fk_eval_app | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval_app(u32 row, const V* top, u64 cx) | fast_eval.cpp:948
+fast_eval | fk_value_miss | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 | V FK::value_miss(u32 row, const V* top, u64 cx, FK::Loose* e) | fast_eval.cpp:996
+fast_eval | fk_eval_app_long | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval_app_long(u32 row, const V* top, u64 cx) | fast_eval.cpp:1014
+fast_eval | fk_eval_let | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::eval_let(u32 row, const V* top, u64 cx) | fast_eval.cpp:1031
+fast_eval | fk_eval_call | mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 -> u32 | V FK::eval_call(u32 row, u32 sub, const V* as, u32 n, u32* used) | fast_eval.cpp:1058
+fast_eval | fk_dom_miss | mut ram -> u64 -> u32 -> u32 | V FK::dom_miss(V b) | fast_eval.cpp:1070
+fast_eval | fk_inst | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::inst(V b, V x) | fast_eval.cpp:1080
+fast_eval | fk_large_pages | mut ram -> u64 -> () | void FK::large_pages() | fast_eval.cpp:1098
+fast_eval | fk_init | mut ram -> u64 -> () | void FK::init() | fast_eval.cpp:1105
+fast_eval | fk_start_over | mut ram -> u64 -> () | void FK::start_over() | fast_eval.cpp:1195
+fast_eval | fk_full_caches | mut ram -> u64 -> () | void FK::full_caches() | fast_eval.cpp:1205
+fast_eval | fk_set_places | mut ram -> u64 -> u32 -> () | void FK::set_places(u32 most) | fast_eval.cpp:1213
+fast_eval | fk_clear_open_caches | mut ram -> u64 -> () | void FK::clear_open_caches() | fast_eval.cpp:1218
+fast_eval | fk_clear_closed_caches | mut ram -> u64 -> () | void FK::clear_closed_caches() | fast_eval.cpp:1222
+fast_eval | fk_reset_open | mut ram -> u64 -> () | void FK::reset_open() | fast_eval.cpp:1230
+fast_eval | fk_reset_session | mut ram -> u64 -> () | void FK::reset_session() | fast_eval.cpp:1248
+fast_info | context_ctor | mut ram -> u64 -> () | void Context::Context() | fast_info.cpp:23
+fast_info | tag_of | mut ram -> u32 -> u32 | u32 tag_of(u32 row) | fast_info.cpp:28
+fast_info | fast_info_strip | mut ram -> u32 -> u32 | u32 strip(u32 row) | fast_info.cpp:30
+fast_info | fast_info_safe_decl | mut ram -> u32 -> u64 | const Decl* safe_decl(u32 name) | fast_info.cpp:35
+fast_info | level_class | mut ram -> u32 -> u64 -> u64 -> i32 -> u32 | Class level_class(u32 l, const Decl* of, const u32* ls, int fuel) | fast_info.cpp:44
+fast_info | former_class | mut ram -> u32 -> u32 -> u64 -> u64 -> u32 | Class former_class(u32 type, u32 m, const Decl* of, const u32* ls) | fast_info.cpp:66
+fast_info | type_class | mut ram -> u32 -> u64 -> u32 | Class type_class(u32 row, Context* ctx) | fast_info.cpp:77
+fast_info | may_read | mut ram -> u32 -> u32 -> bool | bool may_read(u32 row, u32 i) | fast_info.cpp:126
+fast_info | read_const_info | mut ram -> u64 -> u64 | u64 read_const_info(const Decl* d) | fast_info.cpp:137
+fast_info | info_table | mut ram -> u64 | u64* info_table() | fast_info.cpp:188
+fast_info | forget_const_info | mut ram -> u64 -> () | void forget_const_info(const Decl* d) | fast_info.cpp:199
+fast_info | forget_const_infos | mut ram -> () | void forget_const_infos() | fast_info.cpp:200
+fast_info | fetch_const_info | mut ram -> u32 -> () | void fetch_const_info(u32 decl) | fast_info.cpp:201
+fast_info | const_info | mut ram -> u64 -> u64 | u64 const_info(const Decl* d) | fast_info.cpp:202
+fast_info | row_is_prop | mut ram -> u32 -> i32 | int row_is_prop(u32 row) | fast_info.cpp:213
+fast_tc | fast_tc_nat_size_in_bytes | mut ram -> u64 -> u64 | u64 nat_size_in_bytes(const BN* b) | fast_tc.cpp:20
+fast_tc | fast_tc_pair_key | mut ram -> u32 -> u32 -> u64 | u64 pair_key(u32 a, u32 b) | fast_tc.cpp:29
+fast_tc | fast_tc_row_tag | mut ram -> u32 -> u32 | u32 row_tag(u32 row) | fast_tc.cpp:32
+fast_tc | fk_ensure_sort | mut ram -> u64 -> u32 -> u32 | V FK::ensure_sort(V t) | fast_tc.cpp:37
+fast_tc | fk_ensure_pi | mut ram -> u64 -> u32 -> u32 | V FK::ensure_pi(V t) | fast_tc.cpp:44
+fast_tc | fk_is_prop | mut ram -> u64 -> u32 -> bool | bool FK::is_prop(V type) | fast_tc.cpp:51
+fast_tc | fk_known_proof | mut ram -> u64 -> u32 -> i32 | int FK::known_proof(V v) | fast_tc.cpp:79
+fast_tc | fk_is_proof | mut ram -> u64 -> u32 -> bool | bool FK::is_proof(V v) | fast_tc.cpp:95
+fast_tc | fk_open_local | mut ram -> u64 -> u32 -> u32 | V FK::open_local(V d) | fast_tc.cpp:103
+fast_tc | fk_close_locals | mut ram -> u64 -> u32 -> () | void FK::close_locals(u32 left) | fast_tc.cpp:112
+fast_tc | fk_const_type | mut ram -> u64 -> u32 -> u32 | V FK::const_type(V c) | fast_tc.cpp:116
+fast_tc | fk_infer_lit | mut ram -> u64 -> u32 -> u32 | V FK::infer_lit(V v) | fast_tc.cpp:123
+fast_tc | fk_type_of_app | mut ram -> u64 -> u32 -> u32 | V FK::type_of_app(V v) | fast_tc.cpp:150
+fast_tc | fk_proj_type | mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 | V FK::proj_type<FK::type_miss<true>(u32, const V*, u64)::<lambda()> >(V stype, u32 sname, u32 idx, (anonymous)* structure) | fast_tc.cpp:190
+fast_tc | fk_proj_type_slow | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 | V FK::proj_type_slow(V type, u32 sname, u32 idx, V s, bool prop_type) | fast_tc.cpp:240
+fast_tc | fk_type_of_miss | mut ram -> u64 -> u32 -> u32 | V FK::type_of_miss(V v) | fast_tc.cpp:267
+fast_tc | fk_type_closed | mut ram -> u64 -> u32 -> u32 -> u32 | V FK::type_closed<true>(u32 row, u32 sub) | fast_tc.cpp:314
+fast_tc | fast_tc_fk_miss_3a | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::miss<(FK::Kind)1>(u32 row, const V* top, u64 cx) | fast_tc.cpp:326
+fast_tc | fast_tc_fk_miss_3b | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::miss<(FK::Kind)2>(u32 row, const V* top, u64 cx) | fast_tc.cpp:327
+fast_tc | fk_type_open | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 | V FK::type_open<true>(u32 row, const V* top, u64 cx, vec::Kept* wait) | fast_tc.cpp:329
+fast_tc | fk_typed | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::typed<false>(u32 row, const V* top, u64 cx) | fast_tc.cpp:334
+fast_tc | fk_type_miss | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_miss<true>(u32 row, const V* top, u64 cx) | fast_tc.cpp:339
+fast_tc | fast_tc_is_eager_reduce | mut ram -> u32 -> bool | bool is_eager_reduce(u32 row) | fast_tc.cpp:362
+fast_tc | fk_type_valued | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> bool -> u32 | V FK::type_valued(u32 row, const V* top, u64 cx, V x, bool all) | fast_tc.cpp:371
+fast_tc | fk_check_type | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 | V FK::check_type(u32 row, const V* top, u64 cx, V* sort) | fast_tc.cpp:383
+fast_tc | fk_check_arg | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 | V FK::check_arg(u32 row, const V* top, u64 cx, u32 dom_row, const V* dtop, u64 dcx, bool need, V known) | fast_tc.cpp:395
+fast_tc | fk_check_lam_arg | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> u32 -> u32 | V FK::check_lam_arg(u32 row, const V* top, u64 cx, u32 dom_row, const V* dtop, u64 dcx, bool need, V known) | fast_tc.cpp:429
+fast_tc | fk_match_arg | mut ram -> u64 -> u32 -> u32 -> u32 -> () | void FK::match_arg(u32 row, V A, V D) | fast_tc.cpp:434
+fast_tc | fk_type_redex | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_redex(u32 row, const V* top, u64 cx) | fast_tc.cpp:451
+fast_tc | fk_type_twice | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 | V FK::type_twice(u32 lam, const V* top, u64 cx, V T) | fast_tc.cpp:469
+fast_tc | fk_type_app | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_app<false>(u32 row, const V* top, u64 cx) | fast_tc.cpp:477
+fast_tc | fk_type_app_call | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_app_call<false>(u32 row, const V* top, u64 cx) | fast_tc.cpp:575
+fast_tc | fast_tc_fk_cached_miss | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 | V FK::cached_miss<(FK::Kind)2>(u32 row, const V* top, u64 cx, FK::Loose* e, const vec::Kept* wait) | fast_tc.cpp:578
+fast_tc | fk_check_dom | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 | V FK::check_dom(u32 row, const V* top, u64 cx, V D) | fast_tc.cpp:597
+fast_tc | fk_type_lam | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_lam<false>(u32 row, const V* top, u64 cx) | fast_tc.cpp:606
+fast_tc | fk_type_pi | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_pi<true>(u32 row, const V* top, u64 cx) | fast_tc.cpp:634
+fast_tc | fk_check_let | mut ram -> u64 -> u32 -> u64 -> u64 -> () | void FK::check_let(u32 row, const V* top, u64 cx) | fast_tc.cpp:679
+fast_tc | fk_simple_step | mut ram -> u64 -> u32 -> bool | bool FK::simple_step(u32 row) | fast_tc.cpp:693
+fast_tc | fk_enter_lets | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | V* FK::enter_lets<false>(u32* row, const V* top, u64* cx) | fast_tc.cpp:714
+fast_tc | fk_type_let | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | V FK::type_let<true>(u32 row, const V* top, u64 cx) | fast_tc.cpp:750
+fast_tc | fk_check_row | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> () | void FK::check_row(u32 row, const V* top, u64 cx, V type) | fast_tc.cpp:758
+fast_tc | fk_check_fun | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> () | void FK::check_fun(u32 row, const V* top, u64 cx, V type) | fast_tc.cpp:775
+fast_tc | fk_def_eq | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq(V a, V b) | fast_tc.cpp:824
+fast_tc | fk_known_eq | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::known_eq(V a, V b) | fast_tc.cpp:832
+fast_tc | fk_put_eq | mut ram -> u64 -> u32 -> u32 -> () | void FK::put_eq(V a, V b) | fast_tc.cpp:838
+fast_tc | fk_same_reads | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool | bool FK::same_reads(u32 ra, const V* ta, u64 ca, u32 rb, const V* tb, u64 cb) | fast_tc.cpp:845
+fast_tc | fk_def_eq_binding | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_binding(V a, V b) | fast_tc.cpp:857
+fast_tc | fk_def_eq_levels | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_levels(u32 l1, u32 l2) | fast_tc.cpp:906
+fast_tc | fast_tc_is_lit_tag | mut ram -> u32 -> bool | bool is_lit_tag(u32 t) | fast_tc.cpp:916
+fast_tc | fk_quick | mut ram -> u64 -> u32 -> u32 -> i32 | int FK::quick(V a, V b) | fast_tc.cpp:918
+fast_tc | fk_def_eq_args | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_args(V a, V b) | fast_tc.cpp:938
+fast_tc | fk_same_call | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::same_call(V a, V b) | fast_tc.cpp:951
+fast_tc | fk_may_reduce | mut ram -> u64 -> u32 -> bool | bool FK::may_reduce(V h) | fast_tc.cpp:964
+fast_tc | fk_def_eq_heads | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_heads(V f, V g) | fast_tc.cpp:975
+fast_tc | fk_def_eq_call | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_call(V a, V b) | fast_tc.cpp:980
+fast_tc | fk_guess_args | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::guess_args(V a, V b) | fast_tc.cpp:986
+fast_tc | fk_guess | mut ram -> u64 -> u64 -> u64 -> u64 -> i32 | int FK::guess<FK::def_eq_offset(V, V)::<lambda()> >(u64 key, u64 budget, (anonymous)* f) | fast_tc.cpp:1015
+fast_tc | fk_probe_call | mut ram -> u64 -> u32 -> u32 -> u64 -> i32 | int FK::probe_call(V a, V b, u64 budget) | fast_tc.cpp:1056
+fast_tc | fk_def_eq_app | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_app(V a, V b) | fast_tc.cpp:1067
+fast_tc | fk_proof_irrel | mut ram -> u64 -> u32 -> u32 -> i32 | int FK::proof_irrel(V a, V b) | fast_tc.cpp:1079
+fast_tc | fk_try_unfold_proj_app | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::try_unfold_proj_app(V e, V* out) | fast_tc.cpp:1090
+fast_tc | fast_tc_compare_hints | mut ram -> u64 -> u64 -> i32 | int compare_hints(const Decl* a, const Decl* b) | fast_tc.cpp:1102
+fast_tc | fk_can_step | mut ram -> u64 -> u32 -> bool | bool FK::can_step(V v) | fast_tc.cpp:1116
+fast_tc | fk_step | mut ram -> u64 -> u32 -> u32 | V FK::step(V v) | fast_tc.cpp:1118
+fast_tc | fk_step_on_budget | mut ram -> u64 -> u32 -> u64 -> u64 -> bool -> i32 | int FK::step_on_budget(V v, V* out, u64 budget, bool far) | fast_tc.cpp:1127
+fast_tc | fk_step_or_settle | mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> bool | bool FK::step_or_settle(V v, V* out, bool far, FK::Unsettled* pair) | fast_tc.cpp:1173
+fast_tc | fk_decide | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::decide(V v, u32 expected) | fast_tc.cpp:1192
+fast_tc | fk_lazy_delta_step | mut ram -> u64 -> u64 -> u64 -> u64 -> u32 | Status FK::lazy_delta_step(V* t_n, V* s_n, FK::Unsettled* pair) | fast_tc.cpp:1202
+fast_tc | fk_is_nat_succ | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::is_nat_succ(V v, V* pred) | fast_tc.cpp:1264
+fast_tc | fk_same_sum | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::same_sum(V nested, V flat) | fast_tc.cpp:1290
+fast_tc | fk_def_eq_offset | mut ram -> u64 -> u32 -> u32 -> i32 | int FK::def_eq_offset(V t, V s) | fast_tc.cpp:1312
+fast_tc | fk_lazy_delta | mut ram -> u64 -> u64 -> u64 -> u64 -> i32 | int FK::lazy_delta(V* t_n, V* s_n, FK::Unsettled pair) | fast_tc.cpp:1325
+fast_tc | fk_lazy_delta_proj | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool | bool FK::lazy_delta_proj(V t_n, V s_n, u32 sname, u32 idx) | fast_tc.cpp:1372
+fast_tc | fk_try_eta_rec | mut ram -> u64 -> u32 -> u32 -> u64 -> bool | bool FK::try_eta_rec(V t, V s, int* res) | fast_tc.cpp:1397
+fast_tc | fk_try_eta | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::try_eta(V t, V s) | fast_tc.cpp:1442
+fast_tc | fk_try_eta_struct | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::try_eta_struct(V t, V s) | fast_tc.cpp:1464
+fast_tc | fk_try_string_lit | mut ram -> u64 -> u32 -> u32 -> i32 | int FK::try_string_lit(V t, V s) | fast_tc.cpp:1511
+fast_tc | fk_is_unit_like | mut ram -> u64 -> u32 -> bool | bool FK::is_unit_like(V t) | fast_tc.cpp:1517
+fast_tc | fk_is_unit_like_core | mut ram -> u64 -> u32 -> bool | bool FK::is_unit_like_core(V t) | fast_tc.cpp:1527
+fast_tc | fk_def_eq_unit_like | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_unit_like(V t, V s) | fast_tc.cpp:1571
+fast_tc | fk_same_result | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::same_result(V t, V s) | fast_tc.cpp:1591
+fast_tc | fk_def_eq_core | mut ram -> u64 -> u32 -> u32 -> bool | bool FK::def_eq_core(V t, V s) | fast_tc.cpp:1599
+fast_tc | fk_check_decl | mut ram -> u64 -> u64 -> bool | bool FK::check_decl(const Decl* d) | fast_tc.cpp:1681
+fast_tc | well_known | mut ram -> u32 -> bool | bool well_known(u32 name) | fast_tc.cpp:1750
+fast_tc | fk_check_block | mut ram -> u64 -> u32 -> bool -> u32 | u32 FK::check_block(u32 task, bool early) | fast_tc.cpp:1771
+fast_whnf | fast_whnf_nat_size_in_bytes | mut ram -> u64 -> u64 | u64 nat_size_in_bytes(const BN* b) | fast_whnf.cpp:8
+fast_whnf | fk_nat_lit_to_ctor | mut ram -> u64 -> u32 -> u32 | V FK::nat_lit_to_ctor(V v) | fast_whnf.cpp:19
+fast_whnf | fk_string_lit_to_ctor | mut ram -> u64 -> u32 -> u32 | V FK::string_lit_to_ctor(V v) | fast_whnf.cpp:29
+fast_whnf | fk_byte_array_lit_data | mut ram -> u64 -> u32 -> u32 | V FK::byte_array_lit_data(V v) | fast_whnf.cpp:54
+fast_whnf | fk_major_induct | mut ram -> u64 -> u64 -> u32 | u32 FK::major_induct(const Decl* rec) | fast_whnf.cpp:74
+fast_whnf | fk_to_ctor_when_k | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 | V FK::to_ctor_when_K(const Decl* induct, u32 nparams, V e) | fast_whnf.cpp:96
+fast_whnf | fk_to_ctor_when_structure | mut ram -> u64 -> u64 -> u64 -> u32 -> u32 | V FK::to_ctor_when_structure(const Decl* induct, const Decl* rec, V e) | fast_whnf.cpp:116
+fast_whnf | fk_nat_translation | mut ram -> u64 -> u32 -> u32 -> u64 -> bool | bool FK::nat_translation(V fn, V a, V* out) | fast_whnf.cpp:154
+fast_whnf | fk_ind_reduce | mut ram -> u64 -> u32 -> bool -> u64 -> bool | bool FK::ind_reduce(V v, bool cheap_proj, V* out) | fast_whnf.cpp:188
+fast_whnf | fk_quot_reduce | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::quot_reduce(V v, V* out) | fast_whnf.cpp:250
+fast_whnf | fk_reduce_rec | mut ram -> u64 -> u32 -> bool -> u64 -> bool | bool FK::reduce_rec(V v, bool cheap_proj, V* out) | fast_whnf.cpp:273
+fast_whnf | fk_reduce_proj_core | mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool | bool FK::reduce_proj_core(V c, u32 sname, u32 idx, V* out) | fast_whnf.cpp:280
+fast_whnf | dropping_second | mut ram -> u64 -> u32 -> u32 | V dropping_second(FK* k, V f) | fast_whnf.cpp:326
+fast_whnf | fk_apply | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | V FK::apply(V f, const V* as, u32 n) | fast_whnf.cpp:359
+fast_whnf | fk_whnf_core_miss | mut ram -> u64 -> u32 -> bool -> u32 | V FK::whnf_core_miss(V v0, bool cheap_proj) | fast_whnf.cpp:403
+fast_whnf | fk_find_field_fn | mut ram -> u64 -> u64 -> () | void FK::find_field_fn(FK::FieldFn* f, const Decl* d) | fast_whnf.cpp:447
+fast_whnf | fk_unfold | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::unfold(V v, V* out) | fast_whnf.cpp:461
+fast_whnf | fk_reduce_nat_op | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::reduce_nat_op(V v, V* out) | fast_whnf.cpp:521
+fast_whnf | fk_whnf | mut ram -> u64 -> u32 -> u32 | V FK::whnf(V v) | fast_whnf.cpp:667
+fast_whnf | fk_find_field_row | mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () | void FK::find_field_row(FK::FieldRow* f, const Decl* d, u32 sname, u32 idx) | fast_whnf.cpp:677
+fast_whnf | fk_read_field | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | V FK::read_field(V s, u32 sname, u32 idx) | fast_whnf.cpp:701
+fast_whnf | fk_reduce_length | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::reduce_length(V v, V* out) | fast_whnf.cpp:747
+fast_whnf | fk_reduce_list | mut ram -> u64 -> u32 -> u64 -> bool | bool FK::reduce_list(V v, V* out) | fast_whnf.cpp:785
+fast_whnf | fk_whnf_miss | mut ram -> u64 -> u32 -> u32 | V FK::whnf_miss(V v) | fast_whnf.cpp:892
+implicit | exportrec_dtor | mut ram -> u64 -> () | void ExportRec::~ExportRec() | implicit.cpp:15
+implicit | exportrec_ctor | mut ram -> u64 -> u64 -> u32 -> u32 -> () | void ExportRec::ExportRec(RStore* s, u32 ne, u32 nl) | implicit.cpp:20
+implicit | exportrec_level | mut ram -> u64 -> u32 -> u32 | u32 ExportRec::level(Lv l) | implicit.cpp:32
+implicit | exportrec_reads | mut ram -> u32 -> u64 | u64 ExportRec::reads(u32 id) | implicit.cpp:50
+implicit | exportrec_row | mut ram -> u64 -> u32 -> u32 | u32 ExportRec::row(E e) | implicit.cpp:56
+implicit | exportrec_recursor | mut ram -> u64 -> u32 -> u64 -> u64 -> () | Decl ExportRec::recursor(u32 task, const Decl* d) | implicit.cpp:107
+implicit | supply_recursors | mut ram -> bool -> bool -> () | void supply_recursors(bool quot_init, bool verbose) | implicit.cpp:129
+level | name_hash | mut ram -> u32 -> u32 -> u64 -> u64 -> u64 | u64 name_hash(u32 pre, u32 len_kind, const u8* s, u64 v) | level.cpp:11
+level | names_reset | mut ram -> u64 -> () | void Names::reset() | level.cpp:16
+level | names_grow | mut ram -> u64 -> () | void Names::grow() | level.cpp:21
+level | names_add | mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 | u32 Names::add(u32 pre, u32 len_kind, const u8* s, u64 v, u64 h) | level.cpp:35
+level | names_str_3 | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 | u32 Names::str(u32 pre, const u8* s, size_t n) | level.cpp:64
+level | names_num | mut ram -> u64 -> u32 -> u64 -> u32 | u32 Names::num(u32 pre, u64 v) | level.cpp:74
+level | names_priv | mut ram -> u64 -> u64 -> u32 | u32 Names::priv(const char* s) | level.cpp:83
+level | names_with_prefix | mut ram -> u64 -> u32 -> u32 -> u32 | u32 Names::with_prefix(u32 pre, u32 like) | level.cpp:93
+level | names_append_after | mut ram -> u64 -> u32 -> u64 -> u32 | u32 Names::append_after(u32 n, const char* suffix) | level.cpp:103
+level | names_append_index_after | mut ram -> u64 -> u32 -> u64 -> u32 | u32 Names::append_index_after(u32 n, u64 idx) | level.cpp:118
+level | names_concat | mut ram -> u64 -> u32 -> u32 -> u32 | u32 Names::concat(u32 a, u32 b) | level.cpp:124
+level | names_replace_prefix | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | u32 Names::replace_prefix(u32 n, u32 prefix, u32 new_prefix) | level.cpp:132
+level | names_is_prefix_of | mut ram -> u64 -> u32 -> u32 -> bool | bool Names::is_prefix_of(u32 a, u32 b) | level.cpp:140
+level | names_cmp | mut ram -> u64 -> u32 -> u32 -> i32 | int Names::cmp(u32 a, u32 b) | level.cpp:148
+level | levels_init | mut ram -> u64 -> u64 -> () | void Levels::init(Names* nm) | level.cpp:183
+level | levels_reset | mut ram -> u64 -> () | void Levels::reset() | level.cpp:192
+level | levels_grow | mut ram -> u64 -> () | void Levels::grow() | level.cpp:212
+level | levels_mk | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | Lv Levels::mk(u32 kind, u32 a, u32 b) | level.cpp:225
+level | levels_import | mut ram -> u64 -> u32 -> u32 | Lv Levels::import(u32 gid) | level.cpp:262
+level | levels_is_explicit | mut ram -> u64 -> u32 -> bool | bool Levels::is_explicit(Lv l) | level.cpp:284
+level | levels_is_not_zero | mut ram -> u64 -> u32 -> bool | bool Levels::is_not_zero(Lv l) | level.cpp:286
+level | levels_normalizes_to_zero | mut ram -> u64 -> u32 -> bool | bool Levels::normalizes_to_zero(Lv l) | level.cpp:296
+level | levels_mk_max | mut ram -> u64 -> u32 -> u32 -> u32 | Lv Levels::mk_max(Lv l1, Lv l2) | level.cpp:306
+level | levels_mk_imax | mut ram -> u64 -> u32 -> u32 -> u32 | Lv Levels::mk_imax(Lv l1, Lv l2) | level.cpp:318
+level | levels_begin_subst | mut ram -> u64 -> u64 -> u64 -> u32 -> () | void Levels::begin_subst(const u32* names_, const Lv* vals, u32 n) | level.cpp:329
+level | levels_subst | mut ram -> u64 -> u32 -> u32 | Lv Levels::subst(Lv l) | level.cpp:340
+level | levels_undef_param | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | u32 Levels::undef_param(Lv l, const u32* ps, u32 n) | level.cpp:378
+level | ctor_rank | mut ram -> u32 -> u32 | u32 ctor_rank(u32 kind) | level.cpp:397
+level | levels_norm_lt | mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> bool | bool Levels::norm_lt(Lv l1, u64 k1, Lv l2, u64 k2) | level.cpp:408
+level | levels_max_args | mut ram -> u64 -> u32 -> bool -> u64 -> () | void Levels::max_args(Lv l, bool normalized, Vec<unsigned int>* out) | level.cpp:430
+level | levels_normalize | mut ram -> u64 -> u32 -> u32 | Lv Levels::normalize(Lv l) | level.cpp:443
+level | levels_normalize_core | mut ram -> u64 -> u32 -> u32 | Lv Levels::normalize_core(Lv l) | level.cpp:452
+level | cnode_ctor | mut ram -> u64 -> () | void CNode::CNode() | level.cpp:514
+level | cnode_dtor | mut ram -> u64 -> () | void CNode::~CNode() | level.cpp:514
+level | cnode_empty | mut ram -> u64 -> bool | bool CNode::empty() | level.cpp:517
+level | centry_ctor | mut ram -> u64 -> () | void CEntry::CEntry() | level.cpp:519
+level | centry_assign | mut ram -> u64 -> u64 -> u64 | CEntry* CEntry::operator=(CEntry*) | level.cpp:519
+level | centry_dtor | mut ram -> u64 -> () | void CEntry::~CEntry() | level.cpp:519
+level | canon_dtor | mut ram -> u64 -> () | void Canon::~Canon() | level.cpp:524
+level | canon_ctor | mut ram -> u64 -> u64 -> () | void Canon::Canon(const Levels* l) | level.cpp:529
+level | canon_cmp_path | mut ram -> u64 -> u64 -> u64 -> i32 | int Canon::cmp_path(const std::vector<unsigned int, std::allocator<unsigned int> >* a, const std::vector<unsigned int, std::allocator<unsigned int> >* b) | level.cpp:531
+level | canon_find | mut ram -> u64 -> u64 -> u64 -> u64 | size_t Canon::find(const std::vector<unsigned int, std::allocator<unsigned int> >* path, bool* found) | level.cpp:540
+level | canon_subset | mut ram -> u64 -> u64 -> u64 -> bool | bool Canon::subset(const std::vector<unsigned int, std::allocator<unsigned int> >* xs, const std::vector<unsigned int, std::allocator<unsigned int> >* ys) | level.cpp:553
+level | canon_ordered_insert | mut ram -> u64 -> u32 -> u64 -> u64 -> bool | bool Canon::ordered_insert(u32 var, const std::vector<unsigned int, std::allocator<unsigned int> >* path, std::vector<unsigned int, std::allocator<unsigned int> >* out) | level.cpp:565
+level | canon_add_var_list | mut ram -> u64 -> u64 -> u32 -> u64 -> () | void Canon::add_var_list(std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >* l, const Names* N, u32 var, u64 k) | level.cpp:578
+level | canon_add_var | mut ram -> u64 -> u32 -> u64 -> u64 -> () | void Canon::add_var(u32 var, u64 k, const std::vector<unsigned int, std::allocator<unsigned int> >* path) | level.cpp:590
+level | canon_add_node | mut ram -> u64 -> u32 -> u64 -> u64 -> () | void Canon::add_node(u32 var, u64 k, const std::vector<unsigned int, std::allocator<unsigned int> >* path) | level.cpp:595
+level | canon_add_const | mut ram -> u64 -> u64 -> u64 -> () | void Canon::add_const(u64 k, const std::vector<unsigned int, std::allocator<unsigned int> >* path) | level.cpp:607
+level | canon_aux_lefts | mut ram -> u64 -> u64 -> u64 -> u64 -> () | void Canon::aux_lefts(size_t from, const std::vector<unsigned int, std::allocator<unsigned int> >* path, u64 k) | level.cpp:626
+level | canon_aux_imax | mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () | void Canon::aux_imax(size_t from, Lv r, const std::vector<unsigned int, std::allocator<unsigned int> >* path, u64 k) | level.cpp:630
+level | canon_aux | mut ram -> u64 -> u32 -> u64 -> u64 -> () | void Canon::aux(Lv l, const std::vector<unsigned int, std::allocator<unsigned int> >* path, u64 k) | level.cpp:663
+level | canon_subsume_vars | mut ram -> u64 -> u64 -> u64 -> u64 -> () | std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> > Canon::subsume_vars(const Names* N, const std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >* xs, const std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >* ys) | level.cpp:694
+level | canon_subsume_by | mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> () | CNode Canon::subsume_by(const Names* N, bool same, CNode n1, const CNode* n2) | level.cpp:717
+level | canon_minimize | mut ram -> u64 -> u64 -> u64 -> u64 -> () | CNode Canon::minimize(const std::vector<unsigned int, std::allocator<unsigned int> >* p1, CNode n1) | level.cpp:727
+level | canon_subsumption | mut ram -> u64 -> () | void Canon::subsumption() | level.cpp:733
+level | canon_normalize | mut ram -> u64 -> u32 -> () | void Canon::normalize(Lv l) | level.cpp:751
+level | canon_equals | mut ram -> u64 -> u64 -> bool | bool Canon::equals(const Canon* o) | level.cpp:756
+level | canon_le | mut ram -> u64 -> u64 -> bool | bool Canon::le(const Canon* o) | level.cpp:771
+level | levels_is_equiv | mut ram -> u64 -> u32 -> u32 -> bool | bool Levels::is_equiv(Lv a, Lv b) | level.cpp:789
+level | levels_geq_go | mut ram -> u64 -> u32 -> u32 -> bool | bool Levels::geq_go(Lv u, Lv w) | level.cpp:804
+level | levels_geq | mut ram -> u64 -> u32 -> u32 -> bool | bool Levels::geq(Lv a, Lv b) | level.cpp:821
+level_h | names_ctor | mut ram -> u64 -> () | void Names::Names() | level.h:19
+level_h | names_dtor | mut ram -> u64 -> () | void Names::~Names() | level.h:19
+level_h | names_ent | mut ram -> u64 -> u32 -> u64 | const NameEnt* Names::ent(u32 id) | level.h:25
+level_h | names_str_2 | mut ram -> u64 -> u32 -> u64 -> u32 | u32 Names::str(u32 pre, const char* s) | level.h:29
+level_h | levels_ctor | mut ram -> u64 -> () | void Levels::Levels() | level.h:61
+level_h | levels_dtor | mut ram -> u64 -> () | void Levels::~Levels() | level.h:61
+level_h | levels_kind | mut ram -> u64 -> u32 -> u32 | u32 Levels::kind(Lv l) | level.h:85
+level_h | levels_has_param | mut ram -> u64 -> u32 -> bool | bool Levels::has_param(Lv l) | level.h:86
+level_h | levels_depth | mut ram -> u64 -> u32 -> u32 | u32 Levels::depth(Lv l) | level.h:87
+level_h | levels_succ | mut ram -> u64 -> u32 -> u32 | Lv Levels::succ(Lv a) | level.h:90
+level_h | levels_param | mut ram -> u64 -> u32 -> u32 | Lv Levels::param(u32 name) | level.h:91
+level_h | levels_base | mut ram -> u64 -> u32 -> u32 | Lv Levels::base(Lv l) | level.h:99
+level_h | levels_offset | mut ram -> u64 -> u32 -> u64 | u64 Levels::offset(Lv l) | level.h:103
+level_h | levels_add_offset | mut ram -> u64 -> u32 -> u64 -> u32 | Lv Levels::add_offset(Lv l, u64 k) | level.h:108
+level_h | levels_instantiate | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 | Lv Levels::instantiate(Lv l, const u32* names_, const Lv* vals, u32 n) | level.h:117
+main | cpuid | mut ram -> u32 -> u32 -> u64 -> () | void cpuid(u32 leaf, u32 part, u32* to) | main.cpp:10
+main | processor | mut ram -> u64 | const char* processor() | main.cpp:16
+main | tell_caches | mut ram -> () | void tell_caches() | main.cpp:30
+main | tell_times | mut ram -> f64 -> i32 -> () | void tell_times(double begun, int threads) | main.cpp:51
+order | stored_decl | mut ram -> u32 -> u64 | const Decl* stored_decl(u32 name) | order.cpp:7
+order | rep_of | mut ram -> u64 -> u32 | u32 rep_of(const Decl* d) | order.cpp:15
+order | decl_p1 | mut ram -> u32 -> u32 | u32 decl_p1(u32 name) | order.cpp:45
+order | max_of | mut ram -> u64 -> u32 | u32 max_of(std::initializer_list<unsigned int> xs) | order.cpp:48
+order | decls_in | mut ram -> u64 -> u32 | u32 decls_in(const Task* T) | order.cpp:55
+order | file_order_is_replayable | mut ram -> i32 -> bool | bool file_order_is_replayable(int threads) | order.cpp:60
+order | depgraph_ctor | mut ram -> u64 -> () | void DepGraph::DepGraph() | order.cpp:176
+order | depgraph_dtor | mut ram -> u64 -> () | void DepGraph::~DepGraph() | order.cpp:176
+order | depgraph_edge | mut ram -> u64 -> u32 -> u32 -> bool -> () | void DepGraph::edge(u32 name, u32 self, bool block) | order.cpp:186
+order | depgraph_consts | mut ram -> u64 -> u32 -> u32 -> bool -> () | void DepGraph::consts(u32 root, u32 self, bool block) | order.cpp:200
+order | depgraph_deps | mut ram -> u64 -> u32 -> () | void DepGraph::deps(u32 node) | order.cpp:236
+order | depgraph_open | mut ram -> u64 -> u32 -> () | void DepGraph::open(u32 node) | order.cpp:259
+order | depgraph_cyclic | mut ram -> u64 -> bool | bool DepGraph::cyclic() | order.cpp:270
+order | blocks_agree | mut ram -> bool | bool blocks_agree() | order.cpp:300
+order | quot_comes_out | mut ram -> bool | bool quot_comes_out() | order.cpp:313
+order | has_cycle | mut ram -> bool | bool has_cycle() | order.cpp:337
+order | record_deps | mut ram -> u32 -> u64 -> () | void record_deps(u32 task, Vec<unsigned int>* reps) | order.cpp:344
+order_h | in_parallel | mut ram -> i32 -> u64 -> u64 -> u64 -> () | void in_parallel<confirm_early(WorkerState*, int)::<lambda(u64, u64)> >(int threads, u64 n, u64 step, (anonymous)* f) | order.h:16
+prelude | prelude_safe_decl | mut ram -> u32 -> u64 | const Decl* safe_decl(u32 name) | prelude.cpp:12
+prelude | prelude_strip | mut ram -> u32 -> u32 | u32 strip(u32 e) | prelude.cpp:23
+prelude | level_value | mut ram -> u32 -> u64 -> i32 -> bool | bool level_value(u32 l, u64* out, int depth) | prelude.cpp:29
+prelude | level_is_param | mut ram -> u32 -> u32 -> bool | bool level_is_param(u32 l, u32 p) | prelude.cpp:51
+prelude | level_is_param_succ | mut ram -> u32 -> u32 -> bool | bool level_is_param_succ(u32 l, u32 p) | prelude.cpp:55
+prelude | g_const0 | mut ram -> u32 -> u32 -> bool | bool g_const0(u32 e, u32 name) | prelude.cpp:60
+prelude | g_const_closed | mut ram -> u32 -> u32 -> u64 -> bool | bool g_const_closed(u32 e, u32 name, u64 v) | prelude.cpp:66
+prelude | g_const_param | mut ram -> u32 -> u32 -> u32 -> bool | bool g_const_param(u32 e, u32 name, u32 p) | prelude.cpp:75
+prelude | g_pi | mut ram -> u32 -> u64 -> u64 -> bool | bool g_pi(u32 e, u32* dom, u32* body) | prelude.cpp:82
+prelude | g_app | mut ram -> u32 -> u64 -> u64 -> bool | bool g_app(u32 e, u32* fn, u32* arg) | prelude.cpp:90
+prelude | g_bvar | mut ram -> u32 -> u32 -> bool | bool g_bvar(u32 e, u32 idx) | prelude.cpp:98
+prelude | g_sort_closed | mut ram -> u32 -> u64 -> bool | bool g_sort_closed(u32 e, u64 v) | prelude.cpp:103
+prelude | g_type_of_param | mut ram -> u32 -> u32 -> bool | bool g_type_of_param(u32 e, u32 p) | prelude.cpp:110
+prelude | ctor_decl | mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 | const Decl* ctor_decl(u32 name, u32 induct, u32 cidx, u32 nparams, u32 nfields, u32 nlp) | prelude.cpp:116
+prelude | induct_decl | mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> u64 | const Decl* induct_decl(u32 name, u32 nlp, u32 nparams, const u32* ctors, u32 nctors) | prelude.cpp:124
+prelude | nat_shape | mut ram -> bool | bool nat_shape() | prelude.cpp:137
+prelude | fn_decl | mut ram -> u32 -> u32 -> u32 -> u32 -> u64 | const Decl* fn_decl(u32 name, u32 a, u32 b, u32 c) | prelude.cpp:150
+prelude | list_shape | mut ram -> bool | bool list_shape() | prelude.cpp:164
+prelude | oflist_shape | mut ram -> bool | bool oflist_shape() | prelude.cpp:191
+prelude | string_shape | mut ram -> bool | bool string_shape() | prelude.cpp:208
+prelude | bytes_shape | mut ram -> bool | bool bytes_shape() | prelude.cpp:223
+prelude | d16_ctor | mut ram -> u64 -> () | void D16::D16() | prelude.cpp:249
+prelude | fingerprints_ctor | mut ram -> u64 -> () | void Fingerprints::Fingerprints() | prelude.cpp:254
+prelude | fingerprints_const_ctor | mut ram -> u64 -> () | void Fingerprints::Const::Const() | prelude.cpp:257
+prelude | fingerprints_dtor | mut ram -> u64 -> () | void Fingerprints::~Fingerprints() | prelude.cpp:274
+prelude | fingerprints_cut | mut ram -> u64 -> bool -> u64 -> () | D16 Fingerprints::cut(Sha256* s, bool odd) | prelude.cpp:283
+prelude | fingerprints_keep | mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () | D16 Fingerprints::keep(GenMap* memo, u32 id, D16 d) | prelude.cpp:291
+prelude | fingerprints_name_dig | mut ram -> u64 -> u32 -> u64 -> () | D16 Fingerprints::name_dig(u32 name) | prelude.cpp:297
+prelude | fingerprints_level_dig | mut ram -> u64 -> u32 -> i32 -> u64 -> () | D16 Fingerprints::level_dig(u32 l, int depth) | prelude.cpp:320
+prelude | fingerprints_want | mut ram -> u64 -> u32 -> () | void Fingerprints::want(u32 name) | prelude.cpp:360
+prelude | fingerprints_memo | mut ram -> u64 -> u32 -> u64 -> () | D16 Fingerprints::memo(u32 e) | prelude.cpp:368
+prelude | fingerprints_expr_dig | mut ram -> u64 -> u32 -> u64 -> () | D16 Fingerprints::expr_dig(u32 root) | prelude.cpp:373
+prelude | fingerprints_constant | mut ram -> u64 -> u32 -> u32 | u32 Fingerprints::constant(u32 name) | prelude.cpp:463
+prelude | fingerprints_run | mut ram -> u64 -> u32 -> u64 -> u64 -> bool | bool Fingerprints::run(u32 root, u8* out, u32* nconsts) | prelude.cpp:544
+prelude | to_hex | mut ram -> u64 -> u64 -> () | void to_hex(const u8* d, char* out) | prelude.cpp:584
+prelude | fingerprint | mut ram -> u64 -> u32 -> u64 -> u64 -> bool | bool fingerprint(Fingerprints* f, u32 name, char* hex, u32* nconsts) | prelude.cpp:593
+prelude | pinned | mut ram -> u64 -> u64 -> bool -> bool | bool pinned(Fingerprints* f, const char* dotted, bool verbose) | prelude.cpp:614
+prelude | prelude_print_closure | mut ram -> u64 -> () | void prelude_print_closure(const char* dotted) | prelude.cpp:626
+prelude | prelude_print_pins | mut ram -> u64 -> () | void prelude_print_pins(const char* label) | prelude.cpp:650
+prelude | equations_ctor | mut ram -> u64 -> () | void Equations::Equations() | prelude.cpp:667
+prelude | equations_dtor | mut ram -> u64 -> () | void Equations::~Equations() | prelude.cpp:667
+prelude | equations_start | mut ram -> u64 -> () | void Equations::start() | prelude.cpp:671
+prelude | equations_c | mut ram -> u64 -> u32 -> u32 | E Equations::c(u32 name) | prelude.cpp:684
+prelude | equations_s | mut ram -> u64 -> u32 -> u32 | E Equations::s(E a) | prelude.cpp:685
+prelude | equations_ap | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E Equations::ap(u32 f, E a, E b) | prelude.cpp:686
+prelude | equations_ap1 | mut ram -> u64 -> u32 -> u32 -> u32 | E Equations::ap1(u32 f, E a) | prelude.cpp:687
+prelude | equations_list_op | mut ram -> u64 -> u64 -> u32 -> u32 | u32 Equations::list_op(const char* path, ListOp op) | prelude.cpp:692
+prelude | equations_list_elem | mut ram -> u64 -> u32 -> u32 -> bool | bool Equations::list_elem(u32 elem, u32 cmp) | prelude.cpp:737
+prelude | equations_list_get | mut ram -> u64 -> u32 -> bool | bool Equations::list_get(u32 name) | prelude.cpp:781
+prelude | equations_eq | mut ram -> u64 -> u32 -> u32 -> bool | bool Equations::eq(E l, E r) | prelude.cpp:811
+prelude | prelude_admit | mut ram -> bool -> () | void prelude_admit(bool verbose) | prelude.cpp:828
+prelude_h | prelude_ctor | mut ram -> u64 -> () | void Prelude::Prelude() | prelude.h:38
+prelude_h | prelude_list_op | mut ram -> u64 -> u32 -> bool | bool Prelude::list_op(u32 name) | prelude.h:53
+prelude_h | prelude_list_arity | mut ram -> u64 -> u32 -> u32 | u32 Prelude::list_arity(u32 name) | prelude.h:57
+prelude_h | prelude_op | mut ram -> u64 -> u32 -> bool | bool Prelude::op(u32 o) | prelude.h:58
+probe_h | probebudget_ctor | mut ram -> u64 -> () | void ProbeBudget::ProbeBudget() | probe.h:16
+probe_h | probebudget_begin | mut ram -> u64 -> u64 -> () | void ProbeBudget::begin(u64 steps) | probe.h:24
+probe_h | probebudget_next | mut ram -> u64 -> u64 -> u64 | u64 ProbeBudget::next(u64 steps) | probe.h:30
+probe_h | probebudget_ended | mut ram -> u64 -> u64 -> () | void ProbeBudget::ended(u64 spent) | probe.h:34
+probe_h | probebudget_ran_out | mut ram -> u64 -> u64 -> () | void ProbeBudget::ran_out(u64 spent) | probe.h:38
+reader_1 | bad | mut ram -> () | void bad() | reader.cpp:40
+reader_1 | odd | mut ram -> () | void odd() | reader.cpp:45
+reader_1 | valid_utf8 | mut ram -> u64 -> u64 -> bool | bool valid_utf8(const u8* s, size_t n) | reader.cpp:55
+reader_1 | keytable_ctor | mut ram -> u64 -> () | void KeyTable::KeyTable() | reader.cpp:132
+reader_1 | key_of | mut ram -> u64 -> u64 -> u8 | Key key_of(const u8* s, size_t n) | reader.cpp:146
+reader_1 | put_field | mut ram -> u64 -> u8 -> () | void put_field<unsigned char, unsigned char>(unsigned char* dst, unsigned char v) | reader.cpp:164
+reader_1 | get_field | mut ram -> u64 -> u8 | unsigned char get_field<unsigned char>(const unsigned char* src) | reader.cpp:167
+reader_1 | copytable_find_or_put | mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u32 | u32 CopyTable::find_or_put<(anonymous namespace)::copy_in_table<11>(u32, u32, const (anonymous namespace)::Parts&)::<lambda(u32)> >(u64 h, u64 near, u32 id, (anonymous)* is) | reader.cpp:199
+reader_1 | stall | mut ram -> bool -> () | void stall(bool) | reader.cpp:267
+reader_1 | stall_chunk | mut ram -> u64 -> () | void stall_chunk(u64) | reader.cpp:268
+reader_1 | row_word | mut ram -> u32 -> u32 | u32 row_word(u32 id) | reader.cpp:271
+reader_1 | wait_for_word | mut ram -> u32 -> () | void wait_for_word(u32 q) | reader.cpp:279
+reader_1 | complete | mut ram -> u32 -> u32 | u32 complete(u32 q) | reader.cpp:282
+reader_1 | class_of | mut ram -> u32 -> u32 -> u32 | u32 class_of(u32 id, u32 w) | reader.cpp:291
+reader_1 | is_class | mut ram -> u32 -> u32 -> bool | bool is_class(u32 id, u32 cls) | reader.cpp:296
+reader_1 | mask_of | mut ram -> u32 -> u64 | u64 mask_of(u32 id) | reader.cpp:300
+reader_1 | same_row | mut ram -> u32 -> u64 -> bool | bool same_row<11>(u32 q, const Parts* p) | reader.cpp:330
+reader_1 | parts_mark | mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 | u32 parts_mark<long unsigned int>(u32 tag, u32 ca, u32 cb, u32 cc, u32 inner, long unsigned int x, long unsigned int y) | reader.cpp:360
+reader_1 | make_link | mut ram -> u32 -> u32 -> u32 -> u32 | u32 make_link(u32 hang, u32 id, u32 mark) | reader.cpp:377
+reader_1 | in_reach | mut ram -> u32 -> u32 -> bool | bool in_reach(u32 hang, u32 id) | reader.cpp:379
+reader_1 | linked_row | mut ram -> u32 -> u32 -> u32 | u32 linked_row(u32 hang, u32 link) | reader.cpp:380
+reader_1 | same_mark | mut ram -> u32 -> u32 -> bool | bool same_mark(u32 x, u32 y) | reader.cpp:381
+reader_1 | copy_in_table | mut ram -> u32 -> u32 -> u64 -> u32 | u32 copy_in_table<11>(u32 id, u32 hang, const Parts* p) | reader.cpp:383
+reader_1 | copy_of | mut ram -> u32 -> u32 -> u64 -> u32 | u32 copy_of<11>(u32 id, u32 hang, const Parts* p) | reader.cpp:400
+reader_1 | newest | mut ram -> u32 -> u32 -> u32 | u32 newest(u32 a, u32 b) | reader.cpp:416
+reader_1 | set_field | mut ram -> u64 -> u32 -> u32 -> () | void set_field<true>(u32* dst, u32 was, u32 v) | reader.cpp:427
+reader_1 | finish_row | mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool | bool finish_row<false>(u32 id, u32 w, u32 a, u32 b, u32 c) | reader.cpp:446
+reader_1 | finish_other | mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool | bool finish_other<false>(u32 id, u32 w, u32 a, u32 b, u32 c) | reader.cpp:560
+reader_1 | same_order | mut ram -> u32 -> u32 -> u32 -> u32 -> bool | bool same_order(u32 x, u32 y, u32 p, u32 q) | reader.cpp:570
+reader_1 | word_in | mut ram -> u64 -> u32 -> u32 | u32 word_in(const Rows nodes, u32 id) | reader.cpp:578
+reader_1 | class_in | mut ram -> u64 -> u32 -> u32 -> u32 | u32 class_in(const Rows nodes, u32 id, u32 w) | reader.cpp:579
+reader_1 | parts_of | mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> () | Parts parts_of<5>(u32 ca, u32 cb, u32 x, u32 y) | reader.cpp:586
+reader_1 | same_far | mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool | bool same_far<5>(u32 q, u32 ca, u32 cb, u32 x, u32 y) | reader.cpp:589
+reader_1 | in_table | mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 | u32 in_table<5>(u32 id, u32 hang, u32 ca, u32 cb, u32 x, u32 y) | reader.cpp:592
+reader_1 | same_in | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool | bool same_in<5>(const Rows nodes, u32 q, u32 ca, u32 cb, u32 x, u32 y) | reader.cpp:596
+reader_1 | copy_in | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 | u32 copy_in<5>(const Rows nodes, u32 id, u32 ca, u32 cb, u32 x, u32 y) | reader.cpp:607
+reader_1 | finish_in | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () | void finish_in<5, true>(const Rows nodes, Row* n, u32 id, u32 a, u32 b, u32 v, u32 w) | reader.cpp:633
+reader_1 | finish | mut ram -> u64 -> u32 -> bool | bool finish<true>(const Rows nodes, u32 id) | reader.cpp:648
+reader_1 | finish_list | mut ram -> u64 -> u32 -> u64 -> () | void finish_list<(anonymous namespace)::Reader::settle(Vec<unsigned int>&)::<lambda(u32)> >(const u32* list, u32 n, (anonymous)* rest) | reader.cpp:667
+reader_1 | name_key_hash | mut ram -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 | u64 name_key_hash(u32 pre, u32 kind, const u8* s, size_t n, u64 num) | reader.cpp:683
+reader_1 | name_ent_hash | mut ram -> u64 -> u64 | u64 name_ent_hash(const NameEnt* en) | reader.cpp:687
+reader_1 | name_mark | mut ram -> u64 -> u32 -> u64 | u64 name_mark(u64 h, u32 id) | reader.cpp:690
+reader_1 | name_ent_eq | mut ram -> u64 -> u64 -> bool | bool name_ent_eq(const NameEnt* x, const NameEnt* y) | reader.cpp:691
+reader_1 | chunk_ctor | mut ram -> u64 -> () | void Chunk::Chunk() | reader.cpp:714
+reader_1 | chunk_dtor | mut ram -> u64 -> () | void Chunk::~Chunk() | reader.cpp:714
+reader_1 | worker_ctor | mut ram -> u64 -> () | void Worker::Worker() | reader.cpp:801
+reader_1 | worker_cap | mut ram -> u64 -> i32 -> u32 | u32 Worker::cap(int kind) | reader.cpp:817
+reader_1 | worker_beyond | mut ram -> u64 -> i32 -> () | void Worker::beyond(int kind) | reader.cpp:821
+reader_1 | worker_ref | mut ram -> u64 -> i32 -> u64 -> () | void Worker::ref(int kind, u64 id) | reader.cpp:825
+reader_1 | worker_ref_slow | mut ram -> u64 -> i32 -> u64 -> () | void Worker::ref_slow(int kind, u64 id) | reader.cpp:829
+reader_1 | worker_define | mut ram -> u64 -> i32 -> u64 -> () | void Worker::define(int kind, u64 id) | reader.cpp:834
+reader_1 | worker_more | mut ram -> u64 -> i32 -> u64 -> () | void Worker::more(int kind, u64 id) | reader.cpp:842
+reader_1 | worker_define_slow | mut ram -> u64 -> i32 -> u64 -> () | void Worker::define_slow(int kind, u64 id) | reader.cpp:847
+reader_3 | worker_claim | mut ram -> u64 -> u32 -> () | void Worker::claim(u32 row) | reader.cpp:878
+reader_3 | worker_look_around | mut ram -> u64 -> u32 -> bool -> u32 | u32 Worker::look_around(u32 row, bool begins) | reader.cpp:879
+reader_1 | worker_keep_list | mut ram -> u64 -> u64 -> u64 -> u64 | const u32* Worker::keep_list(const u32* v, size_t n) | reader.cpp:881
+reader_1 | worker_keep_once | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 | const u32* Worker::keep_once(const ListTable* table, const u32* us, size_t n) | reader.cpp:889
+reader_1 | worker_keep_str | mut ram -> u64 -> u64 -> u64 -> u64 | const Str* Worker::keep_str(const u8* s, size_t n) | reader.cpp:904
+reader_1 | worker_put | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () | void Worker::put(u64 ie, u32 w, u32 a, u32 b, u32 c) | reader.cpp:918
+reader_1 | worker_finish_rows | mut ram -> u64 -> () | void Worker::finish_rows() | reader.cpp:932
+reader_1 | worker_put_parts | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () | void Worker::put_parts(u64 ie, u32 tag, u32 flags, u32 a, u32 b, u32 c) | reader.cpp:943
+reader_1 | worker_put_ptr | mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () | void Worker::put_ptr(u64 ie, u32 w, void* p, u32 c) | reader.cpp:950
+reader_1 | worker_put_const | mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () | void Worker::put_const(u64 ie, u32 name, const u32* us, size_t n) | reader.cpp:954
+reader_1 | worker_put_nat | mut ram -> u64 -> u64 -> u64 -> u64 -> () | void Worker::put_nat(u64 ie, const u8* digits, size_t n) | reader.cpp:960
+reader_1 | worker_index_later | mut ram -> u64 -> u32 -> u64 -> () | void Worker::index_later(u32 id, u64 h) | reader.cpp:986
+reader_1 | worker_index_names | mut ram -> u64 -> () | void Worker::index_names() | reader.cpp:993
+reader_1 | worker_put_name | mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () | void Worker::put_name(u64 in, u32 pre, const u8* s, size_t n) | reader.cpp:1011
+reader_1 | worker_put_name_num | mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () | void Worker::put_name_num(u64 in, u32 pre, const u8* digits, size_t n) | reader.cpp:1021
+reader_1 | worker_put_level | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () | void Worker::put_level(u64 il, u32 kind, u32 a, u32 b) | reader.cpp:1039
+reader_1 | worker_level_attrs | mut ram -> u32 -> u32 -> u32 -> u8 | u8 Worker::level_attrs(u32 kind, u32 a, u32 b) | reader.cpp:1048
+reader_3 | worker_fast_line | mut ram -> u64 -> u64 -> bool | bool Worker::fast_line(const u8** pp) | reader.cpp:1061
+reader_3 | worker_fast_ids | mut ram -> u64 -> u64 -> u64 -> bool | bool Worker::fast_ids(const u8** p, u32* n) | reader.cpp:1062
+reader_3 | worker_fast_decl | mut ram -> u64 -> u64 -> bool | bool Worker::fast_decl(const u8** pp) | reader.cpp:1063
+reader_1 | worker_at | mut ram -> u64 -> u8 | u8 Worker::at() | reader.cpp:1076
+reader_1 | worker_ws | mut ram -> u64 -> () | void Worker::ws() | reader.cpp:1077
+reader_1 | worker_expect | mut ram -> u64 -> u8 -> () | void Worker::expect(u8 c) | reader.cpp:1080
+reader_1 | worker_nat_digits | mut ram -> u64 -> u64 -> u64 -> () | void Worker::nat_digits(const u8** ds, size_t* dn) | reader.cpp:1087
+reader_1 | worker_nat | mut ram -> u64 -> u64 | u64 Worker::nat() | reader.cpp:1107
+reader_1 | worker_nat32 | mut ram -> u64 -> u32 | u32 Worker::nat32() | reader.cpp:1116
+reader_1 | worker_nat_mod32 | mut ram -> u64 -> u32 | u32 Worker::nat_mod32() | reader.cpp:1120
+reader_1 | worker_idref | mut ram -> u64 -> i32 -> u32 | u32 Worker::idref(int kind) | reader.cpp:1128
+reader_1 | worker_boolean | mut ram -> u64 -> bool | bool Worker::boolean() | reader.cpp:1133
+reader_1 | worker_str_close | mut ram -> u64 -> u64 -> u64 | const u8* Worker::str_close(const u8* s) | reader.cpp:1140
+reader_1 | worker_hexval | mut ram -> u8 -> i32 | int Worker::hexval(u8 c) | reader.cpp:1154
+reader_1 | worker_hex4 | mut ram -> u64 -> u64 -> i32 | int Worker::hex4(const u8* s, const u8* lim) | reader.cpp:1160
+reader_1 | worker_push_utf8 | mut ram -> u64 -> u32 -> () | void Worker::push_utf8(u32 c) | reader.cpp:1170
+reader_1 | worker_unescape | mut ram -> u64 -> u64 -> u64 -> bool | bool Worker::unescape(const u8* s, const u8* t) | reader.cpp:1189
+reader_1 | worker_string | mut ram -> u64 -> u64 -> u64 -> () | void Worker::string(const u8** s, size_t* n) | reader.cpp:1237
+reader_1 | worker_string_is | mut ram -> u64 -> u64 -> u64 -> u64 -> bool | bool Worker::string_is(const u8* s, size_t n, const char* lit) | reader.cpp:1252
+reader_1 | worker_key | mut ram -> u64 -> u8 | Key Worker::key() | reader.cpp:1259
+reader_1 | worker_members | mut ram -> u64 -> u64 -> () | void Worker::members<(anonymous namespace)::header_format((anonymous namespace)::Worker&, const u8*, const u8*)::<lambda((anonymous namespace)::Key)> >((anonymous)* f) | reader.cpp:1278
+reader_1 | worker_elements | mut ram -> u64 -> u64 -> () | void Worker::elements<(anonymous namespace)::Worker::decl_inductive()::<lambda((anonymous namespace)::Key)>::<lambda()> >((anonymous)* f) | reader.cpp:1304
+reader_1 | worker_id_list | mut ram -> u64 -> i32 -> u64 | size_t Worker::id_list(int kind) | reader.cpp:1328
+reader_1 | worker_once | mut ram -> u64 -> u64 -> u32 -> () | void Worker::once(u32* seen, u32 bit) | reader.cpp:1337
+reader_1 | worker_new_key | mut ram -> u64 -> u32 -> u64 -> u64 -> () | void Worker::new_key(u32 first, const u8* s, size_t n) | reader.cpp:1346
+reader_1 | worker_skip_value | mut ram -> u64 -> () | void Worker::skip_value() | reader.cpp:1352
+reader_1 | worker_binder_info_value | mut ram -> u64 -> u32 | u32 Worker::binder_info_value() | reader.cpp:1416
+reader_1 | worker_hold | mut ram -> u64 -> u64 -> () | void Worker::hold(Worker::Parsed* r) | reader.cpp:1441
+reader_1 | worker_name_str | mut ram -> u64 -> u64 -> () | void Worker::name_str(Worker::Parsed* r) | reader.cpp:1447
+reader_1 | worker_name_num | mut ram -> u64 -> u64 -> () | void Worker::name_num(Worker::Parsed* r) | reader.cpp:1459
+reader_1 | worker_expr_app | mut ram -> u64 -> u64 -> () | void Worker::expr_app(Worker::Parsed* r) | reader.cpp:1471
+reader_1 | worker_expr_binder | mut ram -> u64 -> u64 -> u32 -> () | void Worker::expr_binder(Worker::Parsed* r, u32 tag) | reader.cpp:1483
+reader_1 | worker_expr_let | mut ram -> u64 -> u64 -> () | void Worker::expr_let(Worker::Parsed* r) | reader.cpp:1498
+reader_1 | worker_expr_const | mut ram -> u64 -> u64 -> () | void Worker::expr_const(Worker::Parsed* r) | reader.cpp:1513
+reader_1 | worker_expr_proj | mut ram -> u64 -> u64 -> () | void Worker::expr_proj(Worker::Parsed* r) | reader.cpp:1526
+reader_1 | worker_expr_mdata | mut ram -> u64 -> u64 -> () | void Worker::expr_mdata(Worker::Parsed* r) | reader.cpp:1539
+reader_1 | worker_d_ctor | mut ram -> u64 -> () | void Worker::D::D() | reader.cpp:1565
+reader_1 | worker_common | mut ram -> u64 -> u64 -> u8 -> bool | bool Worker::common(Worker::D* x, Key k) | reader.cpp:1578
+reader_1 | worker_finish_lps | mut ram -> u64 -> u64 -> () | void Worker::finish_lps(Worker::D* x) | reader.cpp:1589
+reader_1 | worker_hints | mut ram -> u64 -> u64 -> () | void Worker::hints(Worker::D* x) | reader.cpp:1593
+reader_1 | worker_decl_axiom | mut ram -> u64 -> () | void Worker::decl_axiom() | reader.cpp:1623
+reader_1 | worker_decl_def | mut ram -> u64 -> () | void Worker::decl_def() | reader.cpp:1636
+reader_1 | worker_decl_thm | mut ram -> u64 -> () | void Worker::decl_thm() | reader.cpp:1663
+reader_1 | worker_decl_opaque | mut ram -> u64 -> () | void Worker::decl_opaque() | reader.cpp:1678
+reader_1 | worker_decl_quot | mut ram -> u64 -> () | void Worker::decl_quot() | reader.cpp:1695
+reader_1 | worker_ind_type | mut ram -> u64 -> () | void Worker::ind_type() | reader.cpp:1719
+reader_1 | worker_ind_ctor | mut ram -> u64 -> () | void Worker::ind_ctor() | reader.cpp:1781
+reader_1 | worker_rec_rule | mut ram -> u64 -> () | void Worker::rec_rule() | reader.cpp:1800
+reader_2 | worker_ind_rec | mut ram -> u64 -> () | void Worker::ind_rec() | reader.cpp:1814
+reader_2 | worker_decl_inductive | mut ram -> u64 -> () | void Worker::decl_inductive() | reader.cpp:1854
+reader_2 | worker_emit_single | mut ram -> u64 -> u64 -> () | void Worker::emit_single(Decl* d) | reader.cpp:1898
+reader_2 | worker_general_line | mut ram -> u64 -> u64 -> u64 -> bool | bool Worker::general_line(const u8* b, const u8* end) | reader.cpp:1912
+reader_2 | worker_parse | mut ram -> u64 -> u64 -> u64 -> bool -> () | void Worker::parse(const u8* begin, const u8* limit, bool first_chunk) | reader.cpp:2064
+reader_2 | eq_lit | mut ram -> u64 -> bool | bool eq_lit<(anonymous namespace)::Lit{u64 [4]{687485, 0, 0, 0}, u64 [4]{16777215, 0, 0, 0}, 3}>(const u8* p) | reader.cpp:2103
+reader_2 | eight_digits | mut ram -> u64 -> u32 | u32 eight_digits(u64 x) | reader.cpp:2123
+reader_2 | fast_num | mut ram -> u64 -> u64 -> bool | bool fast_num(const u8** p, u32* out) | reader.cpp:2131
+reader_2 | fast_binfo | mut ram -> u64 -> u64 -> bool | bool fast_binfo(const u8** p, u32* bi) | reader.cpp:2157
+reader_2 | looks_like_31 | mut ram -> u64 -> u64 -> bool | bool looks_like_31(const u8* b, const u8* end) | reader.cpp:2706
+reader_2 | header_format | mut ram -> u64 -> u64 -> u64 -> i32 | int header_format(Worker* w, const u8* b, const u8* end) | reader.cpp:2714
+reader_2 | name_index_insert | mut ram -> u32 -> u32 | u32 name_index_insert(u32 id) | reader.cpp:2811
+reader_2 | make_name_index | mut ram -> u64 -> () | void make_name_index(u64 n) | reader.cpp:2814
+reader_2 | name_wellknown | mut ram -> u32 -> bool -> () | void name_wellknown(u32 base, bool all_read) | reader.cpp:2825
+reader_2 | add_wellknown_names | mut ram -> () | void add_wellknown_names() | reader.cpp:2864
+reader_2 | run_parallel | mut ram -> i32 -> u64 -> () | void run_parallel<read_export(char const*, int, bool, const Meanwhile*)::<lambda(int)> >(int threads, (anonymous)* f) | reader.cpp:2870
+reader_2 | name_stands | mut ram -> u32 -> bool | bool name_stands(u32 id) | reader.cpp:2884
+reader_2 | find_name_str | mut ram -> u32 -> u64 -> u64 -> u32 | u32 find_name_str(u32 pre, const u8* s, size_t len) | reader.cpp:2886
+reader_2 | find_name_num | mut ram -> u32 -> u64 -> u32 | u32 find_name_num(u32 pre, u64 v) | reader.cpp:2898
+reader_2 | find_wellknown_names | mut ram -> () | void find_wellknown_names() | reader.cpp:2911
+reader_2 | export_let_name | mut ram -> u32 -> u32 | u32 export_let_name(u32 gid) | reader.cpp:2913
+reader_2 | find_name_path | mut ram -> u64 -> u32 | u32 find_name_path(const char* dotted) | reader.cpp:2928
+reader_2 | name_eq_content | mut ram -> u32 -> u32 -> bool | bool name_eq_content(u32 a, u32 b) | reader.cpp:2944
+reader_2 | name_to_string | mut ram -> u32 -> u64 | char* name_to_string(u32 id) | reader.cpp:2961
+reader_2 | settle_row | mut ram -> u32 -> u64 -> () | void settle_row(u32 root, Vec<unsigned int>* stack) | reader.cpp:2994
+reader_2 | claim_step | mut ram -> u32 | u32 claim_step() | reader.cpp:3028
+reader_2 | spare_ctor | mut ram -> u64 -> u64 -> u64 -> () | void Spare::Spare(u8* p, size_t bytes) | reader.cpp:3045
+reader_2 | feed_ctor | mut ram -> u64 -> () | void Feed::Feed() | reader.cpp:3066
+reader_2 | feed_dtor | mut ram -> u64 -> () | void Feed::~Feed() | reader.cpp:3066
+reader_2 | feed_slot_ctor | mut ram -> u64 -> () | void Feed::Slot::Slot() | reader.cpp:3072
+reader_2 | feed_slot | mut ram -> u64 -> u64 -> u64 | Feed::Slot* Feed::slot(u64 chunk) | reader.cpp:3096
+reader_2 | feed_open | mut ram -> u64 -> u64 -> i32 -> u64 -> () | void Feed::open(const char* path, int fd_, u64 size_) | reader.cpp:3098
+reader_2 | feed_partly_there | mut ram -> u64 -> i32 -> u64 -> () | void Feed::partly_there(int file, u64 bytes) | reader.cpp:3135
+reader_2 | feed_in_memory | mut ram -> u64 -> u64 -> u64 -> u64 | size_t Feed::in_memory(u64 from, size_t want) | reader.cpp:3141
+reader_2 | feed_read | mut ram -> u64 -> u64 -> u64 -> () | void Feed::read(u64 chunk, Feed::Slot* s) | reader.cpp:3156
+reader_2 | feed_read_ahead | mut ram -> u64 -> () | void Feed::read_ahead() | reader.cpp:3197
+reader_2 | feed_take | mut ram -> u64 -> u64 | u64 Feed::take() | reader.cpp:3219
+reader_2 | feed_many_here | mut ram -> u64 -> u64 -> bool | bool Feed::many_here(u64 many) | reader.cpp:3229
+reader_2 | feed_give_back | mut ram -> u64 -> u64 -> () | void Feed::give_back(u64 chunk) | reader.cpp:3235
+reader_2 | feed_wake | mut ram -> u64 -> () | void Feed::wake() | reader.cpp:3260
+reader_2 | feed_close | mut ram -> u64 -> () | void Feed::close() | reader.cpp:3266
+reader_2 | reader_ctor | mut ram -> u64 -> () | void Reader::Reader() | reader.cpp:3277
+reader_2 | reader_dtor | mut ram -> u64 -> () | void Reader::~Reader() | reader.cpp:3277
+reader_2 | reader_is_next | mut ram -> u64 -> u64 -> u8 -> bool | bool Reader::is_next(const std::atomic<long unsigned int>* count, u8 state) | reader.cpp:3294
+reader_2 | reader_fit | mut ram -> u64 -> () | void Reader::fit() | reader.cpp:3307
+reader_2 | reader_settle | mut ram -> u64 -> u64 -> () | void Reader::settle(Vec<unsigned int>* stack) | reader.cpp:3347
+reader_2 | reader_fill | mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 | size_t Reader::fill(Worker* w, u64 off, size_t want, size_t keep) | reader.cpp:3361
+reader_2 | reader_pieces_ctor | mut ram -> u64 -> () | void Reader::Pieces::Pieces() | reader.cpp:3381
+reader_2 | reader_pieces_dtor | mut ram -> u64 -> () | void Reader::Pieces::~Pieces() | reader.cpp:3381
+reader_2 | reader_pieces_add | mut ram -> u64 -> u64 -> u64 -> () | void Reader::Pieces::add(void* p, size_t bytes) | reader.cpp:3386
+reader_2 | reader_pieces_make_one | mut ram -> u64 -> bool | bool Reader::Pieces::make_one() | reader.cpp:3395
+reader_2 | reader_pieces_wait | mut ram -> u64 -> u64 -> () | void Reader::Pieces::wait(u64 count) | reader.cpp:3404
+reader_2 | reader_pieces_for | mut ram -> u64 -> u64 -> u64 -> u64 | u64 Reader::pieces_for(u64 ci, u64 more) | reader.cpp:3421
+reader_2 | reader_plan_memory | mut ram -> u64 -> u64 -> () | void Reader::plan_memory(Worker* w) | reader.cpp:3425
+reader_2 | reader_on_disk | mut ram -> u64 -> bool | bool Reader::on_disk() | reader.cpp:3469
+reader_2 | reader_most_lets | mut ram -> u64 -> u64 | u64 Reader::most_lets() | reader.cpp:3523
+reader_2 | reader_most_crefs | mut ram -> u64 -> u64 | u64 Reader::most_crefs() | reader.cpp:3524
+reader_2 | reader_open_cold | mut ram -> u64 -> u64 -> () | void Reader::open_cold(const char* path) | reader.cpp:3525
+reader_2 | reader_begin_checking | mut ram -> u64 -> u64 -> () | void Reader::begin_checking(const Meanwhile* m) | reader.cpp:3540
+reader_2 | reader_place | mut ram -> u64 -> () | void Reader::place() | reader.cpp:3588
+reader_2 | reader_check_some | mut ram -> u64 -> u32 -> bool | bool Reader::check_some(u32 t) | reader.cpp:3599
+reader_3 | reader_may_go_on_checking | mut ram -> u64 -> bool | bool Reader::may_go_on_checking() | reader.cpp:3610
+reader_3 | reader_look_at_machine | mut ram -> u64 -> () | void Reader::look_at_machine() | reader.cpp:3617
+reader_3 | reader_work_cold | mut ram -> u64 -> u32 -> () | void Reader::work_cold(u32 t) | reader.cpp:3625
+reader_3 | reader_work | mut ram -> u64 -> u32 -> () | void Reader::work(u32 t) | reader.cpp:3657
+reader_3 | reader_parse_chunk | mut ram -> u64 -> u64 -> u64 -> u64 -> () | void Reader::parse_chunk(Worker* w, u64 ci, const Feed::Slot* held) | reader.cpp:3671
+reader_3 | done_dtor | mut ram -> u64 -> () | void Done::~Done() | reader.cpp:3680
+reader_3 | read_export | mut ram -> u64 -> i32 -> bool -> u64 -> i32 | int read_export(const char* path, int threads, bool verbose, const Meanwhile* meanwhile) | reader.cpp:3825
+reader_3 | store_digest | mut ram -> u64 -> () | void store_digest(u64* out) | reader.cpp:4178
+ref_h | fvardecl_ctor | mut ram -> u64 -> () | void FVarDecl::FVarDecl() | ref.h:15
+ref_h | rstore_ctor | mut ram -> u64 -> () | void RStore::RStore() | ref.h:40
+ref_h | rstore_dtor | mut ram -> u64 -> () | void RStore::~RStore() | ref.h:40
+ref_h | rstore_word | mut ram -> u64 -> u32 -> u32 | u32 RStore::word(E e) | ref.h:83
+ref_h | rstore_tag | mut ram -> u64 -> u32 -> u32 | u32 RStore::tag(E e) | ref.h:87
+ref_h | rstore_lbr | mut ram -> u64 -> u32 -> u32 | u32 RStore::lbr(E e) | ref.h:88
+ref_h | rstore_has_loose_bvars | mut ram -> u64 -> u32 -> bool | bool RStore::has_loose_bvars(E e) | ref.h:89
+ref_h | rstore_has_lparam | mut ram -> u64 -> u32 -> bool | bool RStore::has_lparam(E e) | ref.h:90
+ref_h | rstore_has_fvar | mut ram -> u64 -> u32 -> bool | bool RStore::has_fvar(E e) | ref.h:91
+ref_h | rstore_of | mut ram -> u64 -> u32 -> u32 -> u64 | const Node* RStore::of(E e, u32 t) | ref.h:92
+ref_h | rstore_of_binder | mut ram -> u64 -> u32 -> u64 | const Node* RStore::of_binder(E e) | ref.h:96
+ref_h | rstore_key | mut ram -> u64 -> u32 -> u32 | u32 RStore::key(E e) | ref.h:101
+ref_h | rstore_eq | mut ram -> u64 -> u32 -> u32 -> bool | bool RStore::eq(E a, E b) | ref.h:102
+ref_h | rstore_is_app | mut ram -> u64 -> u32 -> bool | bool RStore::is_app(E e) | ref.h:103
+ref_h | rstore_app_fn | mut ram -> u64 -> u32 -> u32 | E RStore::app_fn(E e) | ref.h:104
+ref_h | rstore_app_arg | mut ram -> u64 -> u32 -> u32 | E RStore::app_arg(E e) | ref.h:105
+ref_h | rstore_bind_dom | mut ram -> u64 -> u32 -> u32 | E RStore::bind_dom(E e) | ref.h:106
+ref_h | rstore_bind_body | mut ram -> u64 -> u32 -> u32 | E RStore::bind_body(E e) | ref.h:107
+ref_h | rstore_bind_ni | mut ram -> u64 -> u32 -> u32 | u32 RStore::bind_ni(E e) | ref.h:108
+ref_h | rstore_const_name | mut ram -> u64 -> u32 -> u32 | u32 RStore::const_name(E e) | ref.h:109
+ref_h | rstore_const_lvls | mut ram -> u64 -> u32 -> u64 | const u32* RStore::const_lvls(E e) | ref.h:110
+ref_h | rstore_sort_level | mut ram -> u64 -> u32 -> u32 | Lv RStore::sort_level(E e) | ref.h:111
+ref_h | rstore_is_const | mut ram -> u64 -> u32 -> u32 -> bool | bool RStore::is_const(E e, u32 name) | ref.h:112
+ref_h | rstore_is_const0 | mut ram -> u64 -> u32 -> u32 -> bool | bool RStore::is_const0(E e, u32 name) | ref.h:113
+ref_h | rstore_get_app_fn | mut ram -> u64 -> u32 -> u32 | E RStore::get_app_fn(E e) | ref.h:114
+ref_h | rstore_get_app_num_args | mut ram -> u64 -> u32 -> u32 | u32 RStore::get_app_num_args(E e) | ref.h:118
+ref_h | rstore_is_nat_lit | mut ram -> u64 -> u32 -> bool | bool RStore::is_nat_lit(E e) | ref.h:128
+ref_h | rstore_nat_is_small | mut ram -> u64 -> u32 -> bool | bool RStore::nat_is_small(E e) | ref.h:129
+ref_h | rstore_nat_small | mut ram -> u64 -> u32 -> u64 | u64 RStore::nat_small(E e) | ref.h:130
+ref_h | rstore_nat_big | mut ram -> u64 -> u32 -> u64 | const BN* RStore::nat_big(E e) | ref.h:134
+ref_h | rstore_str_value | mut ram -> u64 -> u32 -> u64 | const Str* RStore::str_value(E e) | ref.h:140
+ref_h | rstore_mk_lam | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::mk_lam(u32 name_info, E dom, E body) | ref.h:153
+ref_h | rstore_mk_pi | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::mk_pi(u32 name_info, E dom, E body) | ref.h:154
+ref_h | rstore_local | mut ram -> u64 -> u32 -> u64 | const FVarDecl* RStore::local(E fvar) | ref.h:165
+ref_h | rstore_instantiate | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::instantiate(E e, const E* subst, u32 k) | ref.h:170
+ref_h | rstore_instantiate1 | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::instantiate1(E e, E s) | ref.h:171
+ref_h | rstore_instantiate_rev | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::instantiate_rev(E e, const E* subst, u32 k) | ref.h:172
+ref_h | rstore_binders_ctor | mut ram -> u64 -> () | void RStore::Binders::Binders() | ref.h:181
+ref_h | rstore_binders_dtor | mut ram -> u64 -> () | void RStore::Binders::~Binders() | ref.h:181
+ref_h | rstore_update | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 | E RStore::update(E e, u32 a, u32 b, u32 c) | ref.h:186
+ref_h | overlay_ctor | mut ram -> u64 -> () | void Overlay::Overlay() | ref.h:222
+ref_h | overlay_dtor | mut ram -> u64 -> () | void Overlay::~Overlay() | ref.h:222
+ref_h | overlay_clear | mut ram -> u64 -> () | void Overlay::clear() | ref.h:225
+ref_h | overlay_add | mut ram -> u64 -> u64 -> () | void Overlay::add(const Decl* d) | ref.h:226
+ref_h | overlay_find | mut ram -> u64 -> u32 -> u64 | const Decl* Overlay::find(u32 name) | ref.h:230
+ref_h | overlay_copy_from | mut ram -> u64 -> u64 -> () | void Overlay::copy_from(Overlay* o) | ref.h:234
+ref_h | rk_ctor | mut ram -> u64 -> () | void RK::RK() | ref.h:246
+ref_h | rk_dtor | mut ram -> u64 -> () | void RK::~RK() | ref.h:246
+ref_h | rk_tick | mut ram -> u64 -> () | void RK::tick() | ref.h:282
+ref_h | rk_ci_type | mut ram -> u64 -> u64 -> u32 | E RK::ci_type(const Decl* d) | ref.h:299
+ref_h | rk_ci_value | mut ram -> u64 -> u64 -> u32 | E RK::ci_value(const Decl* d) | ref.h:300
+ref_h | rk_ci_rule_rhs | mut ram -> u64 -> u64 -> u32 -> u32 | E RK::ci_rule_rhs(const Decl* d, u32 rhs) | ref.h:301
+ref_h | rk_infer | mut ram -> u64 -> u32 -> u32 | E RK::infer(E e) | ref.h:309
+ref_h | rk_lambdas_ctor | mut ram -> u64 -> () | void RK::Lambdas::Lambdas() | ref.h:314
+ref_h | rk_lambdas_dtor | mut ram -> u64 -> () | void RK::Lambdas::~Lambdas() | ref.h:314
+ref_h | rk_whnf_core | mut ram -> u64 -> u32 -> bool -> bool -> u32 | E RK::whnf_core(E e, bool cheap_rec, bool cheap_proj) | ref.h:318
+ref_h | rk_ensure_sort | mut ram -> u64 -> u32 -> u32 | E RK::ensure_sort(E e) | ref.h:323
+ref_h | rk_ensure_type | mut ram -> u64 -> u32 -> u32 | E RK::ensure_type(E e) | ref.h:324
+ref_h | rk_nat_arg | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::nat_arg(E, const BN**) | ref.h:356 (declared only)
+ref_dbg | put_name | mut ram -> u64 -> u32 -> u64 -> () | void put_name(RStore* S, u32 id, FILE* f) | ref_dbg.cpp:6
+ref_dbg | put_level | mut ram -> u64 -> u32 -> u64 -> () | void put_level(RStore* S, Lv l, FILE* f) | ref_dbg.cpp:18
+ref_dbg | put | mut ram -> u64 -> u32 -> u64 -> i32 -> () | void put(RStore* S, E e, FILE* f, int depth) | ref_dbg.cpp:35
+ref_dbg | dbg_term | mut ram -> u64 -> u64 -> u32 -> () | void dbg_term(RStore* S, const char* label, E e) | ref_dbg.cpp:100
+ref_decl | stored | mut ram -> u32 -> u64 | const Decl* stored(u32 name) | ref_decl.cpp:10
+ref_decl | same_list | mut ram -> u64 -> u64 -> u32 -> bool | bool same_list(const u32* a, const u32* b, u32 n) | ref_decl.cpp:12
+ref_decl | rk_check_constant_val | mut ram -> u64 -> u64 -> () | void RK::check_constant_val(const Decl* d) | ref_decl.cpp:21
+ref_decl | rk_check_plain | mut ram -> u64 -> u64 -> () | void RK::check_plain(const Decl* d) | ref_decl.cpp:32
+ref_decl | check_eq_type | mut ram -> u64 -> () | void check_eq_type(RK* K) | ref_decl.cpp:45
+ref_decl | stray | mut ram -> u64 -> u64 -> () | void stray(const RK* K, const char* why) | ref_decl.cpp:78
+ref_decl | mentioned | mut ram -> u32 -> bool | bool mentioned(u32 name) | ref_decl.cpp:83
+ref_decl | rk_check_quot | mut ram -> u64 -> u64 -> () | void RK::check_quot(const Decl* d) | ref_decl.cpp:85
+ref_decl | rk_check_induct_record | mut ram -> u64 -> u32 -> u64 -> () | void RK::check_induct_record(u32 task, const Decl* T) | ref_decl.cpp:168
+ref_decl | compare_ctor | mut ram -> u64 -> u64 -> u64 -> () | void compare_ctor(RK* K, const Decl* gen, const Decl* st) | ref_decl.cpp:210
+ref_decl | compare_rec | mut ram -> u64 -> u64 -> u64 -> () | void compare_rec(RK* K, const Decl* gen, const Decl* st) | ref_decl.cpp:220
+ref_decl | rk_find_marks | mut ram -> u64 -> () | void RK::find_marks() | ref_decl.cpp:240
+ref_decl | rk_check_block | mut ram -> u64 -> u32 -> u64 -> bool -> () | void RK::check_block(u32 task, const Decl* T, bool names_apart) | ref_decl.cpp:249
+ref_decl | rk_check_ctor_record | mut ram -> u64 -> u64 -> () | void RK::check_ctor_record(const Decl* C) | ref_decl.cpp:330
+ref_decl | type_of_recursor | mut ram -> u32 -> u64 | const Decl* type_of_recursor(u32 name) | ref_decl.cpp:342
+ref_decl | rk_check_rec_record | mut ram -> u64 -> u64 -> () | void RK::check_rec_record(const Decl* R) | ref_decl.cpp:364
+ref_decl | rk_check_missing_recursor | mut ram -> u64 -> u32 -> () | void RK::check_missing_recursor(u32 name) | ref_decl.cpp:368
+ref_decl | rk_unknown_constant | mut ram -> u64 -> u32 -> () | void RK::unknown_constant(u32 name) | ref_decl.cpp:374
+ref_decl | rk_check_task | mut ram -> u64 -> u32 -> u32 -> () | void RK::check_task(u32 task, u32 typed_steps) | ref_decl.cpp:388
+ref_ind | ind_dtor | mut ram -> u64 -> () | void Ind::~Ind() | ref_ind.cpp:11
+ref_ind | ind_ctor | mut ram -> u64 -> u64 -> u64 -> () | void Ind::Ind(RK* k, IndDecl* d) | ref_ind.cpp:15
+ref_ind | ind_any_rec | mut ram -> u64 -> u32 -> u64 -> bool | bool Ind::any_rec<(anonymous namespace)::Ind::has_ind_occ(E)::<lambda(E)> >(E e, (anonymous)* pred) | ref_ind.cpp:21
+ref_ind | ind_any | mut ram -> u64 -> u32 -> u64 -> bool | bool Ind::any<(anonymous namespace)::Ind::has_ind_occ(E)::<lambda(E)> >(E e, (anonymous)* pred) | ref_ind.cpp:43
+ref_ind | ind_replace_rec | mut ram -> u64 -> u32 -> u32 -> u64 -> u32 | E Ind::replace_rec<(anonymous namespace)::Ind::restore_nested(E, Overlay&, const Vec<unsigned int>*, const Vec<unsigned int>*)::<lambda(E, u32, E*)> >(E e, u32 offset, (anonymous)* f) | ref_ind.cpp:49
+ref_ind | ind_replace | mut ram -> u64 -> u32 -> u64 -> u32 | E Ind::replace<(anonymous namespace)::Ind::restore_nested(E, Overlay&, const Vec<unsigned int>*, const Vec<unsigned int>*)::<lambda(E, u32, E*)> >(E e, (anonymous)* f) | ref_ind.cpp:93
+ref_ind | ind_without_mark | mut ram -> u64 -> u32 -> u32 | E Ind::without_mark(E e) | ref_ind.cpp:106
+ref_ind | ind_consume_type_annotations | mut ram -> u64 -> u32 -> u32 | E Ind::consume_type_annotations(E e) | ref_ind.cpp:117
+ref_ind | ind_check_no_loose_bvars | mut ram -> u64 -> u32 -> () | void Ind::check_no_loose_bvars(E e) | ref_ind.cpp:133
+ref_ind | ind_check_no_nested_aux | mut ram -> u64 -> u32 -> () | void Ind::check_no_nested_aux(E e) | ref_ind.cpp:137
+ref_ind | ind_is_ind_name | mut ram -> u64 -> u32 -> u32 -> bool | bool Ind::is_ind_name(u32 name, u32 ntypes) | ref_ind.cpp:147
+ref_ind | ind_uniform_rec | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () | void Ind::uniform_rec(E t, u32 offset, u32 nparams, u32 lvl_list, u32 ntypes) | ref_ind.cpp:155
+ref_ind | ind_check_uniform_ind_occs | mut ram -> u64 -> () | void Ind::check_uniform_ind_occs() | ref_ind.cpp:201
+ref_ind | ind_mk_unique_name | mut ram -> u64 -> u32 -> u32 | u32 Ind::mk_unique_name(u32 n) | ref_ind.cpp:226
+ref_ind | ind_get_params | mut ram -> u64 -> u32 -> u32 -> u64 -> u32 | E Ind::get_params(E type, u32 nparams, Vec<unsigned int>* params) | ref_ind.cpp:235
+ref_ind | ind_replace_params | mut ram -> u64 -> u32 -> u64 -> u32 | E Ind::replace_params(E e, const Vec<unsigned int>* As) | ref_ind.cpp:245
+ref_ind | ind_instantiate_pi_params | mut ram -> u64 -> u32 -> u32 -> u64 -> u32 | E Ind::instantiate_pi_params(E e, u32 nparams, const E* params) | ref_ind.cpp:249
+ref_ind | ind_has_binder | mut ram -> u64 -> u32 -> bool | bool Ind::has_binder(E e) | ref_ind.cpp:257
+ref_ind | ind_is_nested_inductive_app | mut ram -> u64 -> u32 -> u64 | const Decl* Ind::is_nested_inductive_app(E e) | ref_ind.cpp:266
+ref_ind | ind_replace_if_nested | mut ram -> u64 -> u64 -> u32 -> u64 -> bool | bool Ind::replace_if_nested(const Vec<unsigned int>* As, E e, E* out) | ref_ind.cpp:290
+ref_ind | ind_elim_nested | mut ram -> u64 -> () | void Ind::elim_nested() | ref_ind.cpp:374
+ref_ind | ind_mk_local_decl | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E Ind::mk_local_decl(u32 name, E type, u32 info) | ref_ind.cpp:411
+ref_ind | ind_mk_local_decl_for | mut ram -> u64 -> u32 -> u32 | E Ind::mk_local_decl_for(E t) | ref_ind.cpp:414
+ref_ind | ind_whnf | mut ram -> u64 -> u32 -> u32 | E Ind::whnf(E t) | ref_ind.cpp:418
+ref_ind | ind_infer_type | mut ram -> u64 -> u32 -> u32 | E Ind::infer_type(E t) | ref_ind.cpp:422
+ref_ind | ind_is_def_eq | mut ram -> u64 -> u32 -> u32 -> bool | bool Ind::is_def_eq(E a, E b) | ref_ind.cpp:426
+ref_ind | ind_mk_pi | mut ram -> u64 -> u64 -> u32 -> u32 -> u32 | E Ind::mk_pi(const E* fv, u32 n, E e) | ref_ind.cpp:431
+ref_ind | ind_mk_lambda | mut ram -> u64 -> u64 -> u32 -> u32 | E Ind::mk_lambda(const Vec<unsigned int>* fv, E e) | ref_ind.cpp:432
+ref_ind | ind_mk_app | mut ram -> u64 -> u32 -> u64 -> u32 | E Ind::mk_app(E f, const Vec<unsigned int>* a) | ref_ind.cpp:434
+ref_ind | ind_mk_rec_name | mut ram -> u64 -> u32 -> u32 | u32 Ind::mk_rec_name(u32 I) | ref_ind.cpp:435
+ref_ind | ind_get_param_type | mut ram -> u64 -> u32 -> u32 | E Ind::get_param_type(u32 i) | ref_ind.cpp:436
+ref_ind | ind_new_decl | mut ram -> u64 -> u64 | Decl* Ind::new_decl() | ref_ind.cpp:438
+ref_ind | ind_check_inductive_types | mut ram -> u64 -> () | void Ind::check_inductive_types() | ref_ind.cpp:447
+ref_ind | ind_is_ind_occ | mut ram -> u64 -> u32 -> bool | bool Ind::is_ind_occ(E e) | ref_ind.cpp:507
+ref_ind | ind_has_ind_occ | mut ram -> u64 -> u32 -> bool | bool Ind::has_ind_occ(E t) | ref_ind.cpp:513
+ref_ind | ind_is_rec | mut ram -> u64 -> bool | bool Ind::is_rec() | ref_ind.cpp:517
+ref_ind | ind_is_valid_ind_app | mut ram -> u64 -> u32 -> u32 | u32 Ind::is_valid_ind_app(E t) | ref_ind.cpp:541
+ref_ind | ind_is_rec_argument | mut ram -> u64 -> u32 -> u32 | u32 Ind::is_rec_argument(E t) | ref_ind.cpp:547
+ref_ind | ind_check_positivity | mut ram -> u64 -> u32 -> () | void Ind::check_positivity(E t) | ref_ind.cpp:556
+ref_ind | ind_check_constructors | mut ram -> u64 -> () | void Ind::check_constructors() | ref_ind.cpp:572
+ref_ind | ind_is_reflexive | mut ram -> u64 -> bool | bool Ind::is_reflexive() | ref_ind.cpp:622
+ref_ind | ind_elim_only_at_universe_zero | mut ram -> u64 -> bool | bool Ind::elim_only_at_universe_zero() | ref_ind.cpp:638
+ref_ind | ind_init_projs_eta | mut ram -> u64 -> () | void Ind::init_projs_eta() | ref_ind.cpp:669
+ref_ind | ind_init_k_target | mut ram -> u64 -> () | void Ind::init_K_target() | ref_ind.cpp:701
+ref_ind | ind_check_large_elim | mut ram -> u64 -> () | void Ind::check_large_elim() | ref_ind.cpp:738
+ref_ind | ind_init_elim_level | mut ram -> u64 -> () | void Ind::init_elim_level() | ref_ind.cpp:752
+ref_ind | ind_all_names | mut ram -> u64 -> u64 | const u32* Ind::all_names() | ref_ind.cpp:770 (declared only)
+ref_ind | ind_declare_inductive_types | mut ram -> u64 -> () | void Ind::declare_inductive_types() | ref_ind.cpp:776
+ref_ind | ind_declare_constructors | mut ram -> u64 -> () | void Ind::declare_constructors() | ref_ind.cpp:804
+ref_ind | ind_get_i_indices | mut ram -> u64 -> u32 -> u64 -> u32 | u32 Ind::get_I_indices(E t, Vec<unsigned int>* indices) | ref_ind.cpp:834
+ref_ind | ind_mk_rec_infos | mut ram -> u64 -> () | void Ind::mk_rec_infos() | ref_ind.cpp:843
+ref_ind | ind_elim_is_param | mut ram -> u64 -> bool | bool Ind::elim_is_param() | ref_ind.cpp:926
+ref_ind | ind_rec_levels | mut ram -> u64 -> u64 -> () | void Ind::rec_levels(Vec<unsigned int>* out) | ref_ind.cpp:928
+ref_ind | ind_rec_lparams | mut ram -> u64 -> u64 -> u64 | const u32* Ind::rec_lparams(u32* n) | ref_ind.cpp:932
+ref_ind | ind_mk_rec_rules | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> () | void Ind::mk_rec_rules(u32 d_idx, RStore::Binders* first, const Vec<unsigned int>* minors, u32* minor_idx, Vec<unsigned int>* rules) | ref_ind.cpp:947
+ref_ind | ind_collect | mut ram -> u64 -> u64 -> u64 -> () | void Ind::collect(Vec<unsigned int>* Cs, Vec<unsigned int>* minors) | ref_ind.cpp:995
+ref_ind | ind_declare_recursors | mut ram -> u64 -> () | void Ind::declare_recursors() | ref_ind.cpp:1000
+ref_ind | ind_typed_recursor | mut ram -> u64 -> u32 -> bool | bool Ind::typed_recursor(u32 name) | ref_ind.cpp:1044
+ref_ind | ind_check_recursors | mut ram -> u64 -> () | void Ind::check_recursors() | ref_ind.cpp:1051
+ref_ind | ind_add_inductive_fn | mut ram -> u64 -> () | void Ind::add_inductive_fn() | ref_ind.cpp:1099
+ref_ind | ind_aux2nested | mut ram -> u64 -> u32 -> u32 | E Ind::aux2nested(u32 name) | ref_ind.cpp:1131
+ref_ind | ind_nested_if_aux_constructor | mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> bool | bool Ind::nested_if_aux_constructor(Overlay* aux_env, u32 c, E* nested, u32* auxI) | ref_ind.cpp:1139
+ref_ind | ind_restore_constructor_name | mut ram -> u64 -> u64 -> u32 -> u32 | u32 Ind::restore_constructor_name(Overlay* aux_env, u32 cnstr_name) | ref_ind.cpp:1149
+ref_ind | ind_restore_nested | mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 | E Ind::restore_nested(E e, Overlay* aux_env, const Vec<unsigned int>* rec_from, const Vec<unsigned int>* rec_to) | ref_ind.cpp:1159
+ref_ind | ind_run | mut ram -> u64 -> () | void Ind::run() | ref_ind.cpp:1213
+ref_ind | ref_add_inductive | mut ram -> u64 -> u64 -> () | void ref_add_inductive(RK* K, IndDecl* D) | ref_ind.cpp:1346
+ref_ind_h | inddecl_ctor | mut ram -> u64 -> () | void IndDecl::IndDecl() | ref_ind.h:13
+ref_ind_h | inddecl_dtor | mut ram -> u64 -> () | void IndDecl::~IndDecl() | ref_ind.h:13
+ref_tc_1 | ref_tc_nat_size_in_bytes | mut ram -> u64 -> u64 | u64 nat_size_in_bytes(const BN* b) | ref_tc.cpp:16
+ref_tc_1 | rk_init | mut ram -> u64 -> () | void RK::init() | ref_tc.cpp:18
+ref_tc_1 | rk_begin_task | mut ram -> u64 -> u32 -> bool -> () | void RK::begin_task(u32 task, bool names_apart) | ref_tc.cpp:23
+ref_tc_1 | rk_new_tc | mut ram -> u64 -> () | void RK::new_tc() | ref_tc.cpp:37
+ref_tc_1 | rk_wk_const | mut ram -> u64 -> u32 -> u32 -> u32 | E RK::wk_const(u32 which, u32 name) | ref_tc.cpp:54
+ref_tc_1 | rk_find | mut ram -> u64 -> u32 -> u64 | const Decl* RK::find(u32 name) | ref_tc.cpp:62
+ref_tc_1 | rk_get | mut ram -> u64 -> u32 -> u64 | const Decl* RK::get(u32 name) | ref_tc.cpp:82
+ref_tc_1 | rk_check_name | mut ram -> u64 -> u32 -> () | void RK::check_name(u32 name) | ref_tc.cpp:88
+ref_tc_1 | rk_has_eta | mut ram -> u64 -> u32 -> bool | bool RK::has_eta(u32 name) | ref_tc.cpp:92
+ref_tc_1 | rk_instantiate_type_lparams | mut ram -> u64 -> u64 -> u64 -> u32 -> u32 | E RK::instantiate_type_lparams(const Decl* d, const Lv* ls, u32 n) | ref_tc.cpp:97
+ref_tc_1 | rk_instantiate_value_lparams | mut ram -> u64 -> u64 -> u64 -> u32 -> u32 | E RK::instantiate_value_lparams(const Decl* d, const Lv* ls, u32 n) | ref_tc.cpp:104
+ref_tc_1 | rk_ensure_sort_core | mut ram -> u64 -> u32 -> u32 | E RK::ensure_sort_core(E e) | ref_tc.cpp:114
+ref_tc_1 | rk_ensure_pi_core | mut ram -> u64 -> u32 -> u32 | E RK::ensure_pi_core(E e) | ref_tc.cpp:121
+ref_tc_1 | rk_check_level | mut ram -> u64 -> u32 -> () | void RK::check_level(Lv l) | ref_tc.cpp:128
+ref_tc_1 | rk_infer_constant | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_constant(E e, bool infer_only) | ref_tc.cpp:134
+ref_tc_1 | rk_infer_lambda | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_lambda(E e, bool infer_only) | ref_tc.cpp:155
+ref_tc_1 | rk_infer_pi | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_pi(E e, bool infer_only) | ref_tc.cpp:171
+ref_tc_1 | ref_tc_is_eager_reduce | mut ram -> u64 -> u32 -> bool | bool is_eager_reduce(RStore* S, E e) | ref_tc.cpp:195
+ref_tc_1 | rk_infer_app | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_app(E e, bool infer_only) | ref_tc.cpp:199
+ref_tc_1 | rk_infer_let | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_let(E e, bool infer_only) | ref_tc.cpp:236
+ref_tc_1 | rk_infer_proj | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_proj(E e, bool infer_only) | ref_tc.cpp:257
+ref_tc_1 | rk_infer_lit | mut ram -> u64 -> u32 -> u32 | E RK::infer_lit(E e) | ref_tc.cpp:316
+ref_tc_1 | rk_infer_type_core | mut ram -> u64 -> u32 -> bool -> u32 | E RK::infer_type_core(E e, bool infer_only) | ref_tc.cpp:343
+ref_tc_1 | rk_check | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RK::check(E e, const u32* lps, u32 nlps) | ref_tc.cpp:372
+ref_tc_1 | rk_check_next | mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> () | void RK::check_next(E e, const u32* lps, u32 nlps, RK::Lambdas* before) | ref_tc.cpp:389
+ref_tc_1 | rk_check_ignore_undefined_universes | mut ram -> u64 -> u32 -> u32 | E RK::check_ignore_undefined_universes(E e) | ref_tc.cpp:425
+ref_tc_1 | rk_is_prop | mut ram -> u64 -> u32 -> bool | bool RK::is_prop(E e) | ref_tc.cpp:433
+ref_tc_1 | rk_string_lit_bytes | mut ram -> u64 -> u32 -> u32 | E RK::string_lit_bytes(E e) | ref_tc.cpp:441
+ref_tc_1 | rk_string_lit_to_constructor | mut ram -> u64 -> u32 -> u32 | E RK::string_lit_to_constructor(E e) | ref_tc.cpp:444
+ref_tc_1 | rk_byte_array_lit_data | mut ram -> u64 -> u32 -> u32 | E RK::byte_array_lit_data(E e) | ref_tc.cpp:468
+ref_tc_1 | rk_major_induct | mut ram -> u64 -> u64 -> u32 | u32 RK::major_induct(const Decl* rec) | ref_tc.cpp:487
+ref_tc_1 | rk_to_cnstr_when_k | mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bool -> u32 | E RK::to_cnstr_when_K(const Decl* induct, u32 nparams, E e, bool cheap_rec, bool cheap_proj) | ref_tc.cpp:505
+ref_tc_1 | rk_to_cnstr_when_structure | mut ram -> u64 -> u64 -> u64 -> u32 -> bool -> bool -> u32 | E RK::to_cnstr_when_structure(const Decl* induct, const Decl* rec, E e, bool cheap_rec, bool cheap_proj) | ref_tc.cpp:528
+ref_tc_1 | rk_inductive_reduce_rec | mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool | bool RK::inductive_reduce_rec(E e, bool cheap_rec, bool cheap_proj, E* out) | ref_tc.cpp:566
+ref_tc_1 | rk_quot_reduce_rec | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::quot_reduce_rec(E e, E* out) | ref_tc.cpp:710
+ref_tc_1 | rk_reduce_recursor | mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool | bool RK::reduce_recursor(E e, bool cheap_rec, bool cheap_proj, E* out) | ref_tc.cpp:745
+ref_tc_1 | rk_reduce_proj_core | mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool | bool RK::reduce_proj_core(E c, u32 sname, u32 idx, E* out) | ref_tc.cpp:752
+ref_tc_1 | rk_reduce_proj | mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool | bool RK::reduce_proj(E e, bool cheap_rec, bool cheap_proj, E* out) | ref_tc.cpp:793
+ref_tc_1 | rk_nat_translation | mut ram -> u64 -> u32 -> u32 -> u32 | E RK::nat_translation(E fn, E arg) | ref_tc.cpp:809
+ref_tc_1 | rk_beta | mut ram -> u64 -> u32 -> u32 -> bool -> u32 | E RK::beta(E f, u32 base, bool cheap) | ref_tc.cpp:845
+ref_tc_1 | rk_whnf_core_cached | mut ram -> u64 -> u32 -> bool -> bool -> bool -> u32 | E RK::whnf_core_cached(E e, bool cheap_rec, bool cheap_proj, bool update_cache) | ref_tc.cpp:866
+ref_tc_1 | rk_is_delta | mut ram -> u64 -> u32 -> u64 | const Decl* RK::is_delta(E e) | ref_tc.cpp:930
+ref_tc_1 | rk_unfold_definition_core | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::unfold_definition_core(E e, E* out) | ref_tc.cpp:939
+ref_tc_1 | rk_unfold_definition | mut ram -> u64 -> u32 -> u64 -> bool -> bool | bool RK::unfold_definition(E e, E* out, bool cheap) | ref_tc.cpp:993
+ref_tc_1 | rk_is_nat_lit_ext | mut ram -> u64 -> u32 -> bool | bool RK::is_nat_lit_ext(E e) | ref_tc.cpp:1012
+ref_tc_1 | nat_val | mut ram -> u64 -> u32 -> u64 | const BN* nat_val(RStore* S, E e) | ref_tc.cpp:1015
+ref_tc_1 | rk_reduce_nat | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::reduce_nat(E e, E* out) | ref_tc.cpp:1020
+ref_tc_1 | rk_reduce_length | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::reduce_length(E e, E* out) | ref_tc.cpp:1194
+ref_tc_2 | rk_reduce_list | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::reduce_list(E e, E* out) | ref_tc.cpp:1234
+ref_tc_2 | rk_whnf | mut ram -> u64 -> u32 -> u32 | E RK::whnf(E e) | ref_tc.cpp:1316
+ref_tc_2 | rk_is_def_eq_binding | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::is_def_eq_binding(E t, E s) | ref_tc.cpp:1360
+ref_tc_2 | rk_is_def_eq_levels | mut ram -> u64 -> u64 -> u64 -> bool | bool RK::is_def_eq_levels(const u32* l1, const u32* l2) | ref_tc.cpp:1391
+ref_tc_2 | ref_tc_is_lit_tag | mut ram -> u32 -> bool | bool is_lit_tag(u32 t) | ref_tc.cpp:1406
+ref_tc_2 | rk_quick_is_def_eq | mut ram -> u64 -> u32 -> u32 -> u32 | LBool RK::quick_is_def_eq(E t, E s) | ref_tc.cpp:1408
+ref_tc_2 | rk_is_def_eq_args | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::is_def_eq_args(E t, E s) | ref_tc.cpp:1425
+ref_tc_2 | rk_eta_expand_iota_reduce_recursor | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::eta_expand_iota_reduce_recursor(E s, E* out) | ref_tc.cpp:1434
+ref_tc_2 | rk_try_eta_expansion_core | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::try_eta_expansion_core(E t, E s) | ref_tc.cpp:1471
+ref_tc_2 | rk_try_eta_struct_core | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::try_eta_struct_core(E t, E s) | ref_tc.cpp:1486
+ref_tc_2 | rk_is_def_eq_app | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::is_def_eq_app(E t, E s) | ref_tc.cpp:1522
+ref_tc_2 | rk_is_def_eq_proof_irrel | mut ram -> u64 -> u32 -> u32 -> u32 | LBool RK::is_def_eq_proof_irrel(E t, E s) | ref_tc.cpp:1542
+ref_tc_2 | ref_tc_pair_key | mut ram -> u32 -> u32 -> u64 | u64 pair_key(u32 a, u32 b) | ref_tc.cpp:1549
+ref_tc_2 | rk_failed_before | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::failed_before(E t, E s) | ref_tc.cpp:1553
+ref_tc_2 | rk_cache_failure | mut ram -> u64 -> u32 -> u32 -> () | void RK::cache_failure(E t, E s) | ref_tc.cpp:1554
+ref_tc_2 | rk_succeeded_before | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::succeeded_before(E t, E s) | ref_tc.cpp:1555
+ref_tc_2 | rk_cache_success | mut ram -> u64 -> u32 -> u32 -> () | void RK::cache_success(E t, E s) | ref_tc.cpp:1559
+ref_tc_2 | rk_try_unfold_proj_app | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::try_unfold_proj_app(E e, E* out) | ref_tc.cpp:1561
+ref_tc_2 | ref_tc_compare_hints | mut ram -> u64 -> u64 -> i32 | int compare_hints(const Decl* a, const Decl* b) | ref_tc.cpp:1574
+ref_tc_2 | rk_lazy_delta_reduction_step | mut ram -> u64 -> u64 -> u64 -> u32 | Status RK::lazy_delta_reduction_step(E* t_n, E* s_n) | ref_tc.cpp:1588
+ref_tc_2 | rk_is_nat_zero | mut ram -> u64 -> u32 -> bool | bool RK::is_nat_zero(E t) | ref_tc.cpp:1643
+ref_tc_2 | rk_is_nat_succ | mut ram -> u64 -> u32 -> u64 -> bool | bool RK::is_nat_succ(E t, E* pred) | ref_tc.cpp:1647
+ref_tc_2 | rk_is_def_eq_offset | mut ram -> u64 -> u32 -> u32 -> u32 | LBool RK::is_def_eq_offset(E t, E s) | ref_tc.cpp:1667
+ref_tc_2 | rk_lazy_delta_reduction | mut ram -> u64 -> u64 -> u64 -> u32 | LBool RK::lazy_delta_reduction(E* t_n, E* s_n) | ref_tc.cpp:1677
+ref_tc_2 | rk_lazy_delta_proj_reduction | mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> bool | bool RK::lazy_delta_proj_reduction(E* t_n, E* s_n, u32 sname, u32 idx) | ref_tc.cpp:1697
+ref_tc_2 | rk_is_unit_like | mut ram -> u64 -> u32 -> bool | bool RK::is_unit_like(E t) | ref_tc.cpp:1717
+ref_tc_2 | rk_is_unit_like_core | mut ram -> u64 -> u32 -> bool | bool RK::is_unit_like_core(E t) | ref_tc.cpp:1729
+ref_tc_2 | rk_is_def_eq_unit_like | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::is_def_eq_unit_like(E t, E s) | ref_tc.cpp:1781
+ref_tc_2 | rk_is_def_eq_core | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::is_def_eq_core(E t, E s) | ref_tc.cpp:1799
+ref_tc_2 | rk_try_string_lit_expansion_core | mut ram -> u64 -> u32 -> u32 -> u32 | LBool RK::try_string_lit_expansion_core(E t, E s) | ref_tc.cpp:1858
+ref_tc_2 | rk_is_def_eq | mut ram -> u64 -> u32 -> u32 -> bool | bool RK::is_def_eq(E t, E s) | ref_tc.cpp:1864
+ref_term | rstore_init | mut ram -> u64 -> () | void RStore::init() | ref_term.cpp:7
+ref_term | rstore_reset | mut ram -> u64 -> bool -> () | void RStore::reset(bool keep_names_apart) | ref_term.cpp:13
+ref_term | is_binder_tag | mut ram -> u32 -> bool | bool is_binder_tag(u32 t) | ref_term.cpp:36
+ref_term | app_hash | mut ram -> u32 -> u32 -> u64 | u64 app_hash(E f, E a) | ref_term.cpp:40
+ref_term | rstore_node_hash | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 | u64 RStore::node_hash(u32 w, u32 a, u32 b, u32 c, u32 d) | ref_term.cpp:44
+ref_term | erased_key | mut ram -> u64 -> u64 -> u64 -> () | void erased_key(const Node* x, const u32* cls, u32* out) | ref_term.cpp:53
+ref_term | rstore_cls_hash | mut ram -> u64 -> u32 -> u64 | u64 RStore::cls_hash(u32 id) | ref_term.cpp:66
+ref_term | rstore_add_node | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::add_node(u32 where, Node x, u32 let) | ref_term.cpp:72
+ref_term | rstore_intern | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 | E RStore::intern(u32 w, u32 a, u32 b, u32 c, u32 d) | ref_term.cpp:90
+ref_term | rstore_set_class | mut ram -> u64 -> u32 -> () | void RStore::set_class(E id) | ref_term.cpp:110
+ref_term | rstore_mk_bvar | mut ram -> u64 -> u32 -> u32 | E RStore::mk_bvar(u32 i) | ref_term.cpp:124
+ref_term | rstore_mk_sort | mut ram -> u64 -> u32 -> u32 | E RStore::mk_sort(Lv l) | ref_term.cpp:129
+ref_term | rstore_intern_levels | mut ram -> u64 -> u64 -> u32 -> u32 | u32 RStore::intern_levels(const Lv* ls, u32 k) | ref_term.cpp:133
+ref_term | rstore_mk_const | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::mk_const(u32 name, const Lv* ls, u32 nls) | ref_term.cpp:152
+ref_term | rstore_mk_app | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::mk_app(E f, E a) | ref_term.cpp:172
+ref_term | rstore_mk_app_n | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::mk_app_n(E f, const E* args, u32 k) | ref_term.cpp:196
+ref_term | rstore_mk_rev_app | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::mk_rev_app(E f, const E* rev_args, u32 k) | ref_term.cpp:201
+ref_term | rstore_mk_binder | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 | E RStore::mk_binder(u32 t, u32 name_info, E dom, E body) | ref_term.cpp:206
+ref_term | rstore_mk_let | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 | E RStore::mk_let(u32 name, E type, E val, E body, bool nondep) | ref_term.cpp:214
+ref_term | rstore_mk_proj | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::mk_proj(u32 sname, u32 idx, E e) | ref_term.cpp:224
+ref_term | rstore_mk_mdata | mut ram -> u64 -> u32 -> u32 | E RStore::mk_mdata(E e) | ref_term.cpp:229
+ref_term | rstore_mk_fvar | mut ram -> u64 -> u32 -> u32 | E RStore::mk_fvar(u32 id) | ref_term.cpp:234
+ref_term | rstore_new_local | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::new_local(u32 name_info, E type, E value) | ref_term.cpp:236
+ref_term | rstore_intern_lit | mut ram -> u64 -> u32 -> u64 -> u32 | u32 RStore::intern_lit(u32 kind, void* p) | ref_term.cpp:246
+ref_term | rstore_mk_nat_u64 | mut ram -> u64 -> u64 -> u32 | E RStore::mk_nat_u64(u64 v) | ref_term.cpp:274
+ref_term | rstore_mk_nat | mut ram -> u64 -> u64 -> u32 | E RStore::mk_nat(const BN* b) | ref_term.cpp:276
+ref_term | rstore_mk_str | mut ram -> u64 -> u64 -> u32 | E RStore::mk_str(const Str* s) | ref_term.cpp:281
+ref_term | rstore_mk_bytes | mut ram -> u64 -> u64 -> u32 | E RStore::mk_bytes(const Str* s) | ref_term.cpp:282
+ref_term | rstore_nat_value | mut ram -> u64 -> u32 -> u64 -> u64 | const BN* RStore::nat_value(E e, Arena* a) | ref_term.cpp:284
+ref_term | rstore_get_app_args | mut ram -> u64 -> u32 -> u64 -> u32 | E RStore::get_app_args(E e, Vec<unsigned int>* args) | ref_term.cpp:289
+ref_term | rstore_get_app_rev_args | mut ram -> u64 -> u32 -> u64 -> u32 | E RStore::get_app_rev_args(E e, Vec<unsigned int>* args) | ref_term.cpp:304
+ref_term | rstore_rebuild | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::rebuild(E e, const Node* x, u32 a, u32 b, u32 c) | ref_term.cpp:315
+ref_term | rstore_inst_rec | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::inst_rec(E e, u32 offset) | ref_term.cpp:332
+ref_term | rstore_inst_open | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::inst_open(E e, u32 offset) | ref_term.cpp:350
+ref_term | rstore_instantiate_core | mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 | E RStore::instantiate_core(E e, u32 start, const E* subst, u32 k, bool rev) | ref_term.cpp:383
+ref_term | rstore_lift_rec | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::lift_rec(E e, u32 offset) | ref_term.cpp:419
+ref_term | rstore_lift_loose_bvars | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::lift_loose_bvars(E e, u32 start, u32 d) | ref_term.cpp:456
+ref_term | rstore_lower_rec | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::lower_rec(E e, u32 offset) | ref_term.cpp:465
+ref_term | rstore_lower_loose_bvars | mut ram -> u64 -> u32 -> u32 -> u32 -> u32 | E RStore::lower_loose_bvars(E e, u32 start, u32 d) | ref_term.cpp:502
+ref_term | rstore_has_rec | mut ram -> u64 -> u32 -> u32 -> bool | bool RStore::has_rec(E e, u32 offset) | ref_term.cpp:510
+ref_term | rstore_has_loose_bvar | mut ram -> u64 -> u32 -> u32 -> bool | bool RStore::has_loose_bvar(E e, u32 idx) | ref_term.cpp:531
+ref_term | rstore_abs_rec | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::abs_rec(E e, u32 offset) | ref_term.cpp:538
+ref_term | rstore_mark_bound | mut ram -> u64 -> u64 -> u32 -> () | void RStore::mark_bound(const E* fv, u32 k) | ref_term.cpp:578
+ref_term | rstore_under_binders | mut ram -> u64 -> u32 -> u32 -> u32 | E RStore::under_binders(E e, u32 k) | ref_term.cpp:592
+ref_term | rstore_abstract | mut ram -> u64 -> u32 -> u64 -> u32 -> u32 | E RStore::abstract(E e, const E* fv, u32 k) | ref_term.cpp:599
+ref_term | rstore_mk_binding_5a | mut ram -> u64 -> bool -> u64 -> u32 -> u32 -> bool -> u32 | E RStore::mk_binding(bool is_lambda, const E* fv, u32 k, E body, bool remove_dead_let) | ref_term.cpp:605
+ref_term | rstore_share_binders | mut ram -> u64 -> u64 -> () | void RStore::share_binders(RStore::Binders* b) | ref_term.cpp:628
+ref_term | rstore_mk_binding_5b | mut ram -> u64 -> bool -> u64 -> u64 -> u32 -> u32 -> u32 | E RStore::mk_binding(bool is_lambda, RStore::Binders* b, const E* fv, u32 k, E body) | ref_term.cpp:638
+ref_term | rstore_lp_rec | mut ram -> u64 -> u32 -> u32 | E RStore::lp_rec(E e) | ref_term.cpp:655
+ref_term | rstore_instantiate_lparams | mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 | E RStore::instantiate_lparams(E e, const u32* ps, const Lv* ls, u32 k) | ref_term.cpp:713
+ref_term | rstore_cheap_beta_reduce | mut ram -> u64 -> u32 -> u32 | E RStore::cheap_beta_reduce(E e) | ref_term.cpp:720
+ref_term | rstore_import | mut ram -> u64 -> u32 -> u32 | E RStore::import(u32 gid) | ref_term.cpp:740
+sha256 | rotr | mut ram -> u32 -> u32 -> u32 | u32 rotr(u32 x, u32 k) | sha256.cpp:14
+sha256 | compress | mut ram -> u64 -> u64 -> () | void compress(u32* h, const u8* p) | sha256.cpp:16
+sha256 | sha256_reset | mut ram -> u64 -> () | void Sha256::reset() | sha256.cpp:55
+sha256 | sha256_add | mut ram -> u64 -> u64 -> u64 -> () | void Sha256::add(void* pv, size_t n) | sha256.cpp:68
+sha256 | sha256_finish | mut ram -> u64 -> u64 -> () | void Sha256::finish(u8* out) | sha256.cpp:93
+sha256_h | sha256_ctor | mut ram -> u64 -> () | void Sha256::Sha256() | sha256.h:11
+sha256_h | sha256_add_u8 | mut ram -> u64 -> u8 -> () | void Sha256::add_u8(u8 v) | sha256.h:14
+sha256_h | sha256_add_u32 | mut ram -> u64 -> u32 -> () | void Sha256::add_u32(u32 v) | sha256.h:15
+sha256_h | sha256_add_u64 | mut ram -> u64 -> u64 -> () | void Sha256::add_u64(u64 v) | sha256.h:19
+store_h | row_to_node | mut ram -> u64 -> u64 -> () | Node Row::operator Node() | store.h:65
+store_h | node_tag | mut ram -> u32 -> u32 | u32 node_tag(u32 w) | store.h:69
+store_h | node_sup | mut ram -> u32 -> u32 | u32 node_sup(u32 w) | store.h:71
+store_h | node_u64 | mut ram -> u64 -> u64 | u64 node_u64<Row>(const Row* n) | store.h:72
+store_h | node_ptr | mut ram -> u64 -> u64 | void* node_ptr<Row>(const Row* n) | store.h:73
+store_h | const_levels | mut ram -> u64 -> u64 | const u32* const_levels<Row>(const Row* n) | store.h:75
+store_h | binder_name | mut ram -> u64 -> u32 | u32 binder_name<Row>(const Row* n) | store.h:78
+store_h | binder_info | mut ram -> u64 -> u32 | u32 binder_info<Row>(const Row* n) | store.h:79
+store_h | name_kind | mut ram -> u64 -> u32 | u32 name_kind(const NameEnt* e) | store.h:94
+store_h | name_len | mut ram -> u64 -> u32 | u32 name_len(const NameEnt* e) | store.h:95
+store_h | derive_classic_flags | mut ram -> u64 -> () | void derive_classic_flags(Decl* d) | store.h:142
+store_h | task_ctor | mut ram -> u64 -> () | void Task::Task() | store.h:153
+store_h | row_at | mut ram -> u32 -> u32 | u32 row_at(u32 number) | store.h:180
+store_h | row_number | mut ram -> u32 -> u32 | u32 row_number(u32 row) | store.h:181
+store_h | rows_at | mut ram -> u64 -> u64 -> u64 | Row* Rows::operator[](size_t row) | store.h:188
+store_h | rows_fetch | mut ram -> u64 -> u64 -> () | void Rows::fetch(size_t row) | store.h:193
+store_h | store_decl_at | mut ram -> u64 -> u32 -> u32 | u32 Store::decl_at(u32 name) | store.h:219
+store_h | if_flag | mut ram -> u32 -> u32 -> u32 -> u32 | u32 if_flag(u32 w, u32 flag, u32 x) | store.h:286
+store_h | first_copy_2 | mut ram -> u32 -> u64 -> u32 | u32 first_copy(u32 row, const Row* n) | store.h:288
+store_h | first_copy_1 | mut ram -> u32 -> u32 | u32 first_copy(u32 row) | store.h:294
+vec_h | vec_count | mut ram -> u64 -> u32 | u32 vec::count(u64 m) | vec.h:66
+vec_h | vec_mum | mut ram -> u64 -> u64 -> u64 | u64 vec::mum(u64 a, u64 b) | vec.h:68
+vec_h | vec_collect_3 | mut ram -> u64 -> u64 -> u64 -> u32 | u32 vec::collect(u64 m, const u32* src, u32* dst) | vec.h:109
+vec_h | vec_collect_4 | mut ram -> u64 -> u64 -> u64 -> u64 -> u32 | u32 vec::collect(u64 m, const u32* src, u32* dst, u32* most) | vec.h:132
+vec_h | vec_spread | mut ram -> u64 -> u64 -> u64 -> u32 | u32 vec::spread(u64 m, const u32* src, u32* dst) | vec.h:166
+vec_h | vec_hash_words | mut ram -> u32 -> u64 -> u32 -> u32 | u32 vec::hash_words(u32 w, const u64* q, u32 k) | vec.h:194
+vec_h | vec_same_words | mut ram -> u64 -> u64 -> u32 -> bool | bool vec::same_words(void* r, const u64* q, u32 k) | vec.h:214
+vec_h | vec_copy_words | mut ram -> u64 -> u64 -> () | void vec::copy_words(void* to, const u64* q) | vec.h:224
+vec_h | vec_near | mut ram -> u64 -> bool | bool vec::near(u64 m) | vec.h:244
+vec_h | vec_far_key | mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () | vec::Key vec::far_key(u64 m, const u32* src, u32 x, u32 y) | vec.h:390
+vec_h | vec_near_key | mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () | vec::Key vec::near_key(u64 m, const u32* src, u32 x, u32 y) | vec.h:399
+vec_h | vec_place | mut ram -> u64 -> u64 | u64 vec::place(const vec::Key* k) | vec.h:400
+vec_h | vec_is_key | mut ram -> u64 -> u64 -> bool | bool vec::is_key(const u32* e, const vec::Key* k) | vec.h:406
+vec_h | vec_put_key | mut ram -> u64 -> u64 -> () | void vec::put_key(u32* e, const vec::Key* k) | vec.h:412
+vec_h | vec_keep | mut ram -> u64 -> u64 -> () | void vec::keep(const vec::Key* k, vec::Kept* r) | vec.h:413
+vec_h | vec_kept | mut ram -> u64 -> u64 -> () | vec::Key vec::kept(const vec::Kept* k) | vec.h:414
+vec_h | vec_which | mut ram -> u64 -> u8 -> u64 | u64 vec::which(const u8* p, u8 t) | vec.h:437
+
+# Not in the skeleton
+void leave(Escape* way, const char* why) | base.cpp:15 | fail (left n), or fail (declined ..) for g_escape
+void decline(const char* fmt) | base.cpp:21 | variadic
+void bug(const char* file, int line, const char* what) | base.cpp:37 | fail (bug ..)
+void stack_exhausted() | base.cpp:45 | machine.stack_enter fails with declined
+void* xmalloc(size_t n) | base.cpp:121 | machine.xmalloc
+void xfree(void* p) | base.cpp:128 | machine.xfree
+void* xrealloc(void* p, size_t had, size_t n) | base.cpp:133 | machine.xrealloc
+const char* attempt<early_block(WorkerState&, u32)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<ref_answer(RK&, u32, char const**, u32)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<run_task(WorkerState&, u32)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<FK::guess<FK::def_eq_offset(V, V)::<lambda()> >(u64, u64, FK::def_eq_offset(V, V)::<lambda()>&&)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<FK::guess<FK::probe_call(V, V, u64)::<lambda()> >(u64, u64, FK::probe_call(V, V, u64)::<lambda()>&&)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<FK::check_decl(const Decl*)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<FK::step_on_budget(V, V*, u64, bool)::<lambda()>&>(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<supply_recursors(bool, bool)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+const char* attempt<Equations::eq(E, E)::<lambda()> >(Escape** way, (anonymous)* f) | base.h:44 | template written by hand
+unsigned int* Arena::make<unsigned int>(size_t count) | base.h:157 | template written by hand
+Decl* Arena::make<Decl>(size_t count) | base.h:157 | template written by hand
+void Vec<NameEnt>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<Node>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<IT>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Numbers::Entry>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<D16>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<Task>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<char>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::Vec() | base.h:172 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<Node>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<IT>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Cell>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<D16>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<Task>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<char>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::~Vec() | base.h:175 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::push(NameEnt v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::push(unsigned int v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::push(LEnt v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::push(FK::Sub v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::push(const BN* v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::push(const Str* v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<Node>::push(Node v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::push(Lit v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::push(FVarDecl v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::push(const Decl* v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<IT>::push(IT v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Cell>::push(Cell v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::push(Missing v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::push(unsigned char v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::push(DepGraph::Frame v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<D16>::push(D16 v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::push(Fingerprints::Const v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::push(Fingerprints::Frame v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::push(Decl v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<Task>::push(Task v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::push(long unsigned int v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<char>::push(char v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::push(Reader::Piece v) | base.h:177 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::push(Ind::RecInfo v) | base.h:177 | Vec<T> is written by hand (base_h)
+NameEnt* Vec<NameEnt>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+unsigned int* Vec<unsigned int>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+LEnt* Vec<LEnt>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+FK::Sub* Vec<FK::Sub>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+const BN** Vec<const BN*>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+const Str** Vec<const Str*>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Node* Vec<Node>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Lit* Vec<Lit>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+FVarDecl* Vec<FVarDecl>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+const Decl** Vec<const Decl*>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+IT* Vec<IT>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Numbers::Entry* Vec<(anonymous namespace)::Numbers::Entry>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Missing* Vec<supply_recursors(bool, bool)::Missing>::operator[](size_t) | base.h:181 | Vec<T> is written by hand (base_h)
+unsigned char* Vec<unsigned char>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+DepGraph::Frame* Vec<(anonymous namespace)::DepGraph::Frame>::operator[](size_t) | base.h:181 | Vec<T> is written by hand (base_h)
+D16* Vec<D16>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Fingerprints::Const* Vec<Fingerprints::Const>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Fingerprints::Frame* Vec<Fingerprints::Frame>::operator[](size_t) | base.h:181 | Vec<T> is written by hand (base_h)
+Decl* Vec<Decl>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+Task* Vec<Task>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+long unsigned int* Vec<long unsigned int>::operator[](size_t) | base.h:181 | Vec<T> is written by hand (base_h)
+char* Vec<char>::operator[](size_t) | base.h:181 | Vec<T> is written by hand (base_h)
+Reader::Piece* Vec<(anonymous namespace)::Reader::Piece>::operator[](size_t) | base.h:181 | Vec<T> is written by hand (base_h)
+Ind::RecInfo* Vec<(anonymous namespace)::Ind::RecInfo>::operator[](size_t i) | base.h:181 | Vec<T> is written by hand (base_h)
+const NameEnt* Vec<NameEnt>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const unsigned int* Vec<unsigned int>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const LEnt* Vec<LEnt>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const FK::Sub* Vec<FK::Sub>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const const BN** Vec<const BN*>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const const Str** Vec<const Str*>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const Node* Vec<Node>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const Lit* Vec<Lit>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const FVarDecl* Vec<FVarDecl>::operator[](size_t i) | base.h:182 | Vec<T> is written by hand (base_h)
+const const Decl** Vec<const Decl*>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const IT* Vec<IT>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const unsigned char* Vec<unsigned char>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const D16* Vec<D16>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const Fingerprints::Const* Vec<Fingerprints::Const>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const Fingerprints::Frame* Vec<Fingerprints::Frame>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const Decl* Vec<Decl>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const Task* Vec<Task>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const long unsigned int* Vec<long unsigned int>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+const char* Vec<char>::operator[](size_t) | base.h:182 | Vec<T> is written by hand (base_h)
+NameEnt* Vec<NameEnt>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+unsigned int* Vec<unsigned int>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+LEnt* Vec<LEnt>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+FK::Sub* Vec<FK::Sub>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+const BN** Vec<const BN*>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+const Str** Vec<const Str*>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Node* Vec<Node>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Lit* Vec<Lit>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+FVarDecl* Vec<FVarDecl>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+const Decl** Vec<const Decl*>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+IT* Vec<IT>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Numbers::Entry* Vec<(anonymous namespace)::Numbers::Entry>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Missing* Vec<supply_recursors(bool, bool)::Missing>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+unsigned char* Vec<unsigned char>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+DepGraph::Frame* Vec<(anonymous namespace)::DepGraph::Frame>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+D16* Vec<D16>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Fingerprints::Const* Vec<Fingerprints::Const>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Fingerprints::Frame* Vec<Fingerprints::Frame>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Decl* Vec<Decl>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Task* Vec<Task>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+long unsigned int* Vec<long unsigned int>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+char* Vec<char>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Reader::Piece* Vec<(anonymous namespace)::Reader::Piece>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+Ind::RecInfo* Vec<(anonymous namespace)::Ind::RecInfo>::back() | base.h:183 | Vec<T> is written by hand (base_h)
+NameEnt Vec<NameEnt>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+unsigned int Vec<unsigned int>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+LEnt Vec<LEnt>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+FK::Sub Vec<FK::Sub>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+const BN* Vec<const BN*>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+const Str* Vec<const Str*>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Node Vec<Node>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Lit Vec<Lit>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+FVarDecl Vec<FVarDecl>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+const Decl* Vec<const Decl*>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+IT Vec<IT>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Numbers::Entry Vec<(anonymous namespace)::Numbers::Entry>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Missing Vec<supply_recursors(bool, bool)::Missing>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+unsigned char Vec<unsigned char>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+DepGraph::Frame Vec<(anonymous namespace)::DepGraph::Frame>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+D16 Vec<D16>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Fingerprints::Const Vec<Fingerprints::Const>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Fingerprints::Frame Vec<Fingerprints::Frame>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Decl Vec<Decl>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Task Vec<Task>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+long unsigned int Vec<long unsigned int>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+char Vec<char>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Reader::Piece Vec<(anonymous namespace)::Reader::Piece>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+Ind::RecInfo Vec<(anonymous namespace)::Ind::RecInfo>::pop() | base.h:184 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<Node>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<IT>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Cell>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<D16>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<Task>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<char>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::clear() | base.h:185 | Vec<T> is written by hand (base_h)
+u32 Vec<NameEnt>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<unsigned int>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<LEnt>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<FK::Sub>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<const BN*>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<const Str*>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<Node>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<Lit>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<FVarDecl>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<const Decl*>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<IT>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<(anonymous namespace)::Numbers::Entry>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<supply_recursors(bool, bool)::Missing>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<unsigned char>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<(anonymous namespace)::DepGraph::Frame>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<D16>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<Fingerprints::Const>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<Fingerprints::Frame>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<Decl>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<Task>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<long unsigned int>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<char>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<(anonymous namespace)::Reader::Piece>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+u32 Vec<(anonymous namespace)::Ind::RecInfo>::size() | base.h:186 | Vec<T> is written by hand (base_h)
+bool Vec<NameEnt>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<unsigned int>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<LEnt>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<FK::Sub>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<const BN*>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<const Str*>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<Node>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<Lit>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<FVarDecl>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<const Decl*>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<IT>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<(anonymous namespace)::Numbers::Entry>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<supply_recursors(bool, bool)::Missing>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<unsigned char>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<(anonymous namespace)::DepGraph::Frame>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<D16>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<Fingerprints::Const>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<Fingerprints::Frame>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<Decl>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<Task>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<long unsigned int>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<char>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<(anonymous namespace)::Reader::Piece>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+bool Vec<(anonymous namespace)::Ind::RecInfo>::empty() | base.h:187 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::reserve(size_t want) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<Node>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<IT>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Cell>::reserve(size_t want) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::reserve(size_t want) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<D16>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<Task>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<char>::reserve(size_t want) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::reserve(size_t) | base.h:188 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::resize(size_t want) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<Node>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<IT>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Numbers::Entry>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<D16>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<Task>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<char>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::resize(size_t) | base.h:189 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::resize_zero(size_t want) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<Node>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<IT>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Numbers::Entry>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::resize_zero(size_t want) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<D16>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<Task>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<char>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::resize_zero(size_t) | base.h:190 | Vec<T> is written by hand (base_h)
+NameEnt* Vec<NameEnt>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+unsigned int* Vec<unsigned int>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+LEnt* Vec<LEnt>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+FK::Sub* Vec<FK::Sub>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+const BN** Vec<const BN*>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+const Str** Vec<const Str*>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Node* Vec<Node>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Lit* Vec<Lit>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+FVarDecl* Vec<FVarDecl>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+const Decl** Vec<const Decl*>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+IT* Vec<IT>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Numbers::Entry* Vec<(anonymous namespace)::Numbers::Entry>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Missing* Vec<supply_recursors(bool, bool)::Missing>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+unsigned char* Vec<unsigned char>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+DepGraph::Frame* Vec<(anonymous namespace)::DepGraph::Frame>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+D16* Vec<D16>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Fingerprints::Const* Vec<Fingerprints::Const>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Fingerprints::Frame* Vec<Fingerprints::Frame>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Decl* Vec<Decl>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Task* Vec<Task>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+long unsigned int* Vec<long unsigned int>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+char* Vec<char>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Reader::Piece* Vec<(anonymous namespace)::Reader::Piece>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+Ind::RecInfo* Vec<(anonymous namespace)::Ind::RecInfo>::begin() | base.h:195 | Vec<T> is written by hand (base_h)
+NameEnt* Vec<NameEnt>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+unsigned int* Vec<unsigned int>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+LEnt* Vec<LEnt>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+FK::Sub* Vec<FK::Sub>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+const BN** Vec<const BN*>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+const Str** Vec<const Str*>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Node* Vec<Node>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Lit* Vec<Lit>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+FVarDecl* Vec<FVarDecl>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+const Decl** Vec<const Decl*>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+IT* Vec<IT>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Numbers::Entry* Vec<(anonymous namespace)::Numbers::Entry>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Missing* Vec<supply_recursors(bool, bool)::Missing>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+unsigned char* Vec<unsigned char>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+DepGraph::Frame* Vec<(anonymous namespace)::DepGraph::Frame>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+D16* Vec<D16>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Fingerprints::Const* Vec<Fingerprints::Const>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Fingerprints::Frame* Vec<Fingerprints::Frame>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Decl* Vec<Decl>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Task* Vec<Task>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+long unsigned int* Vec<long unsigned int>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+char* Vec<char>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Reader::Piece* Vec<(anonymous namespace)::Reader::Piece>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+Ind::RecInfo* Vec<(anonymous namespace)::Ind::RecInfo>::end() | base.h:196 | Vec<T> is written by hand (base_h)
+const NameEnt* Vec<NameEnt>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const unsigned int* Vec<unsigned int>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const LEnt* Vec<LEnt>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const FK::Sub* Vec<FK::Sub>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const const BN** Vec<const BN*>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const const Str** Vec<const Str*>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const Node* Vec<Node>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const Lit* Vec<Lit>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const FVarDecl* Vec<FVarDecl>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const const Decl** Vec<const Decl*>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const IT* Vec<IT>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const unsigned char* Vec<unsigned char>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const D16* Vec<D16>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const Fingerprints::Const* Vec<Fingerprints::Const>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const Fingerprints::Frame* Vec<Fingerprints::Frame>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const Decl* Vec<Decl>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const Task* Vec<Task>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const long unsigned int* Vec<long unsigned int>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const char* Vec<char>::begin() | base.h:197 | Vec<T> is written by hand (base_h)
+const NameEnt* Vec<NameEnt>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const unsigned int* Vec<unsigned int>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const LEnt* Vec<LEnt>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const FK::Sub* Vec<FK::Sub>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const const BN** Vec<const BN*>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const const Str** Vec<const Str*>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const Node* Vec<Node>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const Lit* Vec<Lit>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const FVarDecl* Vec<FVarDecl>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const const Decl** Vec<const Decl*>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const IT* Vec<IT>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const unsigned char* Vec<unsigned char>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const D16* Vec<D16>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const Fingerprints::Const* Vec<Fingerprints::Const>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const Fingerprints::Frame* Vec<Fingerprints::Frame>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const Decl* Vec<Decl>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const Task* Vec<Task>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const long unsigned int* Vec<long unsigned int>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+const char* Vec<char>::end() | base.h:198 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<Node>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<IT>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Cell>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<D16>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<Task>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<char>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::grow(size_t want) | base.h:199 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::append(const NameEnt*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::append(const unsigned int* src, size_t count) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::append(const LEnt*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::append(const FK::Sub*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::append(const const BN**, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::append(const const Str**, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<Node>::append(const Node*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::append(const Lit*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::append(const FVarDecl*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::append(const const Decl**, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<IT>::append(const IT*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Numbers::Entry>::append(const Numbers::Entry*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::append(const Missing*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::append(const unsigned char* src, size_t count) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::append(const DepGraph::Frame*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<D16>::append(const D16*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::append(const Fingerprints::Const*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::append(const Fingerprints::Frame*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::append(const Decl*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<Task>::append(const Task*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::append(const long unsigned int*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<char>::append(const char* src, size_t count) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::append(const Reader::Piece*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::append(const Ind::RecInfo*, size_t) | base.h:206 | Vec<T> is written by hand (base_h)
+void Vec<NameEnt>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<unsigned int>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<LEnt>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<FK::Sub>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<const BN*>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<const Str*>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<Node>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<Lit>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<FVarDecl>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<const Decl*>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<IT>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Numbers::Entry>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<supply_recursors(bool, bool)::Missing>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<unsigned char>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::DepGraph::Frame>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<D16>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Const>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<Fingerprints::Frame>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<Decl>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<Task>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<long unsigned int>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<char>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Reader::Piece>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+void Vec<(anonymous namespace)::Ind::RecInfo>::release() | base.h:211 | Vec<T> is written by hand (base_h)
+u32 IdTable::find<RStore::intern_lit(u32, void const*)::<lambda(u32)> >(u64 h, (anonymous)* eq, u32* where) | base.h:339 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+u32 IdTable::find<RStore::mk_app(E, E)::<lambda(u32)> >(u64 h, (anonymous)* eq, u32* where) | base.h:339 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+u32 IdTable::find<RStore::intern_levels(const Lv*, u32)::<lambda(u32)> >(u64 h, (anonymous)* eq, u32* where) | base.h:339 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+u32 IdTable::find<RStore::set_class(E)::<lambda(u32)> >(u64 h, (anonymous)* eq, u32* where) | base.h:339 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+u32 IdTable::find<RStore::intern(u32, u32, u32, u32, u32)::<lambda(u32)> >(u64 h, (anonymous)* eq, u32* where) | base.h:339 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+void IdTable::add<RStore::intern_lit(u32, void const*)::<lambda(u32)> >(u32 where, u32 id, (anonymous)* rehash) | base.h:350 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+void IdTable::add<RStore::intern_levels(const Lv*, u32)::<lambda(u32)> >(u32 where, u32 id, (anonymous)* rehash) | base.h:350 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+void IdTable::add<RStore::set_class(E)::<lambda(u32)> >(u32 where, u32 id, (anonymous)* rehash) | base.h:350 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+void IdTable::add<RStore::add_node(u32, Node, u32)::<lambda(u32)> >(u32 where, u32 id, (anonymous)* rehash) | base.h:350 | template with a callback: idtable_first/peek/next/add/regrow in base_h, see the guide
+void kfail(const char* msg) | level.cpp:6 | fail (rejected ..)
+int main(int argc, char** argv) | main.cpp:94 | the entry is written by hand
+void out_of_fuel() | ref_tc.cpp:9 | fail out_of_fuel

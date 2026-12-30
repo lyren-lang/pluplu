@@ -1,0 +1,3926 @@
+// Port of pluplu's prelude.cpp (lines 12 to 593).
+let env.package.base.(genmap_clear)
+let env.package.base_h.(
+  genmap_ctor, genmap_dtor, genmap_find, genmap_has, genmap_put, genmap_slot, vec_at, vec_clear, vec_ctor,
+  vec_data, vec_dtor, vec_get32, vec_len, vec_new, vec_pop, vec_pop32, vec_push, vec_push32, vec_release,
+)
+let env.package.const_base_h.(none_)
+let env.package.const_closed.(ctor, row)
+let env.package.const_fast_h.(value)
+let env.package.const_fast_info.(data)
+let env.package.const_prelude_h.(
+  op_count, prelude_h_op_add, prelude_h_op_beq, prelude_h_op_ble, prelude_h_op_div, prelude_h_op_gcd,
+  prelude_h_op_land, prelude_h_op_lor, prelude_h_op_mod, prelude_h_op_mul, prelude_h_op_pow,
+  prelude_h_op_shl, prelude_h_op_shr, prelude_h_op_sub, prelude_h_op_xor, str_bad, str_ok, str_unknown,
+)
+let env.package.const_ref_tc.(add, beq, ble, get, mul, pow, shl, shr, sub)
+let env.package.const_store_h.(dk_ctor, dk_def, dk_induct, f_x, l_max, l_param, l_succ, nk_num, t_bvar)
+let env.package.globals.(
+  gv_g, gv_p, gv_pin_roots, gv_pins, gv_prelude_admit_names, gv_prelude_admit_pins, gv_prelude_admit_st,
+  gv_to_hex_hx, gv_wk,
+)
+let env.package.lay_base_h.(vec_sizeof)
+let env.package.lay_bignum_h.(bn_d, bn_n)
+let env.package.lay_prelude.(
+  d16_b, d16_odd, d16_sizeof, equations_k, equations_sizeof, equations_succ, equations_x, equations_y,
+  equations_zero, fingerprints_closure, fingerprints_cmemo, fingerprints_consts, fingerprints_digs,
+  fingerprints_ememo, fingerprints_lmemo, fingerprints_mentions, fingerprints_met, fingerprints_nmemo,
+  fingerprints_seen, fingerprints_sizeof, fingerprints_todo, fingerprints_walked, fingerprints_work,
+  fingerprintsconst_from, fingerprintsconst_local, fingerprintsconst_n, fingerprintsconst_name,
+  fingerprintsconst_odd, fingerprintsconst_sizeof, fingerprintsframe_e, fingerprintsframe_phase,
+  fingerprintsframe_sizeof, pin_hex, pin_name, pin_release, pin_sizeof,
+)
+let env.package.lay_prelude_h.(
+  prelude_ba_get, prelude_ba_size, prelude_ball_lt, prelude_beq, prelude_bytes, prelude_bytes_data,
+  prelude_dec_intro, prelude_fin_mk, prelude_list_concat, prelude_list_elem, prelude_list_get,
+  prelude_list_get_d, prelude_list_get_fin, prelude_list_length, prelude_list_set, prelude_nat_ok,
+  prelude_native, prelude_str, prelude_str_by_oflist, prelude_str_expand,
+)
+let env.package.lay_ref_h.(rk_cur_is_block, rk_format, rk_fuel, rk_quot_init, rk_s, rstore_lv)
+let env.package.lay_sha256_h.(sha256_sizeof)
+let env.package.lay_store_h.(
+  decl_ext, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4, decl_nlp, decl_safety, decl_sizeof,
+  decl_type, decl_value, levelent_a, levelent_b, levelent_kind, levelent_sizeof, nameent_num, nameent_pre,
+  nameent_sizeof, nameent_str, node_a, node_b, node_c, node_w, store_decl_of_name, store_decls,
+  store_format, store_has_quot, store_levels, store_names, store_nlevels, store_nnames, store_nodes,
+)
+let env.package.lay_wk_h.(
+  wellknown_a, wellknown_alpha, wellknown_b, wellknown_bool, wellknown_bool_false, wellknown_bool_true,
+  wellknown_bytearray, wellknown_bytearray_getasnat, wellknown_bytearray_size, wellknown_char,
+  wellknown_char_ofnat, wellknown_eq, wellknown_f, wellknown_list, wellknown_list_cons, wellknown_list_nil,
+  wellknown_nat, wellknown_nat_add, wellknown_nat_beq, wellknown_nat_ble, wellknown_nat_div,
+  wellknown_nat_mul, wellknown_nat_pow, wellknown_nat_shiftleft, wellknown_nat_shiftright,
+  wellknown_nat_sub, wellknown_nat_succ, wellknown_nat_zero, wellknown_string, wellknown_string_oflist,
+  wellknown_t, wellknown_uint8_ofnat,
+)
+let env.package.level_h.(levels_param, levels_succ)
+let env.package.machine.(
+  attempt_begin, attempt_end, div32, escape, g_escape, i32_of_u32, ld32, ld64, ld8, ldb, left, lit, memcmp,
+  memcpy, memset, need_names, out, out_of_fuel, ram, rejected, say, say_cstr, st32, st64, st8, stack_alloc,
+  stack_release, stack_top, stb, strcmp, tell, tell_bytes, tell_cstr, xfree, xmalloc,
+)
+let env.package.prelude_h.(prelude_ctor, prelude_op)
+let env.package.reader_1.(odd)
+let env.package.reader_2.(find_name_path, name_to_string)
+let env.package.ref_h.(rk_ctor, rk_dtor)
+let env.package.ref_tc_1.(rk_begin_task, rk_init)
+let env.package.ref_tc_2.(rk_is_def_eq)
+let env.package.ref_term.(rstore_mk_app, rstore_mk_const, rstore_mk_sort, rstore_new_local)
+let env.package.sha256.(sha256_add, sha256_finish)
+let env.package.sha256_h.(sha256_add_u32, sha256_add_u64, sha256_add_u8, sha256_ctor)
+let env.package.store_h.(
+  const_levels, name_kind, name_len, node_ptr, node_tag, node_u64, rows_at, store_decl_at,
+)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(str, string)
+
+// const Decl* safe_decl(u32 name)  (prelude.cpp:12)
+let {pub} prelude_safe_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name -> match name with
+    | 0xffffffff -> 0
+    | _ -> (
+      let nn := ld32 m (gv_g + store_nnames); 
+      match name < nn with
+        | false -> 0
+        | true -> (
+          let di := store_decl_at m gv_g name;
+          match di with
+            | 0xffffffff -> 0
+            | _ -> (let ds := ld64 m (gv_g + store_decls);
+              let d := ds + u64 di * decl_sizeof;
+              match ld8 m (d + decl_safety) with
+                | 0 -> d
+                | _ -> 0)
+        )
+    )
+
+// u32 strip(u32 e)  (prelude.cpp:23)
+let {pub} prelude_strip : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m e -> (let n := rows_at m (gv_g + store_nodes) (u64 e);
+    let w := ld32 m (n + node_w);
+    match node_tag m w with
+      | 11 -> (let a := ld32 m (n + node_a); prelude_strip m a)
+      | _ -> e)
+
+// The recursive operands of L_MAX and L_IMAX (prelude.cpp:38-44).
+let level_value_pair : mut ram -> u32 -> u32 -> u64 -> i32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m a b out depth imax -> (
+    let top := stack_top m;
+    let aa := stack_alloc m 8;
+    let bb := stack_alloc m 8;
+    let ok_a := level_value m a aa (depth + 1);
+    let result := match ok_a with
+      | false -> false
+      | true -> (
+        let ok_b := level_value m b bb (depth + 1);
+        match ok_b with
+          | false -> false
+          | true -> (
+            let av := ld64 m aa;
+            let bv := ld64 m bb;
+            let v := match imax with
+              | true -> (match bv with | 0 -> u64 0 | _ -> match av < bv with | true -> bv | false -> av)
+              | false -> (match av < bv with | true -> bv | false -> av);
+            st64 m out v;
+            true
+          )
+      );
+    stack_release m top;
+    result
+  )
+
+// bool level_value(u32 l, u64* out, int depth)  (prelude.cpp:29)
+let {pub} level_value : mut ram -> u32 -> u64 -> i32 -> bool / alloc, state, diverge, fail escape :=
+  | m l out depth -> (
+    match depth ≤ 64 with
+      | false -> false
+      | true -> (
+        let nl := ld32 m (gv_g + store_nlevels);
+        match l < nl with
+          | false -> false
+          | true -> (
+            let ls := ld64 m (gv_g + store_levels); let x := ls + u64 l * 12; let k := ld32 m (x + levelent_kind); let a := ld32 m (x + levelent_a); let b := ld32 m (x + levelent_b);
+            match k with
+              | 0 -> (st64 m out 0; true)
+              | 1 -> (
+                let top := stack_top m; let tmp := stack_alloc m 8;
+                let ok := level_value m a tmp (depth + 1);
+                (match ok with | false -> () | true -> (let v := ld64 m tmp; st64 m out (v + 1)));
+                stack_release m top; ok
+              )
+              | 2 -> level_value_pair m a b out depth false
+              | 3 -> level_value_pair m a b out depth true
+              | _ -> false
+          )
+      )
+  )
+
+// bool level_is_param(u32 l, u32 p)  (prelude.cpp:51)
+let {pub} level_is_param : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m l p -> (
+    let nl := ld32 m (gv_g + store_nlevels);
+    match l < nl with
+      | false -> false
+      | true -> (let ls := ld64 m (gv_g + store_levels); let x := ls + u64 l * 12; let k := ld32 m (x + levelent_kind); let a := ld32 m (x + levelent_a); decide_bool (k = l_param) ∧ decide_bool (a = p))
+  )
+
+// bool level_is_param_succ(u32 l, u32 p)  (prelude.cpp:55)
+let {pub} level_is_param_succ : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m l p -> (
+    let nl := ld32 m (gv_g + store_nlevels);
+    match l < nl with
+      | false -> false
+      | true -> (let ls := ld64 m (gv_g + store_levels); let x := ls + u64 l * 12; let k := ld32 m (x + levelent_kind); match decide_bool (k = l_succ) with | false -> false | true -> (let a := ld32 m (x + levelent_a); level_is_param m a p))
+  )
+
+// bool g_const0(u32 e, u32 name)  (prelude.cpp:60)
+let {pub} g_const0 : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m e name -> (
+    let bare := prelude_strip m e;
+    let n := rows_at m (gv_g + store_nodes) (u64 bare);
+    let w := ld32 m (n + node_w); let tag := node_tag m w;
+    match tag with
+      | 2 -> (let a := ld32 m (n + node_a);
+        match decide_bool (a = name) with
+          | false -> false
+          | true -> (let ls := const_levels m n; let lsn := ld32 m ls; decide_bool (lsn = 0)))
+      | _ -> false
+  )
+
+// bool g_const_closed(u32 e, u32 name, u64 v)  (prelude.cpp:66)
+let {pub} g_const_closed : mut ram -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m e name value -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a);
+    match tag with
+      | 2 -> (match decide_bool (a = name) with
+        | false -> false
+        | true -> (let ls := const_levels m n; let nls := ld32 m ls; match nls with
+          | 1 -> (let top := stack_top m; let out := stack_alloc m 8; let l := ld32 m (ls + 4); let ok := level_value m l out 0; let result := match ok with | false -> false | true -> (let got := ld64 m out; decide_bool (got = value)); stack_release m top; result)
+          | _ -> false))
+      | _ -> false
+  )
+
+// bool g_const_param(u32 e, u32 name, u32 p)  (prelude.cpp:75)
+let {pub} g_const_param : mut ram -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m e name p -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a);
+    match tag with
+      | 2 -> (match decide_bool (a = name) with
+        | false -> false
+        | true -> (let ls := const_levels m n; let nls := ld32 m ls; match nls with
+          | 1 -> (let l := ld32 m (ls + 4); level_is_param m l p)
+          | _ -> false))
+      | _ -> false
+  )
+
+// bool g_pi(u32 e, u32* dom, u32* body)  (prelude.cpp:82)
+let {pub} g_pi : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m e dom body -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a); let b := ld32 m (n + node_b);
+    match tag with
+      | 5 -> (st32 m dom a; st32 m body b; true)
+      | _ -> false
+  )
+
+// bool g_app(u32 e, u32* fn, u32* arg)  (prelude.cpp:90)
+let {pub} g_app : mut ram -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m e fn arg -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a); let b := ld32 m (n + node_b);
+    match tag with
+      | 3 -> (st32 m fn a; st32 m arg b; true)
+      | _ -> false
+  )
+
+// bool g_bvar(u32 e, u32 idx)  (prelude.cpp:98)
+let {pub} g_bvar : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m e idx -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w; let a := ld32 m (n + node_a);
+    decide_bool (tag = t_bvar) ∧ decide_bool (a = idx)
+  )
+
+// bool g_sort_closed(u32 e, u64 v)  (prelude.cpp:103)
+let {pub} g_sort_closed : mut ram -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m e value -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w;
+    match tag with
+      | 1 -> (let top := stack_top m; let out := stack_alloc m 8; let l := ld32 m (n + node_a); let ok := level_value m l out 0; let result := match ok with | false -> false | true -> (let got := ld64 m out; decide_bool (got = value)); stack_release m top; result)
+      | _ -> false
+  )
+
+// bool g_type_of_param(u32 e, u32 p)  (prelude.cpp:110)
+let {pub} g_type_of_param : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m e p -> (
+    let bare := prelude_strip m e; let n := rows_at m (gv_g + store_nodes) (u64 bare); let w := ld32 m (n + node_w); let tag := node_tag m w;
+    match tag with
+      | 1 -> (let l := ld32 m (n + node_a); level_is_param_succ m l p)
+      | _ -> false
+  )
+
+// const Decl* ctor_decl(u32 name, u32 induct, u32 cidx, u32 nparams, u32 nfields, u32 nlp)  (prelude.cpp:116)
+let {pub} ctor_decl : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name induct cidx nparams nfields nlp -> (
+    let d := prelude_safe_decl m name;
+    match d with
+      | 0 -> 0
+      | _ -> (let k := ld8 m (d + decl_kind); let a := ld32 m (d + decl_n1); let b := ld32 m (d + decl_n2); let c := ld32 m (d + decl_n3); let f := ld32 m (d + decl_n4); let q := ld32 m (d + decl_nlp);
+        match k with
+          | 6 -> (match decide_bool (a = induct) with
+            | false -> 0
+            | true -> match decide_bool (b = cidx) with
+              | false -> 0
+              | true -> match decide_bool (c = nparams) with
+                | false -> 0
+                | true -> match decide_bool (f = nfields) with
+                  | false -> 0
+                  | true -> match decide_bool (q = nlp) with | true -> d | false -> 0)
+          | _ -> 0)
+  )
+
+let prelude_induct_ctors : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m got want i n -> match i < n with
+    | false -> true
+    | true -> (let a := ld32 m (got + 4 + u64 i * 4); let b := ld32 m (want + u64 i * 4); match decide_bool (a = b) with | false -> false | true -> prelude_induct_ctors m got want (i + 1) n)
+
+// const Decl* induct_decl(u32 name, u32 nlp, u32 nparams, const u32* ctors, u32 nctors)  (prelude.cpp:124)
+let {pub} induct_decl : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name nlp nparams ctors nctors -> (
+    let d := prelude_safe_decl m name;
+    match d with
+      | 0 -> 0
+      | _ -> (let k := ld8 m (d + decl_kind); let q := ld32 m (d + decl_nlp); let a := ld32 m (d + decl_n1); let b := ld32 m (d + decl_n2); let ext := ld64 m (d + decl_ext);
+        match decide_bool (k = 5) with
+          | false -> 0
+          | true -> match decide_bool (q = nlp) with
+            | false -> 0
+            | true -> match decide_bool (a = nparams) with
+              | false -> 0
+              | true -> match decide_bool (b = 0) with
+                | false -> 0
+                | true -> (let one := ld32 m ext; let nm := ld32 m (ext + 4); let cs := ext + 8; let nc := ld32 m cs; match decide_bool (one = 1) with | false -> 0 | true -> match decide_bool (nm = name) with | false -> 0 | true -> match decide_bool (nc = nctors) with | false -> 0 | true -> match prelude_induct_ctors m cs ctors 0 nctors with | true -> d | false -> 0)
+      )
+  )
+
+// bool nat_shape()  (prelude.cpp:137)
+let {pub} nat_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let ctors := stack_alloc m 8;
+    let dom := stack_alloc m 4;
+    let body := stack_alloc m 4;
+    let nat := ld32 m (gv_wk + wellknown_nat);
+    let zero := ld32 m (gv_wk + wellknown_nat_zero);
+    let succ := ld32 m (gv_wk + wellknown_nat_succ);
+    st32 m ctors zero; st32 m (ctors + 4) succ;
+    let n := induct_decl m nat 0 0 ctors 2;
+    let result := match n with
+      | 0 -> false
+      | _ -> (
+        let ty := ld32 m (n + decl_type);
+        let sort_ok := g_sort_closed m ty 1;
+        match sort_ok with
+          | false -> false
+          | true -> (
+            let z := ctor_decl m zero nat 0 0 0 0;
+            match z with
+              | 0 -> false
+              | _ -> (
+                let zty := ld32 m (z + decl_type);
+                let zok := g_const0 m zty nat;
+                match zok with
+                  | false -> false
+                  | true -> (
+                    let s := ctor_decl m succ nat 1 0 1 0;
+                    match s with
+                      | 0 -> false
+                      | _ -> (
+                        let sty := ld32 m (s + decl_type);
+                        let pi := g_pi m sty dom body;
+                        match pi with
+                          | false -> false
+                          | true -> (
+                            let dv := ld32 m dom; let bv := ld32 m body;
+                            let da := g_const0 m dv nat;
+                            match da with | false -> false | true -> g_const0 m bv nat
+                          )
+                      )
+                  )
+              )
+          )
+      );
+    stack_release m top;
+    result
+  )
+
+let prelude_fn_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m d body b c -> match b with
+    | 0xffffffff -> (match g_const0 m body c with | true -> d | false -> 0)
+    | _ -> (let top := stack_top m; let dom := stack_alloc m 4; let tail := stack_alloc m 4; let result := match g_pi m body dom tail with | false -> 0 | true -> (let dv := ld32 m dom; let tv := ld32 m tail; match g_const0 m dv b with | false -> 0 | true -> match g_const0 m tv c with | true -> d | false -> 0); stack_release m top; result)
+
+// const Decl* fn_decl(u32 name, u32 a, u32 b, u32 c)  (prelude.cpp:150)
+let {pub} fn_decl : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name a b c -> (let d := prelude_safe_decl m name; match d with | 0 -> 0 | _ -> match ld32 m (d + decl_nlp) with | 0 -> (let top := stack_top m; let dom := stack_alloc m 4; let body := stack_alloc m 4; let typ := ld32 m (d + decl_type); let result := match g_pi m typ dom body with | false -> 0 | true -> (let dv := ld32 m dom; let bv := ld32 m body; match g_const0 m dv a with | false -> 0 | true -> prelude_fn_body m d bv b c); stack_release m top; result) | _ -> 0)
+
+// The lambda `list_of` of list_shape (prelude.cpp:172-175):
+// e is `List.{p} α` with α the bound variable idx.
+let prelude_list_of : mut ram -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m e p idx -> (
+    let top := stack_top m;
+    let fn_ := stack_alloc m 4;
+    let arg := stack_alloc m 4;
+    let app := g_app m e fn_ arg;
+    let result := match app with
+      | false -> false
+      | true -> (
+        let list := ld32 m (gv_wk + wellknown_list);
+        let f := ld32 m fn_;
+        let head := g_const_param m f list p;
+        match head with
+          | false -> false
+          | true -> (
+            let a := ld32 m arg;
+            g_bvar m a idx
+          )
+      );
+    stack_release m top;
+    result
+  )
+
+// The tail of list_shape after `if (!cons) return false;` (prelude.cpp:181-186), from
+// g_pi(b1, &d2, &b2) on. vars is the block of list_shape.
+let prelude_list_cons_tail : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m vars p -> (
+    let b1 := ld32 m (vars + 12);
+    let pi := g_pi m b1 (vars + 16) (vars + 20);
+    match pi with
+      | false -> false
+      | true -> (
+        let d2 := ld32 m (vars + 16);
+        let first := prelude_list_of m d2 p 1;
+        match first with
+          | false -> false
+          | true -> (
+            let b2 := ld32 m (vars + 20);
+            prelude_list_of m b2 p 2
+          )
+      )
+  )
+
+// The `cons` half of list_shape (prelude.cpp:179-186).
+// vars: dom (0), body (4), d1 (8), b1 (12), d2 (16), b2 (20).
+let prelude_list_cons : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m vars -> (
+    let name := ld32 m (gv_wk + wellknown_list_cons);
+    let list := ld32 m (gv_wk + wellknown_list);
+    let cons := ctor_decl m name list 1 1 2 1;
+    match cons with
+      | 0 -> false
+      | _ -> (
+        let lps := ld64 m (cons + decl_lps);
+        let p := ld32 m lps;
+        let ty := ld32 m (cons + decl_type);
+        let pi := g_pi m ty vars (vars + 4);
+        match pi with
+          | false -> false
+          | true -> (
+            let dom := ld32 m vars;
+            let typed := g_type_of_param m dom p;
+            match typed with
+              | false -> false
+              | true -> prelude_list_cons_rest m vars p
+          )
+      )
+  )
+
+// g_pi(body, &d1, &b1) && g_bvar(d1, 0), and on (prelude.cpp:184-185).
+let prelude_list_cons_rest : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m vars p -> (
+    let body := ld32 m (vars + 4);
+    let pi := g_pi m body (vars + 8) (vars + 12);
+    match pi with
+      | false -> false
+      | true -> (
+        let d1 := ld32 m (vars + 8);
+        let var0 := g_bvar m d1 0;
+        match var0 with
+          | false -> false
+          | true -> prelude_list_cons_tail m vars p
+      )
+  )
+
+// The `nil` half of list_shape (prelude.cpp:176-178).
+let prelude_list_nil : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m vars -> (
+    let name := ld32 m (gv_wk + wellknown_list_nil);
+    let list := ld32 m (gv_wk + wellknown_list);
+    let nil := ctor_decl m name list 0 1 0 1;
+    match nil with
+      | 0 -> false
+      | _ -> (
+        let ty := ld32 m (nil + decl_type);
+        let pi := g_pi m ty vars (vars + 4);
+        match pi with
+          | false -> false
+          | true -> (
+            let lps := ld64 m (nil + decl_lps);
+            let p := ld32 m lps;
+            let dom := ld32 m vars;
+            let typed := g_type_of_param m dom p;
+            match typed with
+              | false -> false
+              | true -> (
+                let body := ld32 m (vars + 4);
+                prelude_list_of m body p 0
+              )
+          )
+      )
+  )
+
+// g_pi(l->type, &dom, &body) && g_type_of_param on both (prelude.cpp:168-170).
+let prelude_list_type : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m l vars -> (
+    let lps := ld64 m (l + decl_lps);
+    let u := ld32 m lps;
+    let ty := ld32 m (l + decl_type);
+    let pi := g_pi m ty vars (vars + 4);
+    match pi with
+      | false -> false
+      | true -> (
+        let dom := ld32 m vars;
+        let first := g_type_of_param m dom u;
+        match first with
+          | false -> false
+          | true -> (
+            let body := ld32 m (vars + 4);
+            g_type_of_param m body u
+          )
+      )
+  )
+
+// bool list_shape()  (prelude.cpp:164)
+let {pub} list_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let ctors := stack_alloc m 8;
+    let nil := ld32 m (gv_wk + wellknown_list_nil);
+    let cons := ld32 m (gv_wk + wellknown_list_cons);
+    st32 m ctors nil;
+    st32 m (ctors + 4) cons;
+    let list := ld32 m (gv_wk + wellknown_list);
+    let l := induct_decl m list 1 1 ctors 2;
+    let result := match l with
+      | 0 -> false
+      | _ -> prelude_list_body m l;
+    stack_release m top;
+    result
+  )
+
+// list_shape after `if (!l) return false;`
+let prelude_list_body : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m l -> (
+    let top := stack_top m;
+    let vars := stack_alloc m 24;
+    let typed := prelude_list_type m l vars;
+    let result := match typed with
+      | false -> false
+      | true -> (
+        let nil_ok := prelude_list_nil m vars;
+        match nil_ok with
+          | false -> false
+          | true -> prelude_list_cons m vars
+      );
+    stack_release m top;
+    result
+  )
+
+// `d && d->nlp == 0 && g_sort_closed(d->type, 1)` for Char and String (prelude.cpp:193-196).
+let prelude_plain_type : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let d := prelude_safe_decl m name;
+    match d with
+      | 0 -> false
+      | _ -> (
+        let nlp := ld32 m (d + decl_nlp);
+        match nlp with
+          | 0 -> (
+            let ty := ld32 m (d + decl_type);
+            g_sort_closed m ty 1
+          )
+          | _ -> false
+      )
+  )
+
+// The g_app line of oflist_shape (prelude.cpp:202). vars: dom (0), body (4), fn (8), arg (12).
+let prelude_oflist_dom : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m vars -> (
+    let dom := ld32 m vars;
+    let app := g_app m dom (vars + 8) (vars + 12);
+    match app with
+      | false -> false
+      | true -> (
+        let f := ld32 m (vars + 8);
+        let list := ld32 m (gv_wk + wellknown_list);
+        let head := g_const_closed m f list 0;
+        match head with
+          | false -> false
+          | true -> (
+            let a := ld32 m (vars + 12);
+            let char_ := ld32 m (gv_wk + wellknown_char);
+            g_const0 m a char_
+          )
+      )
+  )
+
+// `String.ofList` in oflist_shape (prelude.cpp:198-203).
+let prelude_oflist_of : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let name := ld32 m (gv_wk + wellknown_string_oflist);
+    let of_ := prelude_safe_decl m name;
+    match of_ with
+      | 0 -> false
+      | _ -> (
+        let nlp := ld32 m (of_ + decl_nlp);
+        match nlp with
+          | 0 -> prelude_oflist_type m of_
+          | _ -> false
+      )
+  )
+
+let prelude_oflist_type : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m of_ -> (
+    let top := stack_top m;
+    let vars := stack_alloc m 16;
+    let ty := ld32 m (of_ + decl_type);
+    let pi := g_pi m ty vars (vars + 4);
+    let result := match pi with
+      | false -> false
+      | true -> (
+        let body := ld32 m (vars + 4);
+        let string_ := ld32 m (gv_wk + wellknown_string);
+        let ret_ok := g_const0 m body string_;
+        match ret_ok with
+          | false -> false
+          | true -> prelude_oflist_dom m vars
+      );
+    stack_release m top;
+    result
+  )
+
+// oflist_shape from `Char` on (prelude.cpp:193-203).
+let prelude_oflist_rest : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let char_ := ld32 m (gv_wk + wellknown_char);
+    let ch := prelude_plain_type m char_;
+    match ch with
+      | false -> false
+      | true -> (
+        let string_ := ld32 m (gv_wk + wellknown_string);
+        let st := prelude_plain_type m string_;
+        match st with
+          | false -> false
+          | true -> (
+            let of_nat := ld32 m (gv_wk + wellknown_char_ofnat);
+            let nat := ld32 m (gv_wk + wellknown_nat);
+            let f := fn_decl m of_nat nat 0xffffffff char_;
+            match f with
+              | 0 -> false
+              | _ -> prelude_oflist_of m
+          )
+      )
+  )
+
+// bool oflist_shape()  (prelude.cpp:191)
+let {pub} oflist_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let nat_ok := ldb m (gv_p + prelude_nat_ok);
+    match nat_ok with
+      | false -> false
+      | true -> (
+        let list := list_shape m;
+        match list with
+          | false -> false
+          | true -> prelude_oflist_rest m
+      )
+  )
+
+let prelude_single_ctor_check : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m c name fields -> (
+    let ck := ld8 m (c + decl_kind);
+    let cn := ld32 m (c + decl_n1);
+    let cl := ld32 m (c + decl_nlp);
+    let cp := ld32 m (c + decl_n3);
+    let cf := ld32 m (c + decl_n4);
+    let ok := decide_bool (u32 ck = u32 dk_ctor) ∧ decide_bool (cn = name) ∧ decide_bool (cl = 0) ∧ decide_bool (cp = 0) ∧ decide_bool (cf = fields);
+    match ok with | true -> c | false -> 0
+  )
+
+// The shared initial checks of string_shape and bytes_shape (prelude.cpp:208-231).
+let prelude_single_constructor : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name fields -> (
+    let s := prelude_safe_decl m name;
+    match s with
+      | 0 -> 0
+      | _ -> (
+        let k := ld8 m (s + decl_kind);
+        let nlp := ld32 m (s + decl_nlp);
+        let n1 := ld32 m (s + decl_n1);
+        let n2 := ld32 m (s + decl_n2);
+        let valid := decide_bool (u32 k = u32 dk_induct) ∧ decide_bool (nlp = 0) ∧ decide_bool (n1 = 0) ∧ decide_bool (n2 = 0);
+        match valid with
+          | false -> 0
+          | true -> (
+            let ty := ld32 m (s + decl_type);
+            let shape := g_sort_closed m ty 1;
+            match shape with
+              | false -> 0
+              | true -> (
+                let ext := ld64 m (s + decl_ext);
+                let count := ld32 m ext;
+                match count with
+                  | 1 -> (
+                    let ind := ld32 m (ext + 4);
+                    match decide_bool (ind = name) with
+                      | false -> 0
+                      | true -> (
+                        let nc := ld32 m (ext + 8);
+                        match nc with
+                          | 1 -> (
+                            let ctor := ld32 m (ext + 12);
+                            let c := prelude_safe_decl m ctor;
+                            match c with
+                              | 0 -> 0
+                              | _ -> prelude_single_ctor_check m c name fields
+                          )
+                          | _ -> 0
+                      )
+                  )
+                  | _ -> 0
+              )
+          )
+      )
+  )
+
+// bool string_shape()  (prelude.cpp:208)
+let {pub} string_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let name := ld32 m (gv_wk + wellknown_string);
+    let c := prelude_single_constructor m name 2;
+    match c with
+      | 0 -> false
+      | _ -> (
+        let top := stack_top m;
+        let dom := stack_alloc m 4; let body := stack_alloc m 4;
+        let ty := ld32 m (c + decl_type);
+        let pi := g_pi m ty dom body;
+        let ok := match pi with
+          | false -> false
+          | true -> (let d := ld32 m dom; let bytes := ld32 m (gv_wk + wellknown_bytearray); g_const0 m d bytes);
+        stack_release m top; ok
+      )
+  )
+
+// bool bytes_shape()  (prelude.cpp:223)
+let {pub} bytes_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
+  | m -> (
+    let name := ld32 m (gv_wk + wellknown_bytearray);
+    let c := prelude_single_constructor m name 1;
+    match c with | 0 -> false | _ -> true
+  )
+
+// void D16::D16()  (prelude.cpp:249)
+let {pub} d16_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> stb m (self + d16_odd) false
+
+// void Fingerprints::Fingerprints()  (prelude.cpp:254)
+let {pub} fingerprints_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    genmap_ctor m (self + fingerprints_ememo); genmap_ctor m (self + fingerprints_lmemo);
+    genmap_ctor m (self + fingerprints_nmemo); vec_ctor m (self + fingerprints_digs);
+    genmap_ctor m (self + fingerprints_cmemo); vec_ctor m (self + fingerprints_consts);
+    vec_ctor m (self + fingerprints_mentions); genmap_ctor m (self + fingerprints_met);
+    genmap_ctor m (self + fingerprints_walked); vec_ctor m (self + fingerprints_work);
+    genmap_ctor m (self + fingerprints_seen); vec_ctor m (self + fingerprints_todo);
+    vec_ctor m (self + fingerprints_closure)
+  )
+
+// void Fingerprints::Const::Const()  (prelude.cpp:257)
+let {pub} fingerprints_const_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> d16_ctor m (self + fingerprintsconst_name)
+
+// void Fingerprints::~Fingerprints()  (prelude.cpp:274)
+let {pub} fingerprints_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_release m (self + fingerprints_digs); vec_release m (self + fingerprints_consts);
+    vec_release m (self + fingerprints_mentions); vec_release m (self + fingerprints_work);
+    vec_release m (self + fingerprints_todo); vec_release m (self + fingerprints_closure);
+    vec_dtor m (self + fingerprints_closure); vec_dtor m (self + fingerprints_todo);
+    genmap_dtor m (self + fingerprints_seen); vec_dtor m (self + fingerprints_work);
+    genmap_dtor m (self + fingerprints_walked); genmap_dtor m (self + fingerprints_met);
+    vec_dtor m (self + fingerprints_mentions); vec_dtor m (self + fingerprints_consts);
+    genmap_dtor m (self + fingerprints_cmemo); vec_dtor m (self + fingerprints_digs);
+    genmap_dtor m (self + fingerprints_nmemo); genmap_dtor m (self + fingerprints_lmemo);
+    genmap_dtor m (self + fingerprints_ememo)
+  )
+
+// D16 Fingerprints::cut(Sha256* s, bool odd)  (prelude.cpp:283)
+// ret is where the result goes, a D16
+let {pub} fingerprints_cut : mut ram -> u64 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s odd ret -> (
+    let top := stack_top m;
+    let full := stack_alloc m 32;
+    sha256_finish m s full;
+    memcpy m (ret + d16_b) full 16;
+    stb m (ret + d16_odd) odd;
+    stack_release m top
+  )
+
+// D16 Fingerprints::keep(GenMap* memo, u32 id, D16 d)  (prelude.cpp:291)
+// d is the address of a D16 (passed by value in C++)
+// ret is where the result goes, a D16
+let {pub} fingerprints_keep : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self memo id d ret -> (
+    vec_push m (self + fingerprints_digs) d16_sizeof d;
+    let n := vec_len m (self + fingerprints_digs);
+    genmap_put m memo (u64 id) n;
+    memcpy m ret d d16_sizeof
+  )
+
+// The loop that collects the chain in name_dig (prelude.cpp:303).
+let prelude_name_chain : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m chain n -> match n with
+    | 0 -> ()
+    | _ -> (
+      let nn := ld32 m (gv_g + store_nnames);
+      match n < nn with
+        | false -> ()
+        | true -> prelude_name_chain_push m chain n
+    )
+
+let prelude_name_chain_push : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m chain n -> (
+    let count := vec_len m chain;
+    match count < 4096 with
+      | false -> ()
+      | true -> (
+        vec_push32 m chain n;
+        let names := ld64 m (gv_g + store_names);
+        let pre := ld32 m (names + u64 n * nameent_sizeof + nameent_pre);
+        prelude_name_chain m chain pre
+      )
+  )
+
+// The body of the second loop of name_dig (prelude.cpp:305-313); x is &G.names[chain[i]].
+let prelude_name_part : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s x -> (
+    let k := name_kind m x;
+    sha256_add_u8 m s (u8 (k & 0xff));
+    match decide_bool (k = nk_num) with
+      | true -> (
+        let number := ld64 m (x + nameent_num);
+        sha256_add_u64 m s number
+      )
+      | false -> (
+        let bytes := name_len m x;
+        sha256_add_u32 m s bytes;
+        let text := ld64 m (x + nameent_str);
+        sha256_add m s text (u64 bytes)
+      )
+  )
+
+// for (u32 i = chain.n; i-- > 0;) of name_dig (prelude.cpp:304-314)
+let prelude_name_parts : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s chain i -> match i with
+    | 0 -> ()
+    | _ -> (
+      let j := i - 1;
+      let n := vec_get32 m chain j;
+      let names := ld64 m (gv_g + store_names);
+      prelude_name_part m s (names + u64 n * nameent_sizeof);
+      prelude_name_parts m s chain j
+    )
+
+// name_dig when the memo has nothing (prelude.cpp:299-317).
+let prelude_name_dig_new : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self name ret -> (
+    let top := stack_top m;
+    let s := stack_alloc m sha256_sizeof;
+    sha256_ctor m s;
+    sha256_add_u8 m s 32;    // 0x20
+    // components from the root down
+    let chain := stack_alloc m vec_sizeof;
+    vec_ctor m chain;
+    prelude_name_chain m chain name;
+    let count := vec_len m chain;
+    prelude_name_parts m s chain count;
+    let odd_ := match count < 4096 with
+      | true -> false
+      | false -> true;
+    vec_release m chain;
+    vec_dtor m chain;
+    let d := stack_alloc m d16_sizeof;
+    fingerprints_cut m s odd_ d;
+    fingerprints_keep m self (self + fingerprints_nmemo) name d ret;
+    stack_release m top
+  )
+
+// `return digs[*m - 1];` of name_dig and level_dig; slot is the pointer m.
+let prelude_dig_found : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self slot ret -> (
+    let i := ld32 m slot;
+    let d := vec_at m (self + fingerprints_digs) d16_sizeof (i - 1);
+    memcpy m ret d d16_sizeof
+  )
+
+// D16 Fingerprints::name_dig(u32 name)  (prelude.cpp:297)
+// ret is where the result goes, a D16
+let {pub} fingerprints_name_dig : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self name ret -> (
+    let slot := genmap_find m (self + fingerprints_nmemo) (u64 name);
+    match slot with
+      | 0 -> prelude_name_dig_new m self name ret
+      | _ -> prelude_dig_found m self slot ret
+  )
+
+// D16 Fingerprints::level_dig(u32 l, int depth)  (prelude.cpp:320)
+// ret is where the result goes, a D16
+let {pub} fingerprints_level_dig : mut ram -> u64 -> u32 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self l depth ret -> (
+    let slot := genmap_find m (self + fingerprints_lmemo) (u64 l);
+    match slot with
+      | 0 -> prelude_level_dig_new m self l depth ret
+      | _ -> prelude_dig_found m self slot ret
+  )
+
+// `s.add_u8(tag); s.add(a.b, 16); odd = a.odd;` of level_dig; the result is a.odd.
+let prelude_level_one : mut ram -> u64 -> u8 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m s tag a -> (
+    sha256_add_u8 m s tag;
+    sha256_add m s (a + d16_b) 16;
+    ldb m (a + d16_odd)
+  )
+
+// case L_SUCC (prelude.cpp:331-336); child is x.a.
+let prelude_level_succ : mut ram -> u64 -> u64 -> u32 -> i32 -> bool / alloc, state, diverge, fail escape :=
+  | m self s child depth -> (
+    let top := stack_top m;
+    let a := stack_alloc m d16_sizeof;
+    fingerprints_level_dig m self child (depth + 1) a;
+    let odd_ := prelude_level_one m s 17 a;    // 0x11
+    stack_release m top;
+    odd_
+  )
+
+// case L_MAX, L_IMAX (prelude.cpp:338-346); ent is &G.levels[l].
+let prelude_level_two : mut ram -> u64 -> u64 -> u64 -> i32 -> bool / alloc, state, diverge, fail escape :=
+  | m self s ent depth -> (
+    let top := stack_top m;
+    let a := stack_alloc m d16_sizeof;
+    let b := stack_alloc m d16_sizeof;
+    let ca := ld32 m (ent + levelent_a);
+    fingerprints_level_dig m self ca (depth + 1) a;
+    let cb := ld32 m (ent + levelent_b);
+    fingerprints_level_dig m self cb (depth + 1) b;
+    let k := ld32 m (ent + levelent_kind);
+    let tag := match decide_bool (k = l_max) with
+      | true -> u8 18     // 0x12
+      | false -> u8 19;   // 0x13
+    sha256_add_u8 m s tag;
+    sha256_add m s (a + d16_b) 16;
+    sha256_add m s (b + d16_b) 16;
+    let aodd := ldb m (a + d16_odd);
+    let bodd := ldb m (b + d16_odd);
+    stack_release m top;
+    match aodd with
+      | true -> true
+      | false -> bodd
+  )
+
+// default: a parameter (prelude.cpp:347-353); name is x.a.
+let prelude_level_param : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self s name -> (
+    let top := stack_top m;
+    let a := stack_alloc m d16_sizeof;
+    fingerprints_name_dig m self name a;
+    let odd_ := prelude_level_one m s 20 a;    // 0x14
+    stack_release m top;
+    odd_
+  )
+
+// switch (x.kind) of level_dig (prelude.cpp:328-354); the result is odd.
+let prelude_level_ent : mut ram -> u64 -> u64 -> u32 -> i32 -> bool / alloc, state, diverge, fail escape :=
+  | m self s l depth -> (
+    let levels := ld64 m (gv_g + store_levels);
+    let ent := levels + u64 l * levelent_sizeof;
+    let k := ld32 m (ent + levelent_kind);
+    match k with
+      | 0 -> (sha256_add_u8 m s 16; false)    // L_ZERO: 0x10
+      | 1 -> (
+        let child := ld32 m (ent + levelent_a);
+        prelude_level_succ m self s child depth
+      )
+      | 2 -> prelude_level_two m self s ent depth
+      | 3 -> prelude_level_two m self s ent depth
+      | _ -> (
+        let name := ld32 m (ent + levelent_a);
+        prelude_level_param m self s name
+      )
+  )
+
+// if (depth > 512 || l >= G.nlevels) of level_dig (prelude.cpp:324-355); the result is odd.
+let prelude_level_body : mut ram -> u64 -> u64 -> u32 -> i32 -> bool / alloc, state, diverge, fail escape :=
+  | m self s l depth -> (
+    match depth ≤ 512 with
+      | false -> (sha256_add_u8 m s 31; true)    // 0x1F
+      | true -> (
+        let nl := ld32 m (gv_g + store_nlevels);
+        match l < nl with
+          | false -> (sha256_add_u8 m s 31; true)
+          | true -> prelude_level_ent m self s l depth
+      )
+  )
+
+// level_dig when the memo has nothing (prelude.cpp:322-356).
+let prelude_level_dig_new : mut ram -> u64 -> u32 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self l depth ret -> (
+    let top := stack_top m;
+    let s := stack_alloc m sha256_sizeof;
+    sha256_ctor m s;
+    let odd_ := prelude_level_body m self s l depth;
+    let d := stack_alloc m d16_sizeof;
+    fingerprints_cut m s odd_ d;
+    fingerprints_keep m self (self + fingerprints_lmemo) l d ret;
+    stack_release m top
+  )
+
+// void Fingerprints::want(u32 name)  (prelude.cpp:360)
+let {pub} fingerprints_want : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let top := stack_top m;
+    let was := stack_alloc m 1;
+    let slot := genmap_slot m (self + fingerprints_met) (u64 name) was;
+    let found := ldb m was;
+    (match found with
+      | true -> ()
+      | false -> (st32 m slot 1; vec_push32 m (self + fingerprints_mentions) name));
+    stack_release m top
+  )
+
+// D16 Fingerprints::memo(u32 e)  (prelude.cpp:368)
+// ret is where the result goes, a D16
+let {pub} fingerprints_memo : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self e ret -> (
+    let slot := genmap_find m (self + fingerprints_ememo) (u64 e);
+    let i := ld32 m slot;
+    let d := vec_at m (self + fingerprints_digs) d16_sizeof (i - 1);
+    memcpy m ret d d16_sizeof
+  )
+
+// The lambda `add` of expr_dig and of constant (prelude.cpp:418-421, 472-475):
+// s.add(d.b, 16); odd |= d.odd;  odd_ is the address of the bool.
+let prelude_fp_add : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s odd_ d -> (
+    sha256_add m s (d + d16_b) 16;
+    let o := ldb m (d + d16_odd);
+    match o with
+      | true -> stb m odd_ true
+      | false -> ()
+  )
+
+// expr_dig keeps its locals in one block blk:
+//   kids u32[3] (0), s Sha256 (16), tmp D16 (128), a second D16 (160), was bool (192), odd bool (193).
+
+// for (u32 i = 0; i < ls[0]; i++) add(level_dig(ls[1 + i]));  (prelude.cpp:429)
+let prelude_expr_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk ls i -> (
+    let n := ld32 m ls;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let l := ld32 m (ls + 4 + u64 i * 4);
+        fingerprints_level_dig m self l 0 (blk + 128);
+        prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
+        prelude_expr_levels m self blk ls (i + 1)
+      )
+  )
+
+// case T_CONST (prelude.cpp:425-431); x is the node.
+let prelude_expr_const : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self blk x -> (
+    let name := ld32 m (x + node_a);
+    fingerprints_name_dig m self name (blk + 128);
+    prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
+    let ls := const_levels m x;
+    let n := ld32 m ls;
+    sha256_add_u32 m (blk + 16) n;
+    prelude_expr_levels m self blk ls 0
+  )
+
+// case T_PROJ (prelude.cpp:432-436)
+let prelude_expr_proj : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self blk x -> (
+    let name := ld32 m (x + node_a);
+    fingerprints_name_dig m self name (blk + 128);
+    prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
+    let field := ld32 m (x + node_b);
+    sha256_add_u32 m (blk + 16) field;
+    let kid := ld32 m blk;
+    fingerprints_memo m self kid (blk + 128);
+    prelude_fp_add m (blk + 16) (blk + 193) (blk + 128)
+  )
+
+// for (u32 i = 0; i < b->n; i++) s.add_u64(b->d[i]);  (prelude.cpp:441)
+let prelude_expr_limbs : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s b i -> (
+    let n := ld32 m (b + bn_n);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let limb := ld64 m (b + bn_d + u64 i * 8);
+        sha256_add_u64 m s limb;
+        prelude_expr_limbs m s b (i + 1)
+      )
+  )
+
+// case T_NAT (prelude.cpp:437-447)
+let prelude_expr_nat : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m s x -> (
+    let w := ld32 m (x + node_w);
+    match decide_bool ((w & f_x) = 0) with
+      | false -> (
+        let b := node_ptr m x;
+        let n := ld32 m (b + bn_n);
+        sha256_add_u32 m s n;
+        prelude_expr_limbs m s b 0
+      )
+      | true -> (
+        let v := node_u64 m x;
+        let count := match v with
+          | 0 -> u32 0
+          | _ -> u32 1;
+        sha256_add_u32 m s count;
+        match v with
+          | 0 -> ()
+          | _ -> sha256_add_u64 m s v
+      )
+  )
+
+// for (u32 i = 0; i < nk; i++) add(memo(kids[i]));  (prelude.cpp:454)
+let prelude_expr_memos : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk i nk -> match i < nk with
+    | false -> ()
+    | true -> (
+      let kid := ld32 m (blk + u64 i * 4);
+      fingerprints_memo m self kid (blk + 128);
+      prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
+      prelude_expr_memos m self blk (i + 1) nk
+    )
+
+// switch (t) of the digest in expr_dig (prelude.cpp:422-456)
+let prelude_expr_body : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk x t nk -> match t with
+    | 0 -> (    // T_BVAR
+      let idx := ld32 m (x + node_a);
+      sha256_add_u32 m (blk + 16) idx
+    )
+    | 1 -> (    // T_SORT
+      let l := ld32 m (x + node_a);
+      fingerprints_level_dig m self l 0 (blk + 128);
+      prelude_fp_add m (blk + 16) (blk + 193) (blk + 128)
+    )
+    | 2 -> prelude_expr_const m self blk x    // T_CONST
+    | 7 -> prelude_expr_proj m self blk x     // T_PROJ
+    | 8 -> prelude_expr_nat m (blk + 16) x    // T_NAT
+    // T_STR, T_BYTES: no release has a string in the definitions looked at here, and
+    // a string's own meaning rests on some of them.
+    | 9 -> stb m (blk + 193) true
+    | 10 -> stb m (blk + 193) true
+    | _ -> prelude_expr_memos m self blk 0 nk
+
+// The digest of the node x and keep (prelude.cpp:415-457).
+let prelude_expr_hash : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e x t nk -> (
+    sha256_ctor m (blk + 16);
+    sha256_add_u8 m (blk + 16) (u8 ((1 + t) & 0xff));
+    stb m (blk + 193) false;
+    prelude_expr_body m self blk x t nk;
+    let odd_ := ldb m (blk + 193);
+    fingerprints_cut m (blk + 16) odd_ (blk + 128);
+    fingerprints_keep m self (self + fingerprints_ememo) e (blk + 128) (blk + 160)
+  )
+
+// From `work.pop();` to the end of the loop body of expr_dig (prelude.cpp:409-457).
+let prelude_expr_finish : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e x t nk -> (
+    let popped := vec_pop m (self + fingerprints_work) fingerprintsframe_sizeof;
+    let has := genmap_has m (self + fingerprints_ememo) (u64 e);
+    match has with
+      | true -> ()
+      | false -> (match t with
+        | 11 -> (    // T_MDATA
+          let kid := ld32 m blk;
+          fingerprints_memo m self kid (blk + 128);
+          fingerprints_keep m self (self + fingerprints_ememo) e (blk + 128) (blk + 160)
+        )
+        | _ -> prelude_expr_hash m self blk e x t nk)
+  )
+
+// switch (t) that sets kids and nk (prelude.cpp:383-389); the result is nk.
+let prelude_expr_kids : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m x t kids -> (
+    let a := ld32 m (x + node_a);
+    let b := ld32 m (x + node_b);
+    let c := ld32 m (x + node_c);
+    match t with
+      | 3 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_APP
+      | 4 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_LAM
+      | 5 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_PI
+      | 6 -> (st32 m kids a; st32 m (kids + 4) b; st32 m (kids + 8) c; 3)   // T_LET
+      | 7 -> (st32 m kids c; 1)                                             // T_PROJ
+      | 11 -> (st32 m kids a; 1)                                            // T_MDATA
+      | _ -> 0
+  )
+
+// switch (t) that wants what the term mentions (prelude.cpp:398-402)
+let prelude_expr_want : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self x t -> match t with
+    | 2 -> (    // T_CONST
+      let name := ld32 m (x + node_a);
+      fingerprints_want m self name
+    )
+    | 7 -> (    // T_PROJ
+      let name := ld32 m (x + node_a);
+      fingerprints_want m self name
+    )
+    | 8 -> (    // T_NAT
+      let nat := ld32 m (gv_wk + wellknown_nat);
+      fingerprints_want m self nat
+    )
+    | _ -> ()
+
+// work.push({e, 0});
+let prelude_expr_push : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let f := vec_new m (self + fingerprints_work) fingerprintsframe_sizeof;
+    st32 m (f + fingerprintsframe_e) e;
+    st32 m (f + fingerprintsframe_phase) 0
+  )
+
+// for (u32 i = 0; i < nk; i++) work.push({kids[i], 0});  (prelude.cpp:405)
+let prelude_expr_push_kids : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self kids i nk -> match i < nk with
+    | false -> ()
+    | true -> (
+      let kid := ld32 m (kids + u64 i * 4);
+      prelude_expr_push m self kid;
+      prelude_expr_push_kids m self kids (i + 1) nk
+    )
+
+// if (nk) { work.back().phase = 1; ... continue; }  (prelude.cpp:403-407)
+let prelude_expr_descend : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk nk -> (
+    let n := vec_len m (self + fingerprints_work);
+    let back := vec_at m (self + fingerprints_work) fingerprintsframe_sizeof (n - 1);
+    st32 m (back + fingerprintsframe_phase) 1;
+    prelude_expr_push_kids m self blk 0 nk
+  )
+
+// if (f.phase == 0) of expr_dig, and what follows it (prelude.cpp:390-457)
+let prelude_expr_enter : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e x t nk -> (
+    let slot := genmap_slot m (self + fingerprints_walked) (u64 e) (blk + 192);
+    let was := ldb m (blk + 192);
+    match was with
+      | true -> (
+        let popped := vec_pop m (self + fingerprints_work) fingerprintsframe_sizeof;
+        ()
+      )
+      | false -> (
+        st32 m slot 1;
+        prelude_expr_want m self x t;
+        match nk with
+          | 0 -> prelude_expr_finish m self blk e x t nk
+          | _ -> prelude_expr_descend m self blk nk
+      )
+  )
+
+// The body of the loop of expr_dig (prelude.cpp:377-457)
+let prelude_expr_step : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self blk -> (
+    let n := vec_len m (self + fingerprints_work);
+    let back := vec_at m (self + fingerprints_work) fingerprintsframe_sizeof (n - 1);
+    let e := ld32 m (back + fingerprintsframe_e);
+    let phase := ld32 m (back + fingerprintsframe_phase);
+    let x := rows_at m (gv_g + store_nodes) (u64 e);
+    let w := ld32 m (x + node_w);
+    let t := node_tag m w;
+    let nk := prelude_expr_kids m x t blk;
+    match phase with
+      | 0 -> prelude_expr_enter m self blk e x t nk
+      | _ -> prelude_expr_finish m self blk e x t nk
+  )
+
+// while (work.n) of expr_dig (prelude.cpp:376)
+let prelude_expr_loop : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self blk -> (
+    let n := vec_len m (self + fingerprints_work);
+    match n with
+      | 0 -> ()
+      | _ -> (
+        prelude_expr_step m self blk;
+        prelude_expr_loop m self blk
+      )
+  )
+
+// D16 Fingerprints::expr_dig(u32 root)  (prelude.cpp:373)
+// ret is where the result goes, a D16
+let {pub} fingerprints_expr_dig : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self root ret -> (
+    vec_clear m (self + fingerprints_work);
+    prelude_expr_push m self root;
+    let top := stack_top m;
+    let blk := stack_alloc m 208;
+    prelude_expr_loop m self blk;
+    stack_release m top;
+    fingerprints_memo m self root ret
+  )
+
+// constant keeps its locals in one block blk:
+//   tmp D16 (0), odd bool (24), s Sha256 (32).
+
+// add(name_dig(name));
+let prelude_const_name : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk name -> (
+    fingerprints_name_dig m self name blk;
+    prelude_fp_add m (blk + 32) (blk + 24) blk
+  )
+
+// add(expr_dig(e));
+let prelude_const_expr : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk e -> (
+    fingerprints_expr_dig m self e blk;
+    prelude_fp_add m (blk + 32) (blk + 24) blk
+  )
+
+// for (u32 i = 0; i < d->nlp; i++) add(name_dig(d->lps[i]));  (prelude.cpp:484)
+let prelude_const_lps : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk d i -> (
+    let nlp := ld32 m (d + decl_nlp);
+    match i < nlp with
+      | false -> ()
+      | true -> (
+        let lps := ld64 m (d + decl_lps);
+        let name := ld32 m (lps + u64 i * 4);
+        prelude_const_name m self blk name;
+        prelude_const_lps m self blk d (i + 1)
+      )
+  )
+
+// add(name_dig(list[1 + i])); want(list[1 + i]); for i below list[0]  (prelude.cpp:498-501, 504-507)
+let prelude_const_names : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk list i -> (
+    let n := ld32 m list;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let name := ld32 m (list + 4 + u64 i * 4);
+        prelude_const_name m self blk name;
+        fingerprints_want m self name;
+        prelude_const_names m self blk list (i + 1)
+      )
+  )
+
+// case DK_INDUCT (prelude.cpp:493-509)
+let prelude_const_induct : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self d blk -> (
+    let n1 := ld32 m (d + decl_n1);
+    sha256_add_u32 m (blk + 32) n1;
+    let n2 := ld32 m (d + decl_n2);
+    sha256_add_u32 m (blk + 32) n2;
+    let all := ld64 m (d + decl_ext);
+    let na := ld32 m all;
+    sha256_add_u32 m (blk + 32) na;
+    prelude_const_names m self blk all 0;
+    let cs := all + 4 + u64 na * 4;
+    let nc := ld32 m cs;
+    sha256_add_u32 m (blk + 32) nc;
+    prelude_const_names m self blk cs 0
+  )
+
+// case DK_CTOR (prelude.cpp:510-516)
+let prelude_const_ctor_case : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self d blk -> (
+    let n1 := ld32 m (d + decl_n1);
+    prelude_const_name m self blk n1;
+    let n2 := ld32 m (d + decl_n2);
+    sha256_add_u32 m (blk + 32) n2;
+    let n3 := ld32 m (d + decl_n3);
+    sha256_add_u32 m (blk + 32) n3;
+    let n4 := ld32 m (d + decl_n4);
+    sha256_add_u32 m (blk + 32) n4;
+    fingerprints_want m self n1
+  )
+
+// for (u32 i = 0; i < all[0]; i++) want(all[1 + i]);  (prelude.cpp:523)
+let prelude_const_wants : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self all i -> (
+    let n := ld32 m all;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let name := ld32 m (all + 4 + u64 i * 4);
+        fingerprints_want m self name;
+        prelude_const_wants m self all (i + 1)
+      )
+  )
+
+// for (u32 i = 0; i < rules[0]; i++) of case DK_REC  (prelude.cpp:526-530)
+let prelude_const_rules : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self blk rules i -> (
+    let n := ld32 m rules;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let rule := rules + u64 i * 12;
+        let name := ld32 m (rule + 4);
+        prelude_const_name m self blk name;
+        let fields := ld32 m (rule + 8);
+        sha256_add_u32 m (blk + 32) fields;
+        let rhs := ld32 m (rule + 12);
+        prelude_const_expr m self blk rhs;
+        prelude_const_rules m self blk rules (i + 1)
+      )
+  )
+
+// default: DK_REC, made by the kernel from its types (prelude.cpp:517-532)
+let prelude_const_rec : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self d blk -> (
+    let n1 := ld32 m (d + decl_n1);
+    sha256_add_u32 m (blk + 32) n1;
+    let n2 := ld32 m (d + decl_n2);
+    sha256_add_u32 m (blk + 32) n2;
+    let n3 := ld32 m (d + decl_n3);
+    sha256_add_u32 m (blk + 32) n3;
+    let n4 := ld32 m (d + decl_n4);
+    sha256_add_u32 m (blk + 32) n4;
+    let all := ld64 m (d + decl_ext);
+    prelude_const_wants m self all 0;
+    let na := ld32 m all;
+    let rules := all + 4 + u64 na * 4;
+    let nr := ld32 m rules;
+    sha256_add_u32 m (blk + 32) nr;
+    prelude_const_rules m self blk rules 0
+  )
+
+// switch (d->kind) of constant (prelude.cpp:486-533)
+let prelude_const_kind : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self d blk -> (
+    let kind := ld8 m (d + decl_kind);
+    match u32 kind with
+      | 1 -> (    // DK_DEF
+        let value_ := ld32 m (d + decl_value);
+        prelude_const_expr m self blk value_
+      )
+      | 3 -> (    // DK_OPAQUE
+        let value_ := ld32 m (d + decl_value);
+        prelude_const_expr m self blk value_
+      )
+      | 2 -> ()   // DK_THM
+      | 0 -> ()   // DK_AXIOM
+      | 4 -> (    // DK_QUOT
+        let n1 := ld32 m (d + decl_n1);
+        sha256_add_u32 m (blk + 32) n1;
+        let eq_ := ld32 m (gv_wk + wellknown_eq);
+        fingerprints_want m self eq_
+      )
+      | 5 -> prelude_const_induct m self d blk       // DK_INDUCT
+      | 6 -> prelude_const_ctor_case m self d blk    // DK_CTOR
+      | _ -> prelude_const_rec m self d blk
+  )
+
+// The else of `if (!d)` in constant (prelude.cpp:481-533)
+let prelude_const_decl : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self d blk -> (
+    let kind := ld8 m (d + decl_kind);
+    sha256_add_u8 m (blk + 32) (u8 ((64 + u32 kind) & 0xff));    // 0x40 + kind
+    let nlp := ld32 m (d + decl_nlp);
+    sha256_add_u32 m (blk + 32) nlp;
+    prelude_const_lps m self blk d 0;
+    let ty := ld32 m (d + decl_type);
+    prelude_const_expr m self blk ty;
+    prelude_const_kind m self d blk
+  )
+
+// constant from `const Decl* d = safe_decl(name);` to `s.finish(c.local); c.odd = odd;`
+// (prelude.cpp:470-536). c is the Const.
+let prelude_const_digest : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self name c -> (
+    let top := stack_top m;
+    let blk := stack_alloc m 144;
+    sha256_ctor m (blk + 32);
+    let name_odd := ldb m (c + fingerprintsconst_name + d16_odd);
+    stb m (blk + 24) name_odd;
+    let d := prelude_safe_decl m name;
+    (match d with
+      | 0 -> (
+        // An unsafe or missing constant: nothing a release's closure has.
+        stb m (blk + 24) true;
+        sha256_add_u8 m (blk + 32) 255
+      )
+      | _ -> prelude_const_decl m self d blk);
+    sha256_finish m (blk + 32) (c + fingerprintsconst_local);
+    let odd_ := ldb m (blk + 24);
+    stb m (c + fingerprintsconst_odd) odd_;
+    stack_release m top
+  )
+
+// constant when cmemo has nothing (prelude.cpp:465-540)
+let prelude_constant_new : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    genmap_clear m (self + fingerprints_met);
+    genmap_clear m (self + fingerprints_walked);
+    let top := stack_top m;
+    let c := stack_alloc m fingerprintsconst_sizeof;
+    fingerprints_const_ctor m c;
+    fingerprints_name_dig m self name (c + fingerprintsconst_name);
+    let from := vec_len m (self + fingerprints_mentions);
+    st32 m (c + fingerprintsconst_from) from;
+    prelude_const_digest m self name c;
+    let end_ := vec_len m (self + fingerprints_mentions);
+    let start := ld32 m (c + fingerprintsconst_from);
+    st32 m (c + fingerprintsconst_n) (end_ - start);
+    vec_push m (self + fingerprints_consts) fingerprintsconst_sizeof c;
+    let count := vec_len m (self + fingerprints_consts);
+    genmap_put m (self + fingerprints_cmemo) (u64 name) count;
+    let now := vec_len m (self + fingerprints_consts);
+    stack_release m top;
+    now - 1
+  )
+
+// u32 Fingerprints::constant(u32 name)  (prelude.cpp:463)
+let {pub} fingerprints_constant : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let slot := genmap_find m (self + fingerprints_cmemo) (u64 name);
+    match slot with
+      | 0 -> prelude_constant_new m self name
+      | _ -> (
+        let v := ld32 m slot;
+        v - 1
+      )
+  )
+
+// &consts[i]
+let prelude_const_at : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self i -> vec_at m (self + fingerprints_consts) fingerprintsconst_sizeof i
+
+// for (u32 k = 0; k < consts[i].n; k++) of run  (prelude.cpp:557-564)
+let prelude_run_mentions : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i k -> (
+    let c := prelude_const_at m self i;
+    let n := ld32 m (c + fingerprintsconst_n);
+    match k < n with
+      | false -> ()
+      | true -> (
+        let from := ld32 m (c + fingerprintsconst_from);
+        let name := vec_get32 m (self + fingerprints_mentions) (from + k);
+        prelude_run_see m self name;
+        prelude_run_mentions m self i (k + 1)
+      )
+  )
+
+// bool was; u32* slot = seen.slot(name, &was); ...  (prelude.cpp:559-563)
+let prelude_run_see : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let top := stack_top m;
+    let was := stack_alloc m 1;
+    let slot := genmap_slot m (self + fingerprints_seen) (u64 name) was;
+    let found := ldb m was;
+    (match found with
+      | true -> ()
+      | false -> (
+        st32 m slot 1;
+        vec_push32 m (self + fingerprints_todo) name
+      ));
+    stack_release m top
+  )
+
+// while (todo.n) of run (prelude.cpp:552-565); false where run returns false.
+let prelude_run_loop : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let n := vec_len m (self + fingerprints_todo);
+    match n with
+      | 0 -> true
+      | _ -> (
+        let size := vec_len m (self + fingerprints_closure);
+        match 20000 < size with
+          | true -> false    // far beyond any prelude closure
+          | false -> prelude_run_one m self
+      )
+  )
+
+let prelude_run_one : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let name := vec_pop32 m (self + fingerprints_todo);
+    let i := fingerprints_constant m self name;
+    let c := prelude_const_at m self i;
+    let odd_ := ldb m (c + fingerprintsconst_odd);
+    match odd_ with
+      | true -> false
+      | false -> (
+        vec_push32 m (self + fingerprints_closure) i;
+        prelude_run_mentions m self i 0;
+        prelude_run_loop m self
+      )
+  )
+
+// The lambda of std::sort in run (prelude.cpp:568-571).
+let prelude_closure_less : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b -> (
+    let ca := prelude_const_at m self a;
+    let cb := prelude_const_at m self b;
+    let c := memcmp m (ca + fingerprintsconst_name + d16_b) (cb + fingerprintsconst_name + d16_b) 16;
+    match decide_bool (c = 0) with
+      | false -> c < 0
+      | true -> a < b
+  )
+
+// std::sort of closure (prelude.cpp:568), written out: insertion sort below 16
+// elements, else heap sort. d is the u32 array.
+// Put x into the sorted d[0 .. j].
+let prelude_sort_insert : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d x j -> match j with
+    | 0 -> st32 m d x
+    | _ -> (
+      let y := ld32 m (d + u64 (j - 1) * 4);
+      let before := prelude_closure_less m self x y;
+      match before with
+        | false -> st32 m (d + u64 j * 4) x
+        | true -> (
+          st32 m (d + u64 j * 4) y;
+          prelude_sort_insert m self d x (j - 1)
+        )
+    )
+
+let prelude_sort_insertion : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d i n -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := ld32 m (d + u64 i * 4);
+      prelude_sort_insert m self d x i;
+      prelude_sort_insertion m self d (i + 1) n
+    )
+
+let prelude_sort_swap : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d i j -> (
+    let x := ld32 m (d + u64 i * 4);
+    let y := ld32 m (d + u64 j * 4);
+    st32 m (d + u64 i * 4) y;
+    st32 m (d + u64 j * 4) x
+  )
+
+// The larger child of the heap's node, `child` being the first one.
+let prelude_sort_child : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self d child n -> match (child + 1) < n with
+    | false -> child
+    | true -> (
+      let x := ld32 m (d + u64 child * 4);
+      let y := ld32 m (d + u64 (child + 1) * 4);
+      let smaller := prelude_closure_less m self x y;
+      match smaller with
+        | true -> child + 1
+        | false -> child
+    )
+
+let prelude_sort_sift : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d start n -> (
+    let first := 2 * start + 1;
+    match first < n with
+      | false -> ()
+      | true -> (
+        let child := prelude_sort_child m self d first n;
+        let x := ld32 m (d + u64 start * 4);
+        let y := ld32 m (d + u64 child * 4);
+        let smaller := prelude_closure_less m self x y;
+        match smaller with
+          | false -> ()
+          | true -> (
+            prelude_sort_swap m d start child;
+            prelude_sort_sift m self d child n
+          )
+      )
+  )
+
+// sift the nodes below i, from the last one down
+let prelude_sort_build : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d i n -> match i with
+    | 0 -> ()
+    | _ -> (
+      prelude_sort_sift m self d (i - 1) n;
+      prelude_sort_build m self d (i - 1) n
+    )
+
+let prelude_sort_drain : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d end_ -> match 1 < end_ with
+    | false -> ()
+    | true -> (
+      let last := end_ - 1;
+      prelude_sort_swap m d 0 last;
+      prelude_sort_sift m self d 0 last;
+      prelude_sort_drain m self d last
+    )
+
+let prelude_sort_closure : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let d := vec_data m (self + fingerprints_closure);
+    let n := vec_len m (self + fingerprints_closure);
+    match n < 16 with
+      | true -> prelude_sort_insertion m self d 1 n
+      | false -> (
+        prelude_sort_build m self d (div32 n 2) n;
+        prelude_sort_drain m self d n
+      )
+  )
+
+// for (u32 i = 0; i < closure.n; i++) of the hash in run  (prelude.cpp:575-578)
+let prelude_run_add : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self s i -> (
+    let n := vec_len m (self + fingerprints_closure);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let j := vec_get32 m (self + fingerprints_closure) i;
+        let c := prelude_const_at m self j;
+        sha256_add m s (c + fingerprintsconst_name + d16_b) 16;
+        sha256_add m s (c + fingerprintsconst_local) 32;
+        prelude_run_add m self s (i + 1)
+      )
+  )
+
+// run after `if (!safe_decl(root)) return false;`  (prelude.cpp:547-580)
+let prelude_run_body : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self root out_ nconsts -> (
+    genmap_clear m (self + fingerprints_seen);
+    vec_clear m (self + fingerprints_todo);
+    vec_clear m (self + fingerprints_closure);
+    genmap_put m (self + fingerprints_seen) (u64 root) 1;
+    vec_push32 m (self + fingerprints_todo) root;
+    let all := prelude_run_loop m self;
+    match all with
+      | false -> false
+      | true -> (
+        (match nconsts with
+          | 0 -> ()
+          | _ -> (
+            let count := vec_len m (self + fingerprints_closure);
+            st32 m nconsts count
+          ));
+        // In order of name digest, so that the order of the file does not matter.
+        prelude_sort_closure m self;
+        prelude_run_hash m self out_;
+        true
+      )
+  )
+
+// The last Sha256 of run  (prelude.cpp:572-579)
+let prelude_run_hash : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self out_ -> (
+    let top := stack_top m;
+    let s := stack_alloc m sha256_sizeof;
+    sha256_ctor m s;
+    sha256_add_u8 m s 126;    // 0x7E
+    let n := vec_len m (self + fingerprints_closure);
+    sha256_add_u32 m s n;
+    prelude_run_add m self s 0;
+    sha256_finish m s out_;
+    stack_release m top
+  )
+
+// bool Fingerprints::run(u32 root, u8* out, u32* nconsts)  (prelude.cpp:544)
+let {pub} fingerprints_run : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self root out_ nconsts -> (
+    (match nconsts with
+      | 0 -> ()
+      | _ -> st32 m nconsts 0);
+    let d := prelude_safe_decl m root;
+    match d with
+      | 0 -> false
+      | _ -> prelude_run_body m self root out_ nconsts
+  )
+
+// The loop in to_hex (prelude.cpp:586-589).
+let prelude_to_hex_loop : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d dst hx i -> match i < 32 with
+    | false -> st8 m (dst + 64) 0
+    | true -> (
+      let byte := ld8 m (d + u64 i);
+      let hi := ld8 m (hx + u64 (byte >> 4));
+      let lo := ld8 m (hx + u64 (byte & 15));
+      st8 m (dst + u64 i * 2) hi;
+      st8 m (dst + u64 i * 2 + 1) lo;
+      prelude_to_hex_loop m d dst hx (i + 1)
+    )
+
+// void to_hex(const u8* d, char* out)  (prelude.cpp:584)
+let {pub} to_hex : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d dst -> (
+    let hx := ld64 m gv_to_hex_hx;
+    prelude_to_hex_loop m d dst hx 0
+  )
+
+// bool fingerprint(Fingerprints* f, u32 name, char* hex, u32* nconsts)  (prelude.cpp:593)
+let {pub} fingerprint : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m f name hex nconsts -> (
+    let top := stack_top m;
+    let d := stack_alloc m 32;
+    let ok := fingerprints_run m f name d nconsts;
+    (match ok with | false -> () | true -> to_hex m d hex);
+    stack_release m top;
+    ok
+  )
+
+// PINS[i] = {name, hex, release}  (prelude.cpp:607-609)
+let prelude_init_pin : mut ram -> u64 -> str -> str -> str -> () / alloc, state, diverge, fail escape :=
+  | m i name hex release -> (
+    let p := gv_pins + i * pin_sizeof;
+    let n := lit m name;
+    st64 m (p + pin_name) n;
+    let h := lit m hex;
+    st64 m (p + pin_hex) h;
+    let r := lit m release;
+    st64 m (p + pin_release) r
+  )
+
+// Rows 0 to 12 of pins.inc
+let prelude_init_pins_1 : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_pin m 0 "Nat.div" "4d7d42abf9441a42a5b0997f7cc84d03779717bc7c3055670f5c1f631b4d72cb" "4.34.0-rc2";
+    prelude_init_pin m 1 "Nat.mod" "7905541bf7b2972f68341143bbd839f88b61a7fbc78dc492204d6dbfe6508a40" "4.34.0-rc2";
+    prelude_init_pin m 2 "Nat.gcd" "fec6a6061666a28bf448a43587413b51c10952f8b1cccc78ff50f64528bfe44e" "4.34.0-rc2";
+    prelude_init_pin m 3 "Nat.land" "59a36611e777624a5666984f87b8bf020bd7a4411df0242559253a9bd00b540c" "4.34.0-rc2";
+    prelude_init_pin m 4 "Nat.lor" "854d4bcfc0c7f4adcf39161e20645ad93a9ec55e7fb6e44b150ab56f2b5f43e9" "4.34.0-rc2";
+    prelude_init_pin m 5 "Nat.xor" "15cac9da04b8e922da8ab9579b05fefd360926c095b63a79f44a60b228f0e129" "4.34.0-rc2";
+    prelude_init_pin m 6 "Nat.decidableBallLT" "578eb4d043fc87e423a83b59f4a6218c1e9a36e62d5d73cc51afbcafd77ecff5" "4.34.0-rc2";
+    prelude_init_pin m 7 "List.get" "b1251df5566c34354b432194381b836bd4f4b2f4ebe9fedb6efe83ac017567a1" "4.34.0-rc2";
+    prelude_init_pin m 8 "String" "e9adbeead512bdda4b70551c310514cb148e52e910213dddaf873dc3d71fe1d3" "4.34.0-rc2";
+    prelude_init_pin m 9 "ByteArray" "9d37a50e84c368c036843440b489fe9f8ba9848f1e5b4723b1903e84fff587eb" "4.34.0-rc2";
+    prelude_init_pin m 10 "UInt8.ofNat" "ab9a119a2ffb2d0ac565649ba67de44b83611d2460bab001095d3354ee3d29dd" "4.34.0-rc2";
+    prelude_init_pin m 11 "ByteArray.size" "6179018494db32d5259065cf45bd66df10bdcc3bc3544d0dd14264567f23770e" "4.34.0-rc2";
+    prelude_init_pin m 12 "Nat.div" "fc224a6a68fed8186104f5e4f40f3437dd468f00a59f99dac398e846ab52bb7c" "4.35.0"
+  )
+
+// Rows 13 to 25 of pins.inc
+let prelude_init_pins_2 : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_pin m 13 "Nat.mod" "e9ddaa27293fe05d3626b6d4246c9ce6881fbb1b2e2faa71ebd2d57b4b55ae60" "4.35.0";
+    prelude_init_pin m 14 "Nat.gcd" "ad6da9929adf313127083b5a0489f09723745cadd9a44a82be38f10454ca2219" "4.35.0";
+    prelude_init_pin m 15 "Nat.land" "d43ece47b7e4b2d17f19834f5ad5bd37c3dceef5a598b9dec845eab819ed5b46" "4.35.0";
+    prelude_init_pin m 16 "Nat.lor" "c65abc7b8440ba6a4dce882df048dff28f86198c742da1c45affca668d3015a1" "4.35.0";
+    prelude_init_pin m 17 "Nat.xor" "07ae268a2473617327187953fb21e5ba3b7fb8b148f784296568ead8d35ea5c6" "4.35.0";
+    prelude_init_pin m 18 "Nat.decidableBallLT" "46eeeb68ea83f82156682e889531d4d645ec32022ada05033cab08f4ca72f8c5" "4.35.0";
+    prelude_init_pin m 19 "String" "21f067f4a54578de240bcbd5ace3978a7f25fb63454c16b043b8151cc76b0e1e" "4.35.0";
+    prelude_init_pin m 20 "UInt8.ofNat" "36e4886ba88689e6d470523266797aa32f1fe700812a4b287b9c1374600067d0" "4.35.0";
+    prelude_init_pin m 21 "Nat.gcd" "33f24129f1e795feab6db8c6f056a5839af501a9c16ece57444c6e1ecd25fa4c" "4.37.0";
+    prelude_init_pin m 22 "Nat.land" "4b69dac9bfca8bf809d1b93576794dc3444a445a610e361a4426c66c37ea121f" "4.37.0";
+    prelude_init_pin m 23 "Nat.lor" "d7fa89c36721e53df3a79a7decad55d30949ec6e99450ae736555f191c920548" "4.37.0";
+    prelude_init_pin m 24 "Nat.xor" "3c96aa62e837defa85e0838d5f16b359340b644fd3e1e6ef2e91b03b17afb17a" "4.37.0";
+    prelude_init_pin m 25 "String" "5d22a95913441a9131db67692f3d51cc3777d824bae2c3c5d3943bc836f0f599" "4.37.0"
+  )
+
+// Rows 26 to 38 of pins.inc
+let prelude_init_pins_3 : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_pin m 26 "Nat.div" "47c082ce8523aaf44f249d8d6f21f9efa4a58a8f30d459bca6ced43e876fe1dd" "4.38.0-rc1";
+    prelude_init_pin m 27 "Nat.mod" "f538a7d2d10784374977327ed574dc9ee4537fbc43e5c57b0bc932c9418512db" "4.38.0-rc1";
+    prelude_init_pin m 28 "Nat.gcd" "f1dcf914d85ea26e2797e42bdbc67f35dd3e9bb0509145ecdeffa14795f5ae0d" "4.38.0-rc1";
+    prelude_init_pin m 29 "Nat.land" "553354e9d598e52853750f9f85e1818b3899534021061476880fb0e0944a99c1" "4.38.0-rc1";
+    prelude_init_pin m 30 "Nat.lor" "d3537ff3d950f3d42f07255725eab21576c690bb366e20c471c16a8cca249a42" "4.38.0-rc1";
+    prelude_init_pin m 31 "Nat.xor" "7a699b03017b4e10f94aa05a7e3172d84ff4fff433f8e54abec59ef80692a771" "4.38.0-rc1";
+    prelude_init_pin m 32 "Nat.decidableBallLT" "452eb89b964e7d4b080cdff7d75a6eb52a5422276549599d64c8ecac846c36b1" "4.38.0-rc1";
+    prelude_init_pin m 33 "List.get" "34e5ac2f3c645acf2b9a259f5d8b19aeca501bc7218d809640575803b22c4f71" "4.38.0-rc1";
+    prelude_init_pin m 34 "String" "d84848523dc8ad1e7babb69f43465a33d6adde6c2b22b92be76e6dcccd4b8e9f" "4.38.0-rc1";
+    prelude_init_pin m 35 "ByteArray" "3dfa38325114bea706211416dbdd2deb819226fc195f4b63f3099eee2f69ed95" "4.38.0-rc1";
+    prelude_init_pin m 36 "UInt8.ofNat" "95b9faf023de525f33aa9b564e153af6226cbfd25aa6a3826f9f32b996803b39" "4.38.0-rc1";
+    prelude_init_pin m 37 "ByteArray.size" "cbd07d152c702db1689bc7bad810dcdeca45f2faa8685a99bc9334075c0a4f22" "4.38.0-rc1";
+    prelude_init_pin m 38 "ByteArray.getAsNat!" "625729f24d19025784f751b945859ba44317902c8291af1ca07740601d7691e4" "4.38.0-rc1"
+  )
+
+// The string s, stored at the address at.
+let prelude_init_str : mut ram -> u64 -> str -> () / alloc, state, diverge, fail escape :=
+  | m at s -> (
+    let text := lit m s;
+    st64 m at text
+  )
+
+// A row of the table `pins` of prelude_admit: {const char* name; u32 op;}, 16 bytes.
+let prelude_init_op_pin : mut ram -> u64 -> str -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i name op -> (
+    let p := gv_prelude_admit_pins + i * 16;
+    let n := lit m name;
+    st64 m p n;
+    st32 m (p + 8) op
+  )
+
+// PIN_ROOTS  (prelude.cpp:611-612)
+let prelude_init_pin_roots : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_str m (gv_pin_roots + 0) "Nat.div";
+    prelude_init_str m (gv_pin_roots + 8) "Nat.mod";
+    prelude_init_str m (gv_pin_roots + 16) "Nat.gcd";
+    prelude_init_str m (gv_pin_roots + 24) "Nat.land";
+    prelude_init_str m (gv_pin_roots + 32) "Nat.lor";
+    prelude_init_str m (gv_pin_roots + 40) "Nat.xor";
+    prelude_init_str m (gv_pin_roots + 48) "Nat.decidableBallLT";
+    prelude_init_str m (gv_pin_roots + 56) "List.get";
+    prelude_init_str m (gv_pin_roots + 64) "String";
+    prelude_init_str m (gv_pin_roots + 72) "ByteArray";
+    prelude_init_str m (gv_pin_roots + 80) "UInt8.ofNat";
+    prelude_init_str m (gv_pin_roots + 88) "ByteArray.size";
+    prelude_init_str m (gv_pin_roots + 96) "ByteArray.getAsNat!"
+  )
+
+// prelude_admit()::pins  (prelude.cpp:875-877)
+let prelude_init_admit_pins : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_op_pin m 0 "Nat.div" prelude_h_op_div;
+    prelude_init_op_pin m 1 "Nat.mod" prelude_h_op_mod;
+    prelude_init_op_pin m 2 "Nat.gcd" prelude_h_op_gcd;
+    prelude_init_op_pin m 3 "Nat.land" prelude_h_op_land;
+    prelude_init_op_pin m 4 "Nat.lor" prelude_h_op_lor;
+    prelude_init_op_pin m 5 "Nat.xor" prelude_h_op_xor
+  )
+
+// prelude_admit()::names  (prelude.cpp:941-942)
+let prelude_init_admit_names : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_str m (gv_prelude_admit_names + 0) "add";
+    prelude_init_str m (gv_prelude_admit_names + 8) "sub";
+    prelude_init_str m (gv_prelude_admit_names + 16) "mul";
+    prelude_init_str m (gv_prelude_admit_names + 24) "pow";
+    prelude_init_str m (gv_prelude_admit_names + 32) "gcd";
+    prelude_init_str m (gv_prelude_admit_names + 40) "mod";
+    prelude_init_str m (gv_prelude_admit_names + 48) "div";
+    prelude_init_str m (gv_prelude_admit_names + 56) "beq";
+    prelude_init_str m (gv_prelude_admit_names + 64) "ble";
+    prelude_init_str m (gv_prelude_admit_names + 72) "land";
+    prelude_init_str m (gv_prelude_admit_names + 80) "lor";
+    prelude_init_str m (gv_prelude_admit_names + 88) "xor";
+    prelude_init_str m (gv_prelude_admit_names + 96) "shiftLeft";
+    prelude_init_str m (gv_prelude_admit_names + 104) "shiftRight"
+  )
+
+// prelude_admit()::st  (prelude.cpp:954)
+let prelude_init_admit_st : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    prelude_init_str m (gv_prelude_admit_st + 0) "not Lean's";
+    prelude_init_str m (gv_prelude_admit_st + 8) "ok";
+    prelude_init_str m (gv_prelude_admit_st + 16) "unknown"
+  )
+
+// Called once by main before anything else of prelude.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_p : Prelude  (prelude.cpp:10 P)
+//   gv_to_hex_hx : const char*  (prelude.cpp:585 to_hex()::hx)
+//   gv_pins : const const Pin[40]  (prelude.cpp:607 PINS)
+//   gv_pin_roots : const char*[13]  (prelude.cpp:611 PIN_ROOTS)
+//   gv_prelude_admit_pins : const const (anonymous)[6]  (prelude.cpp:875 prelude_admit()::pins)
+//   gv_prelude_admit_names : const char*[14]  (prelude.cpp:941 prelude_admit()::names)
+//   gv_prelude_admit_st : const char*[3]  (prelude.cpp:954 prelude_admit()::st)
+let {pub} prelude_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    // The last row of PINS, the three null pointers, stays zero.
+    prelude_ctor m gv_p;
+    prelude_init_str m gv_to_hex_hx "0123456789abcdef";
+    prelude_init_pins_1 m;
+    prelude_init_pins_2 m;
+    prelude_init_pins_3 m;
+    prelude_init_pin_roots m;
+    prelude_init_admit_pins m;
+    prelude_init_admit_names m;
+    prelude_init_admit_st m
+  )
+
+// Port of pluplu's prelude.cpp (lines 614 to 958).
+
+// The PINS loop in pinned (prelude.cpp:619-620).
+let pinned_find : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m p dotted hex -> (
+    let name := ld64 m (p + pin_name);
+    match name with
+      | 0 -> false
+      | _ -> (
+        let same := strcmp m name dotted;
+        match same with
+          | 0 -> (let hash := ld64 m (p + pin_hex); let cmp := strcmp m hash hex; match cmp with | 0 -> true | _ -> pinned_find m (p + pin_sizeof) dotted hex)
+          | _ -> pinned_find m (p + pin_sizeof) dotted hex
+      )
+  )
+
+// bool pinned(Fingerprints* f, const char* dotted, bool verbose)  (prelude.cpp:614)
+let {pub} pinned : mut ram -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f dotted verbose -> (
+    let name := find_name_path m dotted;
+    match name with
+      | 0xffffffff -> false
+      | _ -> (
+        let top := stack_top m; let hex := stack_alloc m 65;
+        let ok := fingerprint m f name hex 0;
+        let result := match ok with
+          | false -> false
+          | true -> (
+            let found := pinned_find m gv_pins dotted hex;
+            (match found with
+              | true -> ()
+              | false -> (match verbose with
+                | false -> ()
+                | true -> (say m "prelude: "; say_cstr m dotted; say m " is not the definition of a known Lean release\n")));
+            found
+          );
+        stack_release m top; result
+      )
+  )
+
+// The search for the name with the digest of c (prelude.cpp:638-646): for (u32 n = 1; ...)
+let prelude_print_closure_name : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f c hex n -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    match n < nnames with
+      | false -> ()
+      | true -> (
+        let hit := prelude_print_closure_match m f c n;
+        match hit with
+          | false -> prelude_print_closure_name m f c hex (n + 1)
+          | true -> prelude_print_closure_line m hex n
+      )
+  )
+
+// m && memcmp(f.digs[*m - 1].b, c.name.b, 16) == 0 && G.decl_of_name[n] != NONE  (prelude.cpp:640)
+let prelude_print_closure_match : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m f c n -> (
+    let slot := genmap_find m (f + fingerprints_nmemo) (u64 n);
+    match slot with
+      | 0 -> false
+      | _ -> (
+        let i := ld32 m slot;
+        let d := vec_at m (f + fingerprints_digs) d16_sizeof (i - 1);
+        let cmp := memcmp m (d + d16_b) (c + fingerprintsconst_name + d16_b) 16;
+        match cmp with
+          | 0 -> (
+            let of_name := ld64 m (gv_g + store_decl_of_name);
+            let di := ld32 m (of_name + u64 n * 4);
+            match di with
+              | 0xffffffff -> false
+              | _ -> true
+          )
+          | _ -> false
+      )
+  )
+
+// The body of that if (prelude.cpp:641-643).
+let prelude_print_closure_line : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m hex n -> (
+    let s := name_to_string m n;
+    let of_name := ld64 m (gv_g + store_decl_of_name);
+    let di := ld32 m (of_name + u64 n * 4);
+    let decls := ld64 m (gv_g + store_decls);
+    let kind := u32 (ld8 m (decls + u64 di * decl_sizeof + decl_kind));
+    tell_cstr m s;
+    tell m " ";
+    tell_bytes m hex 16;
+    tell m " ${kind}\n";
+    xfree m s
+  )
+
+// for (u32 i = 0; i < f.closure.n; i++)  (prelude.cpp:633-647)
+let prelude_print_closure_each : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f i -> (
+    let n := vec_len m (f + fingerprints_closure);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let index := vec_get32 m (f + fingerprints_closure) i;
+        let c := vec_at m (f + fingerprints_consts) fingerprintsconst_sizeof index;
+        let hex := stack_alloc m 65;
+        to_hex m (c + fingerprintsconst_local) hex;
+        prelude_print_closure_name m f c hex 1;
+        stack_release m top;
+        prelude_print_closure_each m f (i + 1)
+      )
+  )
+
+// The part of prelude_print_closure from the local f on (prelude.cpp:629-647).
+let prelude_print_closure_run : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m dotted name -> (
+    let top := stack_top m;
+    let f := stack_alloc m fingerprints_sizeof;
+    fingerprints_ctor m f;
+    let d := stack_alloc m 32;
+    let ok := fingerprints_run m f name d 0;
+    tell m "# ";
+    tell_cstr m dotted;
+    (match ok with
+      | true -> tell m ": ok\n"
+      | false -> tell m ": none\n");
+    prelude_print_closure_each m f 0;
+    fingerprints_dtor m f;
+    stack_release m top
+  )
+
+// void prelude_print_closure(const char* dotted)  (prelude.cpp:626)
+let {pub} prelude_print_closure : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m dotted -> (
+    let name := find_name_path m dotted;
+    match name with
+      | 0xffffffff -> ()
+      | _ -> prelude_print_closure_run m dotted name
+  )
+
+// name == NONE || !fingerprint(f, name, hex, &nconsts), negated (prelude.cpp:656)
+let prelude_print_pins_found : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m f name hex nconsts -> match name with
+    | 0xffffffff -> false
+    | _ -> fingerprint m f name hex nconsts
+
+// for (size_t i = 0; i < 13; i++)  (prelude.cpp:652-661)
+let prelude_print_pins_each : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m f label i -> match i < 13 with
+    | false -> ()
+    | true -> (
+      let top := stack_top m;
+      let root := ld64 m (gv_pin_roots + i * 8);
+      let name := find_name_path m root;
+      let hex := stack_alloc m 65;
+      let nconsts := stack_alloc m 4;
+      st32 m nconsts 0;
+      let found := prelude_print_pins_found m f name hex nconsts;
+      (match found with
+        | false -> (
+          tell m "// ";
+          tell_cstr m root;
+          tell m ": none in this export\n"
+        )
+        | true -> prelude_print_pins_line m root hex label nconsts);
+      stack_release m top;
+      prelude_print_pins_each m f label (i + 1)
+    )
+
+// printf("{\"%s\", \"%s\", \"%s\"},   // %u constants\n", ...)  (prelude.cpp:660)
+let prelude_print_pins_line : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m root hex label nconsts -> (
+    let count := ld32 m nconsts;
+    tell m "{\"";
+    tell_cstr m root;
+    tell m "\", \"";
+    tell_cstr m hex;
+    tell m "\", \"";
+    tell_cstr m label;
+    tell m "\"},   // ${count} constants\n"
+  )
+
+// void prelude_print_pins(const char* label)  (prelude.cpp:650)
+let {pub} prelude_print_pins : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m label -> (
+    let top := stack_top m;
+    let f := stack_alloc m fingerprints_sizeof;
+    fingerprints_ctor m f;
+    prelude_print_pins_each m f label 0;
+    fingerprints_dtor m f;
+    stack_release m top
+  )
+
+// void Equations::Equations()  (prelude.cpp:667)
+let {pub} equations_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> rk_ctor m (self + equations_k)
+
+// void Equations::~Equations()  (prelude.cpp:667)
+let {pub} equations_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> rk_dtor m (self + equations_k)
+
+// void Equations::start()  (prelude.cpp:671)
+let {pub} equations_start : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let k := self + equations_k;
+    rk_init m k;
+    let fmt := ld32 m (gv_g + store_format);
+    st32 m (k + rk_format) fmt;
+    let quot := ldb m (gv_g + store_has_quot);
+    stb m (k + rk_quot_init) quot;
+    rk_begin_task m k none_ false;
+    stb m (k + rk_cur_is_block) false;
+    let s := k + rk_s;
+    let nat_name := ld32 m (gv_wk + wellknown_nat);
+    let nat := rstore_mk_const m s nat_name 0 0;
+    let a := ld32 m (gv_wk + wellknown_a);
+    let x := rstore_new_local m s a nat none_;
+    st32 m (self + equations_x) x;
+    let b := ld32 m (gv_wk + wellknown_b);
+    let y := rstore_new_local m s b nat none_;
+    st32 m (self + equations_y) y;
+    let zero_name := ld32 m (gv_wk + wellknown_nat_zero);
+    let zero := rstore_mk_const m s zero_name 0 0;
+    st32 m (self + equations_zero) zero;
+    let succ_name := ld32 m (gv_wk + wellknown_nat_succ);
+    let succ := rstore_mk_const m s succ_name 0 0;
+    st32 m (self + equations_succ) succ
+  )
+
+// E Equations::c(u32 name)  (prelude.cpp:684)
+let {pub} equations_c : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self name -> rstore_mk_const m (self + equations_k + rk_s) name 0 0
+
+// E Equations::s(E a)  (prelude.cpp:685)
+let {pub} equations_s : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self a -> (
+    let succ := ld32 m (self + equations_succ);
+    rstore_mk_app m (self + equations_k + rk_s) succ a
+  )
+
+// E Equations::ap(u32 f, E a, E b)  (prelude.cpp:686)
+let {pub} equations_ap : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self f a b -> (
+    let c := equations_c m self f;
+    let first := rstore_mk_app m (self + equations_k + rk_s) c a;
+    rstore_mk_app m (self + equations_k + rk_s) first b
+  )
+
+// E Equations::ap1(u32 f, E a)  (prelude.cpp:687)
+let {pub} equations_ap1 : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self f a -> (
+    let c := equations_c m self f;
+    rstore_mk_app m (self + equations_k + rk_s) c a
+  )
+
+// The locals of list_op, list_elem and list_get are kept in a block on the scratch stack
+// (too many live values for one frame). The first seven are at the same offsets in all three.
+let p2_dom : u64 := 0    // u32 dom
+let p2_body : u64 := 4    // u32 body
+let p2_fn : u64 := 8    // u32 f / fn
+let p2_arg : u64 := 12    // u32 a / arg
+let p2_u : u64 := 16    // Lv u
+let p2_alpha : u64 := 20    // E alpha
+let p2_us : u64 := 24    // Lv S.lv.succ(u)
+
+// g_pi(body, &dom, &body)
+let p2_next_pi : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let body := ld32 m (v + p2_body);
+    g_pi m body (v + p2_dom) (v + p2_body)
+  )
+
+// g_type_of_param(dom, p)
+let p2_dom_type : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v p -> (
+    let dom := ld32 m (v + p2_dom);
+    g_type_of_param m dom p
+  )
+
+// g_bvar(dom, idx)
+let p2_dom_bvar : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v idx -> (
+    let dom := ld32 m (v + p2_dom);
+    g_bvar m dom idx
+  )
+
+// g_const0(dom, name)
+let p2_dom_const : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v name -> (
+    let dom := ld32 m (v + p2_dom);
+    g_const0 m dom name
+  )
+
+// The lambda list_of(e, i) of list_op (prelude.cpp:697-700).
+let p2_list_of : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v e p i -> (
+    let app := g_app m e (v + p2_fn) (v + p2_arg);
+    match app with
+      | false -> false
+      | true -> (
+        let f := ld32 m (v + p2_fn);
+        let wk_list := ld32 m (gv_wk + wellknown_list);
+        let cp := g_const_param m f wk_list p;
+        match cp with
+          | false -> false
+          | true -> (
+            let a := ld32 m (v + p2_arg);
+            g_bvar m a i
+          )
+      )
+  )
+
+// S.mk_app(f, a)
+let p2_app : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self f a -> rstore_mk_app m (self + equations_k + rk_s) f a
+
+// S.new_local(name, type)
+let p2_local : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self name typ -> rstore_new_local m (self + equations_k + rk_s) name typ none_
+
+// Lv u = S.lv.param(p); E alpha = S.new_local(WK.alpha, S.mk_sort(S.lv.succ(u)));
+let p2_make_alpha : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self v p -> (
+    let s := self + equations_k + rk_s;
+    let u := levels_param m (s + rstore_lv) p;
+    st32 m (v + p2_u) u;
+    let us := levels_succ m (s + rstore_lv) u;
+    st32 m (v + p2_us) us;
+    let sort := rstore_mk_sort m s us;
+    let alpha_name := ld32 m (gv_wk + wellknown_alpha);
+    let alpha := p2_local m self alpha_name sort;
+    st32 m (v + p2_alpha) alpha
+  )
+
+// The lambda at_alpha(n): S.mk_app(S.mk_const(n, &u, 1), alpha)
+let p2_at_alpha : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self v n -> (
+    let s := self + equations_k + rk_s;
+    let c := rstore_mk_const m s n (v + p2_u) 1;
+    let alpha := ld32 m (v + p2_alpha);
+    rstore_mk_app m s c alpha
+  )
+
+// ---- list_op
+
+let p2_op_head : u64 := 28
+let p2_op_tail : u64 := 32
+let p2_op_nil : u64 := 36
+let p2_op_f : u64 := 40
+let p2_op_ctor : u64 := 44
+let p2_op_xs : u64 := 48
+let p2_op_a : u64 := 52
+let p2_op_p : u64 := 56
+let p2_op_name : u64 := 60
+let p2_op_size : u64 := 64
+
+// The lambda cons(h, t) of list_op (prelude.cpp:720).
+let p2_cons : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self v h t -> (
+    let ctor := ld32 m (v + p2_op_ctor);
+    let first := p2_app m self ctor h;
+    p2_app m self first t
+  )
+
+// The lambda cat(l) (prelude.cpp:726).
+let p2_cat : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self v l -> (
+    let f := ld32 m (v + p2_op_f);
+    let first := p2_app m self f l;
+    let a := ld32 m (v + p2_op_a);
+    p2_app m self first a
+  )
+
+// The lambda apply(l, i) (prelude.cpp:729).
+let p2_apply : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self v l i -> (
+    let f := ld32 m (v + p2_op_f);
+    let first := p2_app m self f l;
+    let second := p2_app m self first i;
+    let a := ld32 m (v + p2_op_a);
+    p2_app m self second a
+  )
+
+// if (op == LENGTH) ... else ...  on the declared type (prelude.cpp:703-712)
+let p2_op_shape_result : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v op p -> (
+    let i : u32 := match op with
+      | 2 -> 2
+      | 3 -> 2
+      | _ -> 1;
+    let pi := p2_next_pi m v;
+    match pi with
+      | false -> false
+      | true -> (
+        let bv := p2_dom_bvar m v i;
+        match bv with
+          | false -> false
+          | true -> (
+            let body := ld32 m (v + p2_body);
+            match op with
+              | 3 -> g_bvar m body (i + 1)    // GET_D
+              | _ -> p2_list_of m v body p (i + 1)
+          )
+      )
+  )
+
+// indexed && (!g_pi(body, &dom, &body) || !g_const0(dom, WK.Nat)), negated (prelude.cpp:707)
+let p2_op_shape_index : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v op -> (
+    let indexed := decide_bool (op = 2) ∨ decide_bool (op = 3);
+    match indexed with
+      | false -> true
+      | true -> (
+        let pi := p2_next_pi m v;
+        match pi with
+          | false -> false
+          | true -> (
+            let nat := ld32 m (gv_wk + wellknown_nat);
+            p2_dom_const m v nat
+          )
+      )
+  )
+
+let p2_op_shape_tail : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v op p -> match op with
+    | 0 -> (    // LENGTH
+      let body := ld32 m (v + p2_body);
+      let nat := ld32 m (gv_wk + wellknown_nat);
+      g_const0 m body nat
+    )
+    | _ -> (
+      let indexed_ok := p2_op_shape_index m v op;
+      match indexed_ok with
+        | false -> false
+        | true -> p2_op_shape_result m v op p
+    )
+
+// The tests on the declared type (prelude.cpp:701-712).
+let p2_op_shape : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v d op p -> (
+    let typ := ld32 m (d + decl_type);
+    let pi := g_pi m typ (v + p2_dom) (v + p2_body);
+    let a := match pi with
+      | false -> false
+      | true -> p2_dom_type m v p;
+    let b := match a with
+      | false -> false
+      | true -> p2_next_pi m v;
+    let c := match b with
+      | false -> false
+      | true -> (
+        let dom := ld32 m (v + p2_dom);
+        p2_list_of m v dom p 0
+      );
+    match c with
+      | false -> false
+      | true -> p2_op_shape_tail m v op p
+  )
+
+// eq(S.mk_app(f, nil), zero) && eq(S.mk_app(f, xs), s(S.mk_app(f, tail)))  (prelude.cpp:723)
+let p2_op_length : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let f := ld32 m (v + p2_op_f);
+    let nil := ld32 m (v + p2_op_nil);
+    let l1 := p2_app m self f nil;
+    let zero := ld32 m (self + equations_zero);
+    let first := equations_eq m self l1 zero;
+    match first with
+      | false -> false
+      | true -> (
+        let tail := ld32 m (v + p2_op_tail);
+        let inner := p2_app m self f tail;
+        let r2 := equations_s m self inner;
+        let xs := ld32 m (v + p2_op_xs);
+        let l2 := p2_app m self f xs;
+        equations_eq m self l2 r2
+      )
+  )
+
+// eq(cat(nil), cons(a, nil)) && eq(cat(xs), cons(head, cat(tail)))  (prelude.cpp:727)
+let p2_op_concat : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let a := ld32 m (v + p2_op_a);
+    let nil := ld32 m (v + p2_op_nil);
+    let r1 := p2_cons m self v a nil;
+    let l1 := p2_cat m self v nil;
+    let first := equations_eq m self l1 r1;
+    match first with
+      | false -> false
+      | true -> (
+        let tail := ld32 m (v + p2_op_tail);
+        let rest := p2_cat m self v tail;
+        let head := ld32 m (v + p2_op_head);
+        let r2 := p2_cons m self v head rest;
+        let xs := ld32 m (v + p2_op_xs);
+        let l2 := p2_cat m self v xs;
+        equations_eq m self l2 r2
+      )
+  )
+
+// eq(apply(xs, zero), head) && eq(apply(xs, s(x)), apply(tail, x))  (prelude.cpp:731)
+let p2_op_get_d : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let xs := ld32 m (v + p2_op_xs);
+    let zero := ld32 m (self + equations_zero);
+    let l1 := p2_apply m self v xs zero;
+    let head := ld32 m (v + p2_op_head);
+    let first := equations_eq m self l1 head;
+    match first with
+      | false -> false
+      | true -> (
+        let x := ld32 m (self + equations_x);
+        let tail := ld32 m (v + p2_op_tail);
+        let r2 := p2_apply m self v tail x;
+        let sx := equations_s m self x;
+        let l2 := p2_apply m self v xs sx;
+        equations_eq m self l2 r2
+      )
+  )
+
+// eq(apply(xs, zero), cons(a, tail)) && eq(apply(xs, s(x)), cons(head, apply(tail, x)))  (prelude.cpp:732)
+let p2_op_set : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let a := ld32 m (v + p2_op_a);
+    let tail := ld32 m (v + p2_op_tail);
+    let r1 := p2_cons m self v a tail;
+    let xs := ld32 m (v + p2_op_xs);
+    let zero := ld32 m (self + equations_zero);
+    let l1 := p2_apply m self v xs zero;
+    let first := equations_eq m self l1 r1;
+    match first with
+      | false -> false
+      | true -> (
+        let x := ld32 m (self + equations_x);
+        let rest := p2_apply m self v tail x;
+        let head := ld32 m (v + p2_op_head);
+        let r2 := p2_cons m self v head rest;
+        let sx := equations_s m self x;
+        let l2 := p2_apply m self v xs sx;
+        equations_eq m self l2 r2
+      )
+  )
+
+// The terms of list_op (prelude.cpp:714-721).
+let p2_op_terms : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let p := ld32 m (v + p2_op_p);
+    p2_make_alpha m self v p;
+    let a_name := ld32 m (gv_wk + wellknown_a);
+    let alpha := ld32 m (v + p2_alpha);
+    let head := p2_local m self a_name alpha;
+    st32 m (v + p2_op_head) head;
+    let wk_list := ld32 m (gv_wk + wellknown_list);
+    let list_alpha := p2_at_alpha m self v wk_list;
+    let t_name := ld32 m (gv_wk + wellknown_t);
+    let tail := p2_local m self t_name list_alpha;
+    st32 m (v + p2_op_tail) tail;
+    let wk_nil := ld32 m (gv_wk + wellknown_list_nil);
+    let nil := p2_at_alpha m self v wk_nil;
+    st32 m (v + p2_op_nil) nil;
+    let name := ld32 m (v + p2_op_name);
+    let f := p2_at_alpha m self v name;
+    st32 m (v + p2_op_f) f;
+    let wk_cons := ld32 m (gv_wk + wellknown_list_cons);
+    let ctor := p2_at_alpha m self v wk_cons;
+    st32 m (v + p2_op_ctor) ctor;
+    let xs := p2_cons m self v head tail;
+    st32 m (v + p2_op_xs) xs
+  )
+
+// The equations of list_op (prelude.cpp:722-732).
+let p2_op_equations : mut ram -> u64 -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v op -> match op with
+    | 0 -> p2_op_length m self v
+    | _ -> (
+      let b_name := ld32 m (gv_wk + wellknown_b);
+      let alpha := ld32 m (v + p2_alpha);
+      let a := p2_local m self b_name alpha;
+      st32 m (v + p2_op_a) a;
+      match op with
+        | 1 -> p2_op_concat m self v
+        | 3 -> p2_op_get_d m self v
+        | _ -> p2_op_set m self v
+    )
+
+let p2_op_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self v d op -> (
+    let lps := ld64 m (d + decl_lps);
+    let p := ld32 m lps;
+    st32 m (v + p2_op_p) p;
+    let shape := p2_op_shape m v d op p;
+    match shape with
+      | false -> 0xffffffff
+      | true -> (
+        p2_op_terms m self v;
+        let holds := p2_op_equations m self v op;
+        match holds with
+          | false -> 0xffffffff
+          | true -> ld32 m (v + p2_op_name)
+      )
+  )
+
+// if (!d || d->kind != DK_DEF || d->nlp != 1), negated (prelude.cpp:695)
+let p2_is_def1 : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m d -> match d with
+    | 0 -> false
+    | _ -> (
+      let kind := ld8 m (d + decl_kind);
+      let nlp := ld32 m (d + decl_nlp);
+      decide_bool (u32 kind = u32 dk_def) ∧ decide_bool (nlp = 1)
+    )
+
+// u32 Equations::list_op(const char* path, ListOp op)  (prelude.cpp:692)
+let {pub} equations_list_op : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self path op -> (
+    let name := find_name_path m path;
+    let d := prelude_safe_decl m name;
+    let is_def := p2_is_def1 m d;
+    match is_def with
+      | false -> 0xffffffff
+      | true -> (
+        let top := stack_top m;
+        let v := stack_alloc m p2_op_size;
+        st32 m (v + p2_op_name) name;
+        let result := p2_op_run m self v d op;
+        stack_release m top;
+        result
+      )
+  )
+
+// ---- list_elem
+
+let p2_el_inst : u64 := 28
+let p2_el_a : u64 := 32
+let p2_el_h : u64 := 36
+let p2_el_t : u64 := 40
+let p2_el_xs : u64 := 44
+let p2_el_truth : u64 := 48
+let p2_el_falsity : u64 := 52
+let p2_el_v : u64 := 56
+let p2_el_elem : u64 := 60
+let p2_el_cmp : u64 := 64
+let p2_el_beq : u64 := 68
+let p2_el_either : u64 := 72
+let p2_el_d : u64 := 80    // const Decl* d
+let p2_el_b : u64 := 88    // const Decl* b
+let p2_el_cl : u64 := 96    // const Decl* cl
+let p2_el_size : u64 := 104
+
+// !b || b->nlp != 1, negated
+let p2_has_one_level : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m d -> match d with
+    | 0 -> false
+    | _ -> (
+      let nlp := ld32 m (d + decl_nlp);
+      decide_bool (nlp = 1)
+    )
+
+// The first test of list_elem (prelude.cpp:742).
+let p2_el_decls : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let d := ld64 m (v + p2_el_d);
+    let is_def := p2_is_def1 m d;
+    let one := match is_def with
+      | false -> false
+      | true -> (
+        let b := ld64 m (v + p2_el_b);
+        p2_has_one_level m b
+      );
+    match one with
+      | false -> false
+      | true -> (
+        let cl := ld64 m (v + p2_el_cl);
+        p2_has_one_level m cl
+      )
+  )
+
+// ctor_decl(name, WK.Bool, cidx, 0, 0, 0) is not null
+let p2_bool_ctor : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name cidx -> (
+    let wk_bool := ld32 m (gv_wk + wellknown_bool);
+    let c := ctor_decl m name wk_bool cidx 0 0 0;
+    match c with
+      | 0 -> false
+      | _ -> true
+  )
+
+// The tests of Bool and Bool.or (prelude.cpp:745-748), after `boolean` was found.
+let p2_el_bool_rest : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m v boolean -> (
+    let typ := ld32 m (boolean + decl_type);
+    let sort := g_sort_closed m typ 1;
+    let a := match sort with
+      | false -> false
+      | true -> (
+        let wk_false := ld32 m (gv_wk + wellknown_bool_false);
+        p2_bool_ctor m wk_false 0
+      );
+    let b := match a with
+      | false -> false
+      | true -> (
+        let wk_true := ld32 m (gv_wk + wellknown_bool_true);
+        p2_bool_ctor m wk_true 1
+      );
+    match b with
+      | false -> false
+      | true -> (
+        let either := ld32 m (v + p2_el_either);
+        let wk_bool := ld32 m (gv_wk + wellknown_bool);
+        let fd := fn_decl m either wk_bool wk_bool wk_bool;
+        match fd with
+          | 0 -> false
+          | _ -> true
+      )
+  )
+
+// prelude.cpp:743-748
+let p2_el_bool : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let top := stack_top m;
+    let ctors := stack_alloc m 8;
+    let wk_false := ld32 m (gv_wk + wellknown_bool_false);
+    let wk_true := ld32 m (gv_wk + wellknown_bool_true);
+    st32 m ctors wk_false;
+    st32 m (ctors + 4) wk_true;
+    let wk_bool := ld32 m (gv_wk + wellknown_bool);
+    let boolean := induct_decl m wk_bool 0 0 ctors 2;
+    let result := match boolean with
+      | 0 -> false
+      | _ -> p2_el_bool_rest m v boolean;
+    stack_release m top;
+    result
+  )
+
+// The type of BEq (prelude.cpp:750-751).
+let p2_el_class : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let cl := ld64 m (v + p2_el_cl);
+    let typ := ld32 m (cl + decl_type);
+    let pi := g_pi m typ (v + p2_dom) (v + p2_body);
+    let lps := ld64 m (cl + decl_lps);
+    let p := ld32 m lps;
+    let a := match pi with
+      | false -> false
+      | true -> p2_dom_type m v p;
+    match a with
+      | false -> false
+      | true -> (
+        let body := ld32 m (v + p2_body);
+        g_type_of_param m body p
+      )
+  )
+
+// g_app(dom, &fn, &arg) && g_const_param(fn, name, p) && g_bvar(arg, idx)
+let p2_dom_app : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v name p idx -> (
+    let dom := ld32 m (v + p2_dom);
+    let app := g_app m dom (v + p2_fn) (v + p2_arg);
+    match app with
+      | false -> false
+      | true -> (
+        let f := ld32 m (v + p2_fn);
+        let cp := g_const_param m f name p;
+        match cp with
+          | false -> false
+          | true -> (
+            let a := ld32 m (v + p2_arg);
+            g_bvar m a idx
+          )
+      )
+  )
+
+// The end of the lambda type: the BEq argument on (prelude.cpp:757-762).
+let p2_el_type_rest : mut ram -> u64 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m v p list -> (
+    let pi1 := p2_next_pi m v;
+    let a := match pi1 with
+      | false -> false
+      | true -> p2_dom_bvar m v 1;
+    let b := match a with
+      | false -> false
+      | true -> p2_next_pi m v;
+    let c := match b with
+      | false -> false
+      | true -> (
+        let body := ld32 m (v + p2_body);
+        let wk_bool := ld32 m (gv_wk + wellknown_bool);
+        g_const0 m body wk_bool
+      );
+    match c with
+      | false -> false
+      | true -> (match list with
+        | false -> p2_dom_bvar m v 2
+        | true -> (
+          let wk_list := ld32 m (gv_wk + wellknown_list);
+          p2_dom_app m v wk_list p 2
+        ))
+  )
+
+// The lambda type(f, list) of list_elem (prelude.cpp:754-763).
+let p2_el_type : mut ram -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m v f list -> (
+    let lps := ld64 m (f + decl_lps);
+    let p := ld32 m lps;
+    let typ := ld32 m (f + decl_type);
+    let pi := g_pi m typ (v + p2_dom) (v + p2_body);
+    let a := match pi with
+      | false -> false
+      | true -> p2_dom_type m v p;
+    let b := match a with
+      | false -> false
+      | true -> p2_next_pi m v;
+    let c := match b with
+      | false -> false
+      | true -> (
+        let beq := ld32 m (v + p2_el_beq);
+        p2_dom_app m v beq p 0
+      );
+    match c with
+      | false -> false
+      | true -> p2_el_type_rest m v p list
+  )
+
+// The lambda call(f, arg) of list_elem (prelude.cpp:771).
+let p2_call : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self v f arg -> (
+    let head := p2_at_alpha m self v f;
+    let inst := ld32 m (v + p2_el_inst);
+    let first := p2_app m self head inst;
+    let a := ld32 m (v + p2_el_a);
+    let second := p2_app m self first a;
+    p2_app m self second arg
+  )
+
+// The terms of list_elem (prelude.cpp:765-773).
+let p2_el_terms : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let d := ld64 m (v + p2_el_d);
+    let lps := ld64 m (d + decl_lps);
+    let p := ld32 m lps;
+    p2_make_alpha m self v p;
+    let beq := ld32 m (v + p2_el_beq);
+    let beq_alpha := p2_at_alpha m self v beq;
+    let a_name := ld32 m (gv_wk + wellknown_a);
+    let inst := p2_local m self a_name beq_alpha;
+    st32 m (v + p2_el_inst) inst;
+    let alpha := ld32 m (v + p2_alpha);
+    let b_name := ld32 m (gv_wk + wellknown_b);
+    let a := p2_local m self b_name alpha;
+    st32 m (v + p2_el_a) a;
+    let h := p2_local m self a_name alpha;
+    st32 m (v + p2_el_h) h;
+    let wk_list := ld32 m (gv_wk + wellknown_list);
+    let list_alpha := p2_at_alpha m self v wk_list;
+    let t_name := ld32 m (gv_wk + wellknown_t);
+    let t := p2_local m self t_name list_alpha;
+    st32 m (v + p2_el_t) t
+  )
+
+let p2_el_terms_2 : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let wk_cons := ld32 m (gv_wk + wellknown_list_cons);
+    let cons := p2_at_alpha m self v wk_cons;
+    let h := ld32 m (v + p2_el_h);
+    let first := p2_app m self cons h;
+    let t := ld32 m (v + p2_el_t);
+    let xs := p2_app m self first t;
+    st32 m (v + p2_el_xs) xs;
+    let wk_true := ld32 m (gv_wk + wellknown_bool_true);
+    let truth := equations_c m self wk_true;
+    st32 m (v + p2_el_truth) truth;
+    let wk_false := ld32 m (gv_wk + wellknown_bool_false);
+    let falsity := equations_c m self wk_false;
+    st32 m (v + p2_el_falsity) falsity;
+    let wk_bool := ld32 m (gv_wk + wellknown_bool);
+    let boolc := equations_c m self wk_bool;
+    let b_name := ld32 m (gv_wk + wellknown_b);
+    let bv := p2_local m self b_name boolc;
+    st32 m (v + p2_el_v) bv
+  )
+
+// The last of the four equations of list_elem (prelude.cpp:776).
+let p2_el_cons : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let elem := ld32 m (v + p2_el_elem);
+    let t := ld32 m (v + p2_el_t);
+    let rest := p2_call m self v elem t;
+    let cmp := ld32 m (v + p2_el_cmp);
+    let h := ld32 m (v + p2_el_h);
+    let here := p2_call m self v cmp h;
+    let either := ld32 m (v + p2_el_either);
+    let r := equations_ap m self either here rest;
+    let xs := ld32 m (v + p2_el_xs);
+    let l := p2_call m self v elem xs;
+    equations_eq m self l r
+  )
+
+// The four equations of list_elem (prelude.cpp:774-776).
+let p2_el_equations : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let either := ld32 m (v + p2_el_either);
+    let truth := ld32 m (v + p2_el_truth);
+    let bv := ld32 m (v + p2_el_v);
+    let l1 := equations_ap m self either truth bv;
+    let e1 := equations_eq m self l1 truth;
+    let e2 := match e1 with
+      | false -> false
+      | true -> (
+        let falsity := ld32 m (v + p2_el_falsity);
+        let l2 := equations_ap m self either falsity bv;
+        equations_eq m self l2 bv
+      );
+    let e3 := match e2 with
+      | false -> false
+      | true -> p2_el_nil m self v;
+    match e3 with
+      | false -> false
+      | true -> p2_el_cons m self v
+  )
+
+// eq(call(elem, at_alpha(WK.List_nil)), falsity)  (prelude.cpp:775)
+let p2_el_nil : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let wk_nil := ld32 m (gv_wk + wellknown_list_nil);
+    let nil := p2_at_alpha m self v wk_nil;
+    let elem := ld32 m (v + p2_el_elem);
+    let l := p2_call m self v elem nil;
+    let falsity := ld32 m (v + p2_el_falsity);
+    equations_eq m self l falsity
+  )
+
+let p2_el_run : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let decls := p2_el_decls m v;
+    let a := match decls with
+      | false -> false
+      | true -> p2_el_bool m v;
+    let b := match a with
+      | false -> false
+      | true -> p2_el_class m v;
+    let c := match b with
+      | false -> false
+      | true -> (
+        let d := ld64 m (v + p2_el_d);
+        p2_el_type m v d true
+      );
+    let e := match c with
+      | false -> false
+      | true -> (
+        let bd := ld64 m (v + p2_el_b);
+        p2_el_type m v bd false
+      );
+    match e with
+      | false -> false
+      | true -> (
+        p2_el_terms m self v;
+        p2_el_terms_2 m self v;
+        p2_el_equations m self v
+      )
+  )
+
+// bool Equations::list_elem(u32 elem, u32 cmp)  (prelude.cpp:737)
+let {pub} equations_list_elem : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self elem cmp -> (
+    let top := stack_top m;
+    let v := stack_alloc m p2_el_size;
+    st32 m (v + p2_el_elem) elem;
+    st32 m (v + p2_el_cmp) cmp;
+    let d := prelude_safe_decl m elem;
+    st64 m (v + p2_el_d) d;
+    let b := prelude_safe_decl m cmp;
+    st64 m (v + p2_el_b) b;
+    let beq_path := lit m "BEq";
+    let beq := find_name_path m beq_path;
+    st32 m (v + p2_el_beq) beq;
+    let or_path := lit m "Bool.or";
+    let either := find_name_path m or_path;
+    st32 m (v + p2_el_either) either;
+    let cl := prelude_safe_decl m beq;
+    st64 m (v + p2_el_cl) cl;
+    let result := p2_el_run m self v;
+    stack_release m top;
+    result
+  )
+
+// ---- list_get
+
+let p2_get_instance : u64 := 28
+let p2_get_head : u64 := 32
+let p2_get_tail : u64 := 36
+let p2_get_cons : u64 := 40
+let p2_get_get : u64 := 44
+let p2_get_lhs : u64 := 48
+let p2_get_p : u64 := 52
+let p2_get_inst : u64 := 56    // u32 inst
+let p2_get_name : u64 := 60
+let p2_get_cls : u64 := 64    // const Row* cls
+let p2_get_size : u64 := 72
+
+// The argument [Inhabited α] to the List argument (prelude.cpp:787-789).
+let p2_get_shape_list : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v p -> (
+    let pi := p2_next_pi m v;
+    let a := match pi with
+      | false -> false
+      | true -> (
+        let dom := ld32 m (v + p2_dom);
+        g_app m dom (v + p2_get_inst) (v + p2_arg)
+      );
+    let b := match a with
+      | false -> false
+      | true -> (
+        let arg := ld32 m (v + p2_arg);
+        g_bvar m arg 0
+      );
+    let c := match b with
+      | false -> false
+      | true -> p2_next_pi m v;
+    match c with
+      | false -> false
+      | true -> (
+        let wk_list := ld32 m (gv_wk + wellknown_list);
+        p2_dom_app m v wk_list p 1
+      )
+  )
+
+// The index argument and the result (prelude.cpp:790).
+let p2_get_shape_index : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let pi := p2_next_pi m v;
+    let a := match pi with
+      | false -> false
+      | true -> (
+        let nat := ld32 m (gv_wk + wellknown_nat);
+        p2_dom_const m v nat
+      );
+    match a with
+      | false -> false
+      | true -> (
+        let body := ld32 m (v + p2_body);
+        g_bvar m body 3
+      )
+  )
+
+// The tests on the declared type (prelude.cpp:786-790).
+let p2_get_shape : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v d p -> (
+    let typ := ld32 m (d + decl_type);
+    let pi := g_pi m typ (v + p2_dom) (v + p2_body);
+    let a := match pi with
+      | false -> false
+      | true -> p2_dom_type m v p;
+    let b := match a with
+      | false -> false
+      | true -> p2_get_shape_list m v p;
+    match b with
+      | false -> false
+      | true -> p2_get_shape_index m v
+  )
+
+// const_levels(cls)[0] != 1 || !level_is_param_succ(const_levels(cls)[1], p), negated (prelude.cpp:793)
+let p2_get_class_levels : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m cls p -> (
+    let ls := const_levels m cls;
+    let n := ld32 m ls;
+    match n with
+      | 1 -> (
+        let l := ld32 m (ls + 4);
+        level_is_param_succ m l p
+      )
+      | _ -> false
+  )
+
+// The class of the instance argument (prelude.cpp:791-793).
+let p2_get_class : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m v p -> (
+    let inst := ld32 m (v + p2_get_inst);
+    let bare := prelude_strip m inst;
+    let cls := rows_at m (gv_g + store_nodes) (u64 bare);
+    st64 m (v + p2_get_cls) cls;
+    let w := ld32 m (cls + node_w);
+    let tag := node_tag m w;
+    match tag with
+      | 2 -> (    // T_CONST
+        let a := ld32 m (cls + node_a);
+        let path := lit m "Inhabited";
+        let inhabited := find_name_path m path;
+        match decide_bool (a = inhabited) with
+          | false -> false
+          | true -> p2_get_class_levels m cls p
+      )
+      | _ -> false
+  )
+
+// The terms of list_get (prelude.cpp:795-804).
+let p2_get_terms : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let p := ld32 m (v + p2_get_p);
+    p2_make_alpha m self v p;
+    let s := self + equations_k + rk_s;
+    let cls := ld64 m (v + p2_get_cls);
+    let cls_name := ld32 m (cls + node_a);
+    let c := rstore_mk_const m s cls_name (v + p2_us) 1;
+    let alpha := ld32 m (v + p2_alpha);
+    let ctype := p2_app m self c alpha;
+    let f_name := ld32 m (gv_wk + wellknown_f);
+    let instance := p2_local m self f_name ctype;
+    st32 m (v + p2_get_instance) instance;
+    let a_name := ld32 m (gv_wk + wellknown_a);
+    let head := p2_local m self a_name alpha;
+    st32 m (v + p2_get_head) head;
+    let wk_list := ld32 m (gv_wk + wellknown_list);
+    let list_alpha := p2_at_alpha m self v wk_list;
+    let t_name := ld32 m (gv_wk + wellknown_t);
+    let tail := p2_local m self t_name list_alpha;
+    st32 m (v + p2_get_tail) tail
+  )
+
+let p2_get_terms_2 : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let wk_cons := ld32 m (gv_wk + wellknown_list_cons);
+    let ctor := p2_at_alpha m self v wk_cons;
+    let head := ld32 m (v + p2_get_head);
+    let first := p2_app m self ctor head;
+    let tail := ld32 m (v + p2_get_tail);
+    let cons := p2_app m self first tail;
+    st32 m (v + p2_get_cons) cons;
+    let name := ld32 m (v + p2_get_name);
+    let f := p2_at_alpha m self v name;
+    let instance := ld32 m (v + p2_get_instance);
+    let get := p2_app m self f instance;
+    st32 m (v + p2_get_get) get;
+    let lhs := p2_app m self get cons;
+    st32 m (v + p2_get_lhs) lhs
+  )
+
+// eq(S.mk_app(lhs, zero), head) && eq(S.mk_app(lhs, s(x)), S.mk_app(S.mk_app(get, tail), x))  (prelude.cpp:805)
+let p2_get_equations : mut ram -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let lhs := ld32 m (v + p2_get_lhs);
+    let zero := ld32 m (self + equations_zero);
+    let l1 := p2_app m self lhs zero;
+    let head := ld32 m (v + p2_get_head);
+    let first := equations_eq m self l1 head;
+    match first with
+      | false -> false
+      | true -> (
+        let get := ld32 m (v + p2_get_get);
+        let tail := ld32 m (v + p2_get_tail);
+        let at_tail := p2_app m self get tail;
+        let x := ld32 m (self + equations_x);
+        let r2 := p2_app m self at_tail x;
+        let sx := equations_s m self x;
+        let l2 := p2_app m self lhs sx;
+        equations_eq m self l2 r2
+      )
+  )
+
+let p2_get_run : mut ram -> u64 -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self v d -> (
+    let lps := ld64 m (d + decl_lps);
+    let p := ld32 m lps;
+    st32 m (v + p2_get_p) p;
+    let shape := p2_get_shape m v d p;
+    let cls := match shape with
+      | false -> false
+      | true -> p2_get_class m v p;
+    match cls with
+      | false -> false
+      | true -> (
+        p2_get_terms m self v;
+        p2_get_terms_2 m self v;
+        p2_get_equations m self v
+      )
+  )
+
+// bool Equations::list_get(u32 name)  (prelude.cpp:781)
+let {pub} equations_list_get : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let d := prelude_safe_decl m name;
+    let is_def := p2_is_def1 m d;
+    let shaped := match is_def with
+      | false -> false
+      | true -> list_shape m;
+    match shaped with
+      | false -> false
+      | true -> (
+        let top := stack_top m;
+        let v := stack_alloc m p2_get_size;
+        st32 m (v + p2_get_name) name;
+        let result := p2_get_run m self v d;
+        stack_release m top;
+        result
+      )
+  )
+
+// bool Equations::eq(E l, E r)  (prelude.cpp:811)
+let {pub} equations_eq : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self l r -> (
+    let k := self + equations_k;
+    st64 m (k + rk_fuel) 4000000;
+    let here := attempt_begin m g_escape;
+    let result := match with attempt (rk_is_def_eq m k l r) with
+      | ok v -> v
+      | err (rejected _) -> false
+      | err out_of_fuel -> false
+      | err need_names -> false
+      | err (left (w, _)) when w = here -> false
+      | err e -> fail e;
+    attempt_end m here;
+    st64 m (k + rk_fuel) 0xffffffffffffffff;
+    result
+  )
+
+// The locals of the Nat part of prelude_admit, in a block on the scratch stack.
+let p2_nat_q : u64 := 0    // Equations* Q
+let p2_nat_x : u64 := 8    // E x
+let p2_nat_y : u64 := 12    // E y
+let p2_nat_z : u64 := 16    // E Z
+let p2_nat_t : u64 := 20    // E T
+let p2_nat_f : u64 := 24    // E F
+let p2_nat_two : u64 := 28    // E two
+let p2_nat_size : u64 := 32
+
+// The lambda S1(a) (prelude.cpp:836).
+let p2_s1 : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m w a -> (
+    let q := ld64 m (w + p2_nat_q);
+    equations_s m q a
+  )
+
+// Q->ap(f, a, b)
+let p2_ap : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m w f a b -> (
+    let q := ld64 m (w + p2_nat_q);
+    equations_ap m q f a b
+  )
+
+// Q->ap1(f, a)
+let p2_ap1 : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m w f a -> (
+    let q := ld64 m (w + p2_nat_q);
+    equations_ap1 m q f a
+  )
+
+// Q->eq(l, r)
+let p2_eq : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w l r -> (
+    let q := ld64 m (w + p2_nat_q);
+    equations_eq m q l r
+  )
+
+// The lambda has(name) (prelude.cpp:837).
+let p2_has : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let d := prelude_safe_decl m name;
+    match d with
+      | 0 -> false
+      | _ -> true
+  )
+
+// fn_decl(name, N, N, N) is not null
+let p2_fn_nnn : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let n := ld32 m (gv_wk + wellknown_nat);
+    let d := fn_decl m name n n n;
+    match d with
+      | 0 -> false
+      | _ -> true
+  )
+
+// fn_decl(name, N, N, B) is not null
+let p2_fn_nnb : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let n := ld32 m (gv_wk + wellknown_nat);
+    let b := ld32 m (gv_wk + wellknown_bool);
+    let d := fn_decl m name n n b;
+    match d with
+      | 0 -> false
+      | _ -> true
+  )
+
+// P.native |= 1u << op
+let p2_native : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m op -> (
+    let native := ld32 m (gv_p + prelude_native);
+    st32 m (gv_p + prelude_native) (native | (u32 1 << (op & 31)))
+  )
+
+// Nat.add x 0 = x,  Nat.add x (y+1) = (Nat.add x y)+1  (prelude.cpp:839-842)
+let p2_admit_add : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let add := ld32 m (gv_wk + wellknown_nat_add);
+    let fd := p2_fn_nnn m add;
+    let a := match fd with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let z := ld32 m (w + p2_nat_z);
+        let l := p2_ap m w add x z;
+        p2_eq m w l x
+      );
+    let b := match a with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let y := ld32 m (w + p2_nat_y);
+        let xy := p2_ap m w add x y;
+        let r := p2_s1 m w xy;
+        let sy := p2_s1 m w y;
+        let l := p2_ap m w add x sy;
+        p2_eq m w l r
+      );
+    match b with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_add
+  )
+
+// Q->eq(Q->ap(Nat.sub, x, S1(y)), Q->ap1(pred, Q->ap(Nat.sub, x, y)))  (prelude.cpp:847)
+let p2_admit_sub_succ : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w pred -> (
+    let sub := ld32 m (gv_wk + wellknown_nat_sub);
+    let x := ld32 m (w + p2_nat_x);
+    let y := ld32 m (w + p2_nat_y);
+    let xy := p2_ap m w sub x y;
+    let r := p2_ap1 m w pred xy;
+    let sy := p2_s1 m w y;
+    let l := p2_ap m w sub x sy;
+    p2_eq m w l r
+  )
+
+// Nat.pred 0 = 0,  Nat.pred (x+1) = x,  Nat.sub x 0 = x  (prelude.cpp:845-846)
+let p2_admit_sub_base : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w pred -> (
+    let z := ld32 m (w + p2_nat_z);
+    let l1 := p2_ap1 m w pred z;
+    let a := p2_eq m w l1 z;
+    let b := match a with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let sx := p2_s1 m w x;
+        let l2 := p2_ap1 m w pred sx;
+        p2_eq m w l2 x
+      );
+    match b with
+      | false -> false
+      | true -> (
+        let sub := ld32 m (gv_wk + wellknown_nat_sub);
+        let x := ld32 m (w + p2_nat_x);
+        let zz := ld32 m (w + p2_nat_z);
+        let l3 := p2_ap m w sub x zz;
+        p2_eq m w l3 x
+      )
+  )
+
+// prelude.cpp:843-848
+let p2_admit_sub : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let path := lit m "Nat.pred";
+    let pred := find_name_path m path;
+    let a := match pred with
+      | 0xffffffff -> false
+      | _ -> p2_has m pred;
+    let b := match a with
+      | false -> false
+      | true -> (
+        let sub := ld32 m (gv_wk + wellknown_nat_sub);
+        p2_fn_nnn m sub
+      );
+    let c := match b with
+      | false -> false
+      | true -> p2_admit_sub_base m w pred;
+    let d := match c with
+      | false -> false
+      | true -> p2_admit_sub_succ m w pred;
+    match d with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_sub
+  )
+
+// Nat.mul x 0 = 0,  Nat.mul x (y+1) = Nat.add (Nat.mul x y) x  (prelude.cpp:849-852)
+let p2_admit_mul : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let mul := ld32 m (gv_wk + wellknown_nat_mul);
+    let has_add := prelude_op m gv_p prelude_h_op_add;
+    let fd := match has_add with
+      | false -> false
+      | true -> p2_fn_nnn m mul;
+    let a := match fd with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let z := ld32 m (w + p2_nat_z);
+        let l := p2_ap m w mul x z;
+        p2_eq m w l z
+      );
+    let b := match a with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let y := ld32 m (w + p2_nat_y);
+        let xy := p2_ap m w mul x y;
+        let add := ld32 m (gv_wk + wellknown_nat_add);
+        let r := p2_ap m w add xy x;
+        let sy := p2_s1 m w y;
+        let l := p2_ap m w mul x sy;
+        p2_eq m w l r
+      );
+    match b with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_mul
+  )
+
+// Nat.pow x 0 = 1,  Nat.pow x (y+1) = Nat.mul (Nat.pow x y) x  (prelude.cpp:853-856)
+let p2_admit_pow : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let pow := ld32 m (gv_wk + wellknown_nat_pow);
+    let has_mul := prelude_op m gv_p prelude_h_op_mul;
+    let fd := match has_mul with
+      | false -> false
+      | true -> p2_fn_nnn m pow;
+    let a := match fd with
+      | false -> false
+      | true -> (
+        let z := ld32 m (w + p2_nat_z);
+        let one := p2_s1 m w z;
+        let x := ld32 m (w + p2_nat_x);
+        let l := p2_ap m w pow x z;
+        p2_eq m w l one
+      );
+    let b := match a with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let y := ld32 m (w + p2_nat_y);
+        let xy := p2_ap m w pow x y;
+        let mul := ld32 m (gv_wk + wellknown_nat_mul);
+        let r := p2_ap m w mul xy x;
+        let sy := p2_s1 m w y;
+        let l := p2_ap m w pow x sy;
+        p2_eq m w l r
+      );
+    match b with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_pow
+  )
+
+// Q->eq(Q->ap(f, a, b), value): a, b and value are fields of the block, f a name.
+// a and b have S1 applied when sa, sb say so, the right one first (g++).
+let p2_eq_lit : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w f a b value -> (
+    let av := ld32 m (w + (a & 0xff));
+    let bv := ld32 m (w + (b & 0xff));
+    let bs := match b < 256 with
+      | true -> bv
+      | false -> p2_s1 m w bv;
+    let as_ := match a < 256 with
+      | true -> av
+      | false -> p2_s1 m w av;
+    let l := p2_ap m w f as_ bs;
+    let r := ld32 m (w + value);
+    p2_eq m w l r
+  )
+
+// Q->eq(Q->ap(f, S1(x), S1(y)), Q->ap(f, x, y))  (prelude.cpp:862, 866)
+let p2_eq_succ_succ : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w f -> (
+    let x := ld32 m (w + p2_nat_x);
+    let y := ld32 m (w + p2_nat_y);
+    let r := p2_ap m w f x y;
+    let sy := p2_s1 m w y;
+    let sx := p2_s1 m w x;
+    let l := p2_ap m w f sx sy;
+    p2_eq m w l r
+  )
+
+// Nat.beq: both zero, one zero, both successors  (prelude.cpp:859-863)
+// In the arguments of p2_eq_lit, 256 added to an offset stands for S1 of that term.
+let p2_admit_beq : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let beq := ld32 m (gv_wk + wellknown_nat_beq);
+    let fd := p2_fn_nnb m beq;
+    let a := match fd with
+      | false -> false
+      | true -> p2_eq_lit m w beq p2_nat_z p2_nat_z p2_nat_t;
+    let b := match a with
+      | false -> false
+      | true -> p2_eq_lit m w beq p2_nat_z (p2_nat_y + 256) p2_nat_f;
+    let c := match b with
+      | false -> false
+      | true -> p2_eq_lit m w beq (p2_nat_x + 256) p2_nat_z p2_nat_f;
+    let d := match c with
+      | false -> false
+      | true -> p2_eq_succ_succ m w beq;
+    match d with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_beq
+  )
+
+// prelude.cpp:864-867
+let p2_admit_ble : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let ble := ld32 m (gv_wk + wellknown_nat_ble);
+    let fd := p2_fn_nnb m ble;
+    let a := match fd with
+      | false -> false
+      | true -> p2_eq_lit m w ble p2_nat_z p2_nat_z p2_nat_t;
+    let b := match a with
+      | false -> false
+      | true -> p2_eq_lit m w ble p2_nat_z (p2_nat_y + 256) p2_nat_t;
+    let c := match b with
+      | false -> false
+      | true -> p2_eq_lit m w ble (p2_nat_x + 256) p2_nat_z p2_nat_f;
+    let d := match c with
+      | false -> false
+      | true -> p2_eq_succ_succ m w ble;
+    match d with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_ble
+  )
+
+// if (has(WK.Bool_true) && has(WK.Bool_false))  (prelude.cpp:857-868)
+let p2_admit_bool : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let wk_true := ld32 m (gv_wk + wellknown_bool_true);
+    let wk_false := ld32 m (gv_wk + wellknown_bool_false);
+    let a := p2_has m wk_true;
+    let b := match a with
+      | false -> false
+      | true -> p2_has m wk_false;
+    match b with
+      | false -> ()
+      | true -> (
+        let q := ld64 m (w + p2_nat_q);
+        let t := equations_c m q wk_true;
+        st32 m (w + p2_nat_t) t;
+        let f := equations_c m q wk_false;
+        st32 m (w + p2_nat_f) f;
+        p2_admit_beq m w;
+        p2_admit_ble m w
+      )
+  )
+
+// Q->eq(Q->ap(Nat.shiftLeft, x, S1(y)), Q->ap(Nat.shiftLeft, Q->ap(Nat.mul, two, x), y))  (prelude.cpp:872)
+let p2_admit_shl_succ : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w shl -> (
+    let mul := ld32 m (gv_wk + wellknown_nat_mul);
+    let two := ld32 m (w + p2_nat_two);
+    let x := ld32 m (w + p2_nat_x);
+    let y := ld32 m (w + p2_nat_y);
+    let tx := p2_ap m w mul two x;
+    let r := p2_ap m w shl tx y;
+    let sy := p2_s1 m w y;
+    let l := p2_ap m w shl x sy;
+    p2_eq m w l r
+  )
+
+// Nat.shiftLeft x 0 = x,  Nat.shiftLeft x (y+1) = Nat.shiftLeft (Nat.mul 2 x) y  (prelude.cpp:870-873)
+let p2_admit_shl : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let shl := ld32 m (gv_wk + wellknown_nat_shiftleft);
+    let has_mul := prelude_op m gv_p prelude_h_op_mul;
+    let fd := match has_mul with
+      | false -> false
+      | true -> p2_fn_nnn m shl;
+    let a := match fd with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let z := ld32 m (w + p2_nat_z);
+        let l := p2_ap m w shl x z;
+        p2_eq m w l x
+      );
+    let b := match a with
+      | false -> false
+      | true -> p2_admit_shl_succ m w shl;
+    match b with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_shl
+  )
+
+// if (name == NONE || !fn_decl(name, N, N, N)) continue; if (pinned(..)) ...  (prelude.cpp:879-881)
+let p2_admit_pin : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m prints row verbose -> (
+    let dotted := ld64 m row;
+    let name := find_name_path m dotted;
+    let fd := match name with
+      | 0xffffffff -> false
+      | _ -> p2_fn_nnn m name;
+    match fd with
+      | false -> ()
+      | true -> (
+        let is_pinned := pinned m prints dotted verbose;
+        match is_pinned with
+          | false -> ()
+          | true -> (
+            let op := ld32 m (row + 8);
+            p2_native m op
+          )
+      )
+  )
+
+// for (auto& p : pins)  (prelude.cpp:878)
+let p2_admit_pins : mut ram -> u64 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m prints verbose i -> match i < 6 with
+    | false -> ()
+    | true -> (
+      p2_admit_pin m prints (gv_prelude_admit_pins + i * 16) verbose;
+      p2_admit_pins m prints verbose (i + 1)
+    )
+
+// Q->eq(Q->ap(Nat.shiftRight, x, S1(y)), Q->ap(Nat.div, Q->ap(Nat.shiftRight, x, y), two))  (prelude.cpp:885)
+let p2_admit_shr_succ : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m w shr -> (
+    let x := ld32 m (w + p2_nat_x);
+    let y := ld32 m (w + p2_nat_y);
+    let xy := p2_ap m w shr x y;
+    let div_name := ld32 m (gv_wk + wellknown_nat_div);
+    let two := ld32 m (w + p2_nat_two);
+    let r := p2_ap m w div_name xy two;
+    let sy := p2_s1 m w y;
+    let l := p2_ap m w shr x sy;
+    p2_eq m w l r
+  )
+
+// Nat.shiftRight x 0 = x,  Nat.shiftRight x (y+1) = Nat.div (Nat.shiftRight x y) 2  (prelude.cpp:883-886)
+let p2_admit_shr : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let shr := ld32 m (gv_wk + wellknown_nat_shiftright);
+    let has_div := prelude_op m gv_p prelude_h_op_div;
+    let fd := match has_div with
+      | false -> false
+      | true -> p2_fn_nnn m shr;
+    let a := match fd with
+      | false -> false
+      | true -> (
+        let x := ld32 m (w + p2_nat_x);
+        let z := ld32 m (w + p2_nat_z);
+        let l := p2_ap m w shr x z;
+        p2_eq m w l x
+      );
+    let b := match a with
+      | false -> false
+      | true -> p2_admit_shr_succ m w shr;
+    match b with
+      | false -> ()
+      | true -> p2_native m prelude_h_op_shr
+  )
+
+// Older releases had separate isTrue and isFalse constructors.  (prelude.cpp:887-892)
+let p2_admit_ball : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m prints verbose -> (
+    let intro_path := lit m "Decidable.intro";
+    let intro := find_name_path m intro_path;
+    let dec_path := lit m "Decidable";
+    let dec := find_name_path m dec_path;
+    let c := ctor_decl m intro dec 0 1 2 0;
+    let ball_path := lit m "Nat.decidableBallLT";
+    let a := match c with
+      | 0 -> false
+      | _ -> pinned m prints ball_path verbose;
+    match a with
+      | false -> ()
+      | true -> (
+        let ball := find_name_path m ball_path;
+        st32 m (gv_p + prelude_ball_lt) ball;
+        st32 m (gv_p + prelude_dec_intro) intro
+      )
+  )
+
+// prelude.cpp:893-894
+let p2_admit_get : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let path := lit m "List.get!Internal";
+    let getter := find_name_path m path;
+    let q := ld64 m (w + p2_nat_q);
+    let holds := equations_list_get m q getter;
+    match holds with
+      | false -> ()
+      | true -> st32 m (gv_p + prelude_list_get) getter
+  )
+
+// P.field = Q->list_op(path, op)
+let p2_admit_list_op : mut ram -> u64 -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w path op field -> (
+    let q := ld64 m (w + p2_nat_q);
+    let r := equations_list_op m q path op;
+    st32 m (gv_p + field) r
+  )
+
+// prelude.cpp:896-897
+let p2_admit_elem : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let elem_path := lit m "List.elem";
+    let elem := find_name_path m elem_path;
+    let cmp_path := lit m "BEq.beq";
+    let cmp := find_name_path m cmp_path;
+    let q := ld64 m (w + p2_nat_q);
+    let holds := equations_list_elem m q elem cmp;
+    match holds with
+      | false -> ()
+      | true -> (
+        st32 m (gv_p + prelude_list_elem) elem;
+        st32 m (gv_p + prelude_beq) cmp
+      )
+  )
+
+// The recursive Fin index carries a dependent proof. Pin the
+// entire definition, including Fin.mk and the bound on its value.  (prelude.cpp:902-907)
+let p2_admit_get_fin : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m prints verbose -> (
+    let get_path := lit m "List.get";
+    let is_pinned := pinned m prints get_path verbose;
+    match is_pinned with
+      | false -> ()
+      | true -> (
+        let get := find_name_path m get_path;
+        st32 m (gv_p + prelude_list_get_fin) get;
+        let mk_path := lit m "Fin.mk";
+        let mk := find_name_path m mk_path;
+        st32 m (gv_p + prelude_fin_mk) mk
+      )
+  )
+
+// if (list_shape())  (prelude.cpp:895-908)
+let p2_admit_lists : mut ram -> u64 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m w prints verbose -> (
+    let shaped := list_shape m;
+    match shaped with
+      | false -> ()
+      | true -> (
+        p2_admit_elem m w;
+        let length_path := lit m "List.length";
+        p2_admit_list_op m w length_path 0 prelude_list_length;    // LENGTH
+        let concat_path := lit m "List.concat";
+        p2_admit_list_op m w concat_path 1 prelude_list_concat;    // CONCAT
+        let set_path := lit m "List.set";
+        p2_admit_list_op m w set_path 2 prelude_list_set;    // SET
+        let get_d_path := lit m "List.getD";
+        p2_admit_list_op m w get_d_path 3 prelude_list_get_d;    // GET_D
+        p2_admit_get_fin m prints verbose
+      )
+  )
+
+// Q = new Equations(); Q->start(); x, y, Z  (prelude.cpp:833-835)
+let p2_admit_start : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w -> (
+    let q := xmalloc m equations_sizeof;
+    memset m q 0 equations_sizeof;
+    equations_ctor m q;
+    st64 m (w + p2_nat_q) q;
+    equations_start m q;
+    let x := ld32 m (q + equations_x);
+    st32 m (w + p2_nat_x) x;
+    let y := ld32 m (q + equations_y);
+    st32 m (w + p2_nat_y) y;
+    let z := ld32 m (q + equations_zero);
+    st32 m (w + p2_nat_z) z
+  )
+
+// The body of if (P.nat_ok)  (prelude.cpp:832-910)
+let p2_admit_nat : mut ram -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m prints verbose -> (
+    let top := stack_top m;
+    let w := stack_alloc m p2_nat_size;
+    p2_admit_start m w;
+    p2_admit_add m w;
+    p2_admit_sub m w;
+    p2_admit_mul m w;
+    p2_admit_pow m w;
+    p2_admit_bool m w;
+    let z := ld32 m (w + p2_nat_z);
+    let one := p2_s1 m w z;
+    let two := p2_s1 m w one;
+    st32 m (w + p2_nat_two) two;
+    p2_admit_shl m w;
+    // No equations on variables for these: the definitions of known releases.
+    p2_admit_pins m prints verbose 0;
+    p2_admit_shr m w;
+    p2_admit_ball m prints verbose;
+    p2_admit_get m w;
+    p2_admit_lists m w prints verbose;
+    let q := ld64 m (w + p2_nat_q);
+    equations_dtor m q;
+    xfree m q;
+    stack_release m top
+  )
+
+// safe_decl(name) && pinned(prints, dotted, verbose)
+let p2_decl_pinned : mut ram -> u64 -> u32 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m prints name dotted verbose -> (
+    let d := prelude_safe_decl m name;
+    match d with
+      | 0 -> false
+      | _ -> pinned m prints dotted verbose
+  )
+
+// string_shape() ? STR_UNKNOWN : STR_BAD
+let p2_str_shaped : mut ram -> u8 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let shaped := string_shape m;
+    match shaped with
+      | true -> str_unknown
+      | false -> str_bad
+  )
+
+// if (G.format < 32)  (prelude.cpp:914-925)
+let p2_admit_str_old : mut ram -> bool -> () / alloc, state, diverge, fail escape :=
+  | m str_pinned -> (
+    // Lean 4.37: every rule for a string literal goes through
+    // `String.ofList [Char.ofNat c1, ..]`, so the literal is that term.
+    let oflist := oflist_shape m;
+    match oflist with
+      | true -> (
+        st8 m (gv_p + prelude_str) str_ok;
+        stb m (gv_p + prelude_str_by_oflist) true;
+        stb m (gv_p + prelude_str_expand) true
+      )
+      | false -> (match str_pinned with
+        | true -> st8 m (gv_p + prelude_str) str_ok
+        | false -> (
+          let v := p2_str_shaped m;
+          st8 m (gv_p + prelude_str) v
+        ))
+  )
+
+// if (ba_pinned && P.nat_ok)  (prelude.cpp:934-938)
+let p2_admit_bytes_data : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m prints verbose -> (
+    let of_nat := ld32 m (gv_wk + wellknown_uint8_ofnat);
+    let of_nat_path := lit m "UInt8.ofNat";
+    let data := p2_decl_pinned m prints of_nat of_nat_path verbose;
+    stb m (gv_p + prelude_bytes_data) data;
+    let size_name := ld32 m (gv_wk + wellknown_bytearray_size);
+    let size_path := lit m "ByteArray.size";
+    let size := p2_decl_pinned m prints size_name size_path verbose;
+    stb m (gv_p + prelude_ba_size) size;
+    let get_name := ld32 m (gv_wk + wellknown_bytearray_getasnat);
+    let get_path := lit m "ByteArray.getAsNat!";
+    let get := p2_decl_pinned m prints get_name get_path verbose;
+    stb m (gv_p + prelude_ba_get) get
+  )
+
+// P.bytes = ...; P.str = ...  (prelude.cpp:932-933)
+let p2_admit_bytes_str : mut ram -> bool -> bool -> () / alloc, state, diverge, fail escape :=
+  | m str_pinned ba_pinned -> (
+    let bytes := match ba_pinned with
+      | true -> str_ok
+      | false -> (
+        let shaped := bytes_shape m;
+        match shaped with
+          | true -> str_unknown
+          | false -> str_bad
+      );
+    st8 m (gv_p + prelude_bytes) bytes;
+    let both := match str_pinned with
+      | false -> false
+      | true -> ba_pinned;
+    let v := match both with
+      | true -> str_ok
+      | false -> p2_str_shaped m;
+    st8 m (gv_p + prelude_str) v
+  )
+
+// Lean 4.38: a byte array literal is a `ByteArray` of this export, and a
+// string literal is `String.ofByteArray bytes proof`, which needs the
+// bytes to be valid for this export's `String`. Both types, and the
+// functions the kernel computes on the literals, must be a release's.  (prelude.cpp:926-939)
+let p2_admit_str_new : mut ram -> u64 -> bool -> bool -> () / alloc, state, diverge, fail escape :=
+  | m prints str_pinned verbose -> (
+    let ba := ld32 m (gv_wk + wellknown_bytearray);
+    let ba_path := lit m "ByteArray";
+    let ba_pinned := p2_decl_pinned m prints ba ba_path verbose;
+    p2_admit_bytes_str m str_pinned ba_pinned;
+    let both := match ba_pinned with
+      | false -> false
+      | true -> ldb m (gv_p + prelude_nat_ok);
+    match both with
+      | false -> ()
+      | true -> p2_admit_bytes_data m prints verbose
+  )
+
+// Strings and byte arrays.  (prelude.cpp:912-939)
+let p2_admit_strings : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m prints verbose -> (
+    let string_name := ld32 m (gv_wk + wellknown_string);
+    let string_path := lit m "String";
+    let str_pinned := p2_decl_pinned m prints string_name string_path verbose;
+    let format := i32_of_u32 (ld32 m (gv_g + store_format));
+    match format < 32 with
+      | true -> p2_admit_str_old m str_pinned
+      | false -> p2_admit_str_new m prints str_pinned verbose
+  )
+
+// for (u32 i = 0; i < OP_COUNT; i++)  (prelude.cpp:944-945)
+let p2_tell_ops : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i -> match i < op_count with
+    | false -> ()
+    | true -> (
+      let on := prelude_op m gv_p i;
+      (match on with
+        | false -> ()
+        | true -> (
+          let name := ld64 m (gv_prelude_admit_names + u64 i * 8);
+          say m " ";
+          say_cstr m name
+        ));
+      p2_tell_ops m (i + 1)
+    )
+
+// if (P.field != NONE) fprintf(stderr, text)
+let p2_tell_name : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+  | m field text -> (
+    let v := ld32 m (gv_p + field);
+    match v with
+      | 0xffffffff -> ()
+      | _ -> say m text
+  )
+
+// P.flag ? text : ""
+let p2_tell_flag : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+  | m field text -> (
+    let v := ldb m (gv_p + field);
+    match v with
+      | false -> ()
+      | true -> say m text
+  )
+
+// st[P.field]
+let p2_tell_st : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m field -> (
+    let v := ld8 m (gv_p + field);
+    let text := ld64 m (gv_prelude_admit_st + u64 v * 8);
+    say_cstr m text
+  )
+
+// if (verbose)  (prelude.cpp:940-957)
+let p2_admit_tell : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    say m "prelude: Nat ";
+    let nat_ok := ldb m (gv_p + prelude_nat_ok);
+    (match nat_ok with
+      | true -> say m "ok"
+      | false -> say m "not Lean's");
+    say m "; native:";
+    p2_tell_ops m 0;
+    p2_tell_name m prelude_ball_lt " ballLT";
+    p2_tell_name m prelude_list_elem " listElem";
+    p2_tell_name m prelude_list_length " listLength";
+    p2_tell_name m prelude_list_concat " listConcat";
+    p2_tell_name m prelude_list_set " listSet";
+    p2_tell_name m prelude_list_get_d " listGetD";
+    p2_tell_name m prelude_list_get_fin " listGetFin";
+    p2_tell_name m prelude_list_get " listGet";
+    say m "; String ";
+    p2_tell_st m prelude_str;
+    p2_tell_flag m prelude_str_by_oflist " (ofList)";
+    say m "; ByteArray ";
+    p2_tell_st m prelude_bytes;
+    p2_tell_flag m prelude_bytes_data " +data";
+    p2_tell_flag m prelude_ba_size " +size";
+    p2_tell_flag m prelude_ba_get " +get";
+    say m "\n"
+  )
+
+// void prelude_admit(bool verbose)  (prelude.cpp:828)
+let {pub} prelude_admit : mut ram -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m verbose -> (
+    prelude_ctor m gv_p;
+    let top := stack_top m;
+    let prints := stack_alloc m fingerprints_sizeof;
+    fingerprints_ctor m prints;
+    let nat_ok := nat_shape m;
+    stb m (gv_p + prelude_nat_ok) nat_ok;
+    (match nat_ok with
+      | false -> ()
+      | true -> p2_admit_nat m prints verbose);
+    p2_admit_strings m prints verbose;
+    (match verbose with
+      | false -> ()
+      | true -> p2_admit_tell m);
+    fingerprints_dtor m prints;
+    stack_release m top
+  )
+

@@ -1,0 +1,460 @@
+// Compare with tests/ref/level_ref.cpp --pairs.
+let env.package.base_h.(arena_ctor, hash2, hash3, vec_data, vec_len)
+let env.package.const_store_h.(l_imax, l_max)
+let env.package.lay_base_h.(arena_sizeof)
+let env.package.lay_level_h.(
+  lent_a, lent_b, lent_info, lent_kind, lent_sizeof, levels_answers, levels_gen, levels_mask, levels_norm,
+  levels_one, levels_sizeof, levels_sub_gen, levels_sub_val, levels_tab, levels_v, levels_zero,
+  levelsanswer_a, levelsanswer_b, levelsanswer_sizeof, names_arena, names_sizeof,
+)
+let env.package.level.(
+  levels_begin_subst, levels_geq, levels_init, levels_is_equiv, levels_mk, levels_mk_imax, levels_mk_max,
+  levels_norm_lt, levels_normalize, levels_subst, levels_undef_param, names_num, names_priv, names_reset,
+)
+let env.package.level_h.(levels_add_offset, levels_instantiate, levels_param, levels_succ, names_str_2)
+let env.package.machine.(bug, cstr, declined, escape, ld32, memset, ram, ram_new, st32, st64, xmalloc)
+let env.core.text.(string)
+let env.core.bool.(bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(println)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+let env.core.result.(err, ok)
+let env.std.host.(exit, failure, success)
+
+let bit_of : bool -> u32 :=
+  | true -> 1
+  | false -> 0
+
+let compare_pairs : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m l s i j -> match i < 50 with
+    | false -> ()
+    | true -> match j < 50 with
+      | false -> compare_pairs m l s (i + 1) 0
+      | true -> (
+        let a := ld32 m (s + i * 4);
+        let b := ld32 m (s + j * 4);
+        let e := bit_of (levels_is_equiv m l a b);
+        let g := bit_of (levels_geq m l a b);
+        let lt := bit_of (levels_norm_lt m l a 0 b 0);
+        let mx := levels_mk_max m l a b;
+        let im := levels_mk_imax m l a b;
+        println "pair ${i} ${j} ${e} ${g} ${lt} ${mx} ${im}";
+        compare_pairs m l s i (j + 1)
+      )
+
+let normals : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m l s i -> match i < 50 with
+    | false -> ()
+    | true -> (
+      let a := ld32 m (s + i * 4);
+      let n := levels_normalize m l a;
+      println "normalize ${i} ${n}";
+      normals m l s (i + 1)
+    )
+
+let digest_entries : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ _ 0 h -> h
+  | m p n h -> (
+    let k := ld32 m (p + lent_kind);
+    let a := ld32 m (p + lent_a);
+    let b := ld32 m (p + lent_b);
+    let info := ld32 m (p + lent_info);
+    let entry_hash := hash3 m (u64 k) (u64 a) (u64 b);
+    let h1 := hash2 m h entry_hash;
+    let h2 := hash2 m h1 (u64 info);
+    digest_entries m (p + lent_sizeof) (n - 1) h2
+  )
+
+let digest_words : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ _ _ 0 h -> h
+  | m p q n h -> (
+    let x := ld32 m p;
+    let h1 := hash2 m h (u64 x);
+    match q with
+      | 0 -> digest_words m (p + 4) 0 (n - 1) h1
+      | _ -> (
+        let h2 := match x with
+          | 0 -> h1
+          | _ -> (
+            let y := ld32 m q;
+            hash2 m h1 (u64 y)
+          );
+        digest_words m (p + 4) (q + 4) (n - 1) h2
+      )
+  )
+
+let digest_answers : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ _ 0 h -> h
+  | m p n h -> (
+    let a := ld32 m (p + levelsanswer_a);
+    let b := ld32 m (p + levelsanswer_b);
+    let ab := hash2 m (u64 a) (u64 b);
+    let h1 := hash2 m h ab;
+    digest_answers m (p + levelsanswer_sizeof) (n - 1) h1
+  )
+
+let levels_state : mut ram -> u64 -> string -> () / alloc, state, diverge, log, fail escape :=
+  | m l tag -> (
+    let vn := vec_len m (l + levels_v);
+    let tn := vec_len m (l + levels_tab);
+    let gen := ld32 m (l + levels_gen);
+    let mask := ld32 m (l + levels_mask);
+    let h := hash2 m (u64 vn) (u64 tn);
+    let h1 := hash2 m h (u64 mask);
+    let vp := vec_data m (l + levels_v);
+    let tp := vec_data m (l + levels_tab);
+    let h2 := digest_entries m vp vn h1;
+    let a := digest_words m tp 0 tn h2;
+    let nn := vec_len m (l + levels_norm);
+    let sn := vec_len m (l + levels_sub_gen);
+    let np := vec_data m (l + levels_norm);
+    let gp := vec_data m (l + levels_sub_gen);
+    let svp := vec_data m (l + levels_sub_val);
+    let ch := hash2 m (u64 nn) (u64 sn);
+    let ch1 := digest_words m np 0 nn ch;
+    let ch2 := digest_words m gp svp sn ch1;
+    let b := digest_answers m (l + levels_answers) 256 ch2;
+    println "levels ${tag} ${vn} ${tn} ${gen} ${a} ${b}"
+  )
+
+let subst_rows : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m l s ps vals n k i when i < 50 -> (
+    let x := ld32 m (s + 4 * i);
+    let a := levels_subst m l x;
+    let b := levels_subst m l x;
+    let c := levels_instantiate m l x ps vals n;
+    println "subst ${k} ${i} ${a} ${b} ${c}";
+    subst_rows m l s ps vals n k (i + 1)
+  )
+  | _ _ _ _ _ _ _ _ -> ()
+
+let subst_late : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m l s i when i < 20 -> (
+    let x := ld32 m (s + 4 * (11 + i));
+    let a := levels_add_offset m l x 7;
+    let b := levels_subst m l a;
+    println "subst late ${i} ${a} ${b}";
+    subst_late m l s (i + 1)
+  )
+  | _ _ _ _ -> ()
+
+let subst_hash : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m l s i h when i < 50 -> (
+    let x := ld32 m (s + 4 * i);
+    let a := levels_subst m l x;
+    let h1 := hash2 m h (u64 a);
+    subst_hash m l s (i + 1) h1
+  )
+  | _ _ _ _ h -> h
+
+let undef_rows : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, log, fail escape :=
+  | m l s ps n k i when i < 50 -> (
+    let x := ld32 m (s + 4 * i);
+    let a := levels_undef_param m l x ps n;
+    println "undef_param ${k} ${i} ${a}";
+    undef_rows m l s ps n k (i + 1)
+  )
+  | _ _ _ _ _ _ _ -> ()
+
+let substitute : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, log, fail escape :=
+  | m l s n0 n1 n2 n3 n4 n5 w u v p3 p4 p5 z one su -> (
+    let ps := xmalloc m 24;
+    let vals := xmalloc m 24;
+    levels_begin_subst m l ps vals 0;
+    subst_rows m l s ps vals 0 0 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n1;
+    st32 m (vals + 0) z;
+    levels_begin_subst m l ps vals 1;
+    subst_rows m l s ps vals 1 1 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n1;
+    st32 m (ps + 4) n2;
+    st32 m (vals + 0) v;
+    st32 m (vals + 4) u;
+    levels_begin_subst m l ps vals 2;
+    subst_rows m l s ps vals 2 2 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n1;
+    st32 m (ps + 4) n1;
+    st32 m (vals + 0) one;
+    st32 m (vals + 4) z;
+    levels_begin_subst m l ps vals 2;
+    subst_rows m l s ps vals 2 3 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n2;
+    st32 m (ps + 4) n0;
+    st32 m (vals + 0) z;
+    st32 m (vals + 4) su;
+    levels_begin_subst m l ps vals 2;
+    subst_rows m l s ps vals 2 4 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n0;
+    st32 m (ps + 4) n1;
+    st32 m (ps + 8) n2;
+    st32 m (ps + 12) n3;
+    st32 m (ps + 16) n4;
+    st32 m (ps + 20) n5;
+    st32 m (vals + 0) z;
+    st32 m (vals + 4) z;
+    st32 m (vals + 8) z;
+    st32 m (vals + 12) z;
+    st32 m (vals + 16) z;
+    st32 m (vals + 20) z;
+    levels_begin_subst m l ps vals 6;
+    subst_rows m l s ps vals 6 5 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n0;
+    st32 m (ps + 4) n1;
+    st32 m (ps + 8) n2;
+    st32 m (ps + 12) n3;
+    st32 m (ps + 16) n4;
+    st32 m (ps + 20) n5;
+    let off0 := levels_add_offset m l u 0;
+    st32 m (vals + 0) off0;
+    let off1 := levels_add_offset m l v 1;
+    st32 m (vals + 4) off1;
+    let off2 := levels_add_offset m l p3 2;
+    st32 m (vals + 8) off2;
+    let off3 := levels_add_offset m l p4 0;
+    st32 m (vals + 12) off3;
+    let off4 := levels_add_offset m l p5 1;
+    st32 m (vals + 16) off4;
+    let off5 := levels_add_offset m l w 2;
+    st32 m (vals + 20) off5;
+    levels_begin_subst m l ps vals 6;
+    subst_rows m l s ps vals 6 6 0;
+    levels_state m l "subst";
+    st32 m (ps + 0) n1;
+    st32 m (ps + 4) n2;
+    let mx7 := levels_mk m l l_max v w;
+    let im7 := levels_mk m l l_imax w u;
+    st32 m (vals + 0) mx7;
+    st32 m (vals + 4) im7;
+    levels_begin_subst m l ps vals 2;
+    subst_rows m l s ps vals 2 7 0;
+    levels_state m l "subst";
+    levels_begin_subst m l ps vals 2;
+    subst_late m l s 0;
+    st32 m (l + levels_gen) 0xfffffffe;
+    levels_begin_subst m l ps vals 0;
+    let h0 := subst_hash m l s 0 0;
+    let gen0 := ld32 m (l + levels_gen);
+    println "gen 0 ${gen0} ${h0}";
+    levels_begin_subst m l ps vals 2;
+    let h1 := subst_hash m l s 0 0;
+    let gen1 := ld32 m (l + levels_gen);
+    println "gen 1 ${gen1} ${h1}";
+    levels_begin_subst m l ps vals 0;
+    let h2 := subst_hash m l s 0 0;
+    let gen2 := ld32 m (l + levels_gen);
+    println "gen 2 ${gen2} ${h2}";
+    levels_begin_subst m l ps vals 2;
+    let h3 := subst_hash m l s 0 0;
+    let gen3 := ld32 m (l + levels_gen);
+    println "gen 3 ${gen3} ${h3}";
+    levels_state m l "gen";
+    undef_rows m l s ps 0 0 0;
+    st32 m (ps + 0) n1;
+    undef_rows m l s ps 1 1 0;
+    st32 m (ps + 0) n1;
+    st32 m (ps + 4) n2;
+    undef_rows m l s ps 2 2 0;
+    st32 m (ps + 0) n2;
+    st32 m (ps + 4) n0;
+    st32 m (ps + 8) n1;
+    undef_rows m l s ps 3 3 0;
+    st32 m (ps + 0) n0;
+    st32 m (ps + 4) n1;
+    st32 m (ps + 8) n2;
+    st32 m (ps + 12) n3;
+    st32 m (ps + 16) n4;
+    st32 m (ps + 20) n5;
+    undef_rows m l s ps 6 4 0
+  )
+
+let everything : mut ram -> () / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let ar := xmalloc m arena_sizeof;
+    arena_ctor m ar 65536;
+    let nm := xmalloc m names_sizeof;
+    memset m nm 0 names_sizeof;
+    st64 m (nm + names_arena) ar;
+    let l := xmalloc m levels_sizeof;
+    memset m l 0 levels_sizeof;
+    levels_init m l nm;
+    names_reset m nm;
+    let s := xmalloc m 200;
+    let t0 := cstr m "w";
+    let n0 := names_str_2 m nm 0 t0;
+    let t1 := cstr m "u";
+    let n1 := names_str_2 m nm 0 t1;
+    let t2 := cstr m "v";
+    let n2 := names_str_2 m nm 0 t2;
+    let t3 := cstr m "a";
+    let n3 := names_str_2 m nm n1 t3;
+    let n4 := names_num m nm 0 3;
+    let t5 := cstr m "u";
+    let n5 := names_priv m nm t5;
+    let w := levels_param m l n0;
+    println "param 0 ${n0} ${w}";
+    let u := levels_param m l n1;
+    println "param 1 ${n1} ${u}";
+    let v := levels_param m l n2;
+    println "param 2 ${n2} ${v}";
+    let p3 := levels_param m l n3;
+    println "param 3 ${n3} ${p3}";
+    let p4 := levels_param m l n4;
+    println "param 4 ${n4} ${p4}";
+    let p5 := levels_param m l n5;
+    println "param 5 ${n5} ${p5}";
+    let z := ld32 m (l + levels_zero);
+    let one := ld32 m (l + levels_one);
+    let su := levels_succ m l u;
+    let sv := levels_succ m l v;
+    let two := levels_succ m l one;
+    st32 m (s + 0) z;
+    st32 m (s + 4) one;
+    st32 m (s + 8) two;
+    st32 m (s + 12) u;
+    st32 m (s + 16) v;
+    st32 m (s + 20) w;
+    st32 m (s + 24) su;
+    let lv28_0 := levels_succ m l su;
+    st32 m (s + 28) lv28_0;
+    st32 m (s + 32) p3;
+    st32 m (s + 36) p4;
+    st32 m (s + 40) p5;
+    let lv44_0 := levels_mk m l l_max u v;
+    st32 m (s + 44) lv44_0;
+    let lv48_0 := levels_mk m l l_max v u;
+    st32 m (s + 48) lv48_0;
+    let lv52_0 := levels_mk m l l_max v w;
+    let lv52_1 := levels_mk m l l_max u lv52_0;
+    st32 m (s + 52) lv52_1;
+    let lv56_0 := levels_mk m l l_max w u;
+    let lv56_1 := levels_mk m l l_max lv56_0 v;
+    st32 m (s + 56) lv56_1;
+    let lv60_0 := levels_mk m l l_imax u v;
+    st32 m (s + 60) lv60_0;
+    let lv64_0 := levels_mk m l l_imax v u;
+    st32 m (s + 64) lv64_0;
+    let lv68_0 := levels_mk m l l_imax u u;
+    st32 m (s + 68) lv68_0;
+    let lv72_0 := levels_mk m l l_max v w;
+    let lv72_1 := levels_mk m l l_imax u lv72_0;
+    st32 m (s + 72) lv72_1;
+    let lv76_0 := levels_mk m l l_imax u v;
+    let lv76_1 := levels_mk m l l_imax u w;
+    let lv76_2 := levels_mk m l l_max lv76_0 lv76_1;
+    st32 m (s + 76) lv76_2;
+    let lv80_0 := levels_mk m l l_imax v w;
+    let lv80_1 := levels_mk m l l_imax u lv80_0;
+    st32 m (s + 80) lv80_1;
+    let lv84_0 := levels_mk m l l_imax u w;
+    let lv84_1 := levels_mk m l l_imax v w;
+    let lv84_2 := levels_mk m l l_max lv84_0 lv84_1;
+    st32 m (s + 84) lv84_2;
+    let lv88_0 := levels_mk m l l_imax u v;
+    let lv88_1 := levels_mk m l l_imax lv88_0 w;
+    st32 m (s + 88) lv88_1;
+    let lv92_0 := levels_mk m l l_imax one u;
+    let lv92_1 := levels_mk m l l_max one lv92_0;
+    st32 m (s + 92) lv92_1;
+    let lv96_0 := levels_mk m l l_max one u;
+    st32 m (s + 96) lv96_0;
+    let lv100_0 := levels_mk m l l_imax su u;
+    st32 m (s + 100) lv100_0;
+    let lv104_0 := levels_mk m l l_imax u sv;
+    st32 m (s + 104) lv104_0;
+    let lv108_0 := levels_mk m l l_max u sv;
+    st32 m (s + 108) lv108_0;
+    let lv112_0 := levels_mk m l l_max u v;
+    let lv112_1 := levels_succ m l lv112_0;
+    st32 m (s + 112) lv112_1;
+    let lv116_0 := levels_mk m l l_max su sv;
+    st32 m (s + 116) lv116_0;
+    let lv120_0 := levels_mk m l l_max u su;
+    st32 m (s + 120) lv120_0;
+    let lv124_0 := levels_mk m l l_max z u;
+    st32 m (s + 124) lv124_0;
+    let lv128_0 := levels_mk m l l_max u u;
+    st32 m (s + 128) lv128_0;
+    let lv132_0 := levels_mk m l l_max one z;
+    let lv132_1 := levels_mk m l l_max two lv132_0;
+    st32 m (s + 132) lv132_1;
+    let lv136_0 := levels_mk m l l_max two su;
+    st32 m (s + 136) lv136_0;
+    let lv140_0 := levels_succ m l su;
+    let lv140_1 := levels_mk m l l_max one lv140_0;
+    st32 m (s + 140) lv140_1;
+    let lv144_0 := levels_succ m l two;
+    let lv144_1 := levels_mk m l l_max lv144_0 su;
+    st32 m (s + 144) lv144_1;
+    let lv148_0 := levels_mk m l l_imax u v;
+    let lv148_1 := levels_succ m l lv148_0;
+    st32 m (s + 148) lv148_1;
+    let lv152_0 := levels_mk m l l_imax z u;
+    st32 m (s + 152) lv152_0;
+    let lv156_0 := levels_mk m l l_imax one u;
+    st32 m (s + 156) lv156_0;
+    let lv160_0 := levels_mk m l l_imax u z;
+    st32 m (s + 160) lv160_0;
+    let lv164_0 := levels_mk m l l_imax u one;
+    st32 m (s + 164) lv164_0;
+    let lv168_0 := levels_mk m l l_max v one;
+    let lv168_1 := levels_mk m l l_imax su lv168_0;
+    let lv168_2 := levels_succ m l lv168_1;
+    let lv168_3 := levels_succ m l lv168_2;
+    st32 m (s + 168) lv168_3;
+    let lv172_0 := levels_mk m l l_imax u v;
+    let lv172_1 := levels_mk m l l_max lv172_0 v;
+    st32 m (s + 172) lv172_1;
+    let lv176_0 := levels_mk m l l_imax u v;
+    let lv176_1 := levels_mk m l l_max v lv176_0;
+    st32 m (s + 176) lv176_1;
+    let lv180_0 := levels_mk m l l_max u v;
+    let lv180_1 := levels_mk m l l_imax lv180_0 v;
+    st32 m (s + 180) lv180_1;
+    let lv184_0 := levels_mk m l l_imax u v;
+    let lv184_1 := levels_mk m l l_imax w lv184_0;
+    st32 m (s + 184) lv184_1;
+    let lv188_0 := levels_mk m l l_max p4 p5;
+    let lv188_1 := levels_mk m l l_max p3 lv188_0;
+    st32 m (s + 188) lv188_1;
+    let lv192_0 := levels_mk m l l_imax v u;
+    let lv192_1 := levels_mk m l l_imax u v;
+    let lv192_2 := levels_mk m l l_max lv192_0 lv192_1;
+    st32 m (s + 192) lv192_2;
+    let lv196_0 := levels_mk m l l_imax u v;
+    let lv196_1 := levels_mk m l l_max u lv196_0;
+    st32 m (s + 196) lv196_1;
+    normals m l s 0;
+    compare_pairs m l s 0 0;
+    substitute m l s n0 n1 n2 n3 n4 n5 w u v p3 p4 p5 z one su
+  )
+
+let run : mut ram -> exit / alloc, io, state, diverge, log :=
+  | m -> match with attempt (everything m) with
+    | ok _ -> success
+    | err (bug s) -> (
+      println "FAILED: ${s}";
+      failure 1
+    )
+    | err (declined s) -> (
+      println "FAILED: declined: ${s}";
+      failure 1
+    )
+    | err _ -> (
+      println "FAILED";
+      failure 1
+    )
+
+let main : () -> exit / alloc, io, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      run m
+    )
+    | err _ -> failure 2

@@ -1,0 +1,51 @@
+// Port of pluplu's bignum.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.lay_bignum_h.(bn_d, bn_n)
+let env.package.machine.(escape, ld32, ld64, memcmp, ram)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u64)
+
+// bool bn_is_zero(const BN* a)  (bignum.h:21)
+let {pub} bn_is_zero : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    decide_bool (n = 0)
+  )
+
+// bool bn_fits_u64(const BN* a)  (bignum.h:22)
+let {pub} bn_fits_u64 : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    n ≤ 1
+  )
+
+// u64 bn_low(const BN* a)  (bignum.h:23)
+let {pub} bn_low : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    match n with
+      | 0 -> u64 0
+      | _ -> ld64 m (a + bn_d)
+  )
+
+// bool bn_eq(const BN* a, const BN* b)  (bignum.h:25)
+let {pub} bn_eq : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a b -> (
+    let an := ld32 m (a + bn_n);
+    let bn := ld32 m (b + bn_n);
+    match decide_bool (an = bn) with
+      | false -> false
+      | true -> (
+        let c := memcmp m (a + bn_d) (b + bn_d) (u64 an * 8);
+        decide_bool (c = 0)
+      )
+  )
+
+// size_t bn_bytes(const BN* a)  (bignum.h:29)
+let {pub} bn_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let n := ld32 m (a + bn_n);
+    u64 n * 8
+  )

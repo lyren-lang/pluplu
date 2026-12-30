@@ -1,0 +1,72 @@
+let env.package.globals.(gv_g_both, gv_g_fast, gv_g_general_only, gv_g_trace)
+let env.package.machine.(escape, ld64, ldb, ram, ram_new)
+let env.package.options.(
+  env_cap, env_chunk, env_cold, env_evc, env_feed, env_force_cold, env_large, env_look, env_parts, env_pb,
+  env_piece, env_pool, env_search, env_share, env_skip_names, env_steps, env_values, read_environment,
+  setting_or,
+)
+let env.core.bool.(false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u64)
+let env.core.result.(err, ok)
+let env.std.host.(exit, failure, success)
+let env.std.io.(println)
+
+let show : mut ram -> u64 -> () / io, log, alloc, state, diverge, fail escape :=
+  | m p -> match ldb m p with
+    | true -> println "1"
+    | false -> println "0"
+
+let numbers : mut ram -> u64 -> u64 -> u64 -> () / io, log, alloc, state, diverge, fail escape :=
+  | m p mask i -> (
+    let n := ld64 m p;
+    let v := ld64 m (p + i * 8);
+    let x := v & mask;
+    println "${x}";
+    match i < n with
+      | true -> numbers m p mask (i + 1)
+      | false -> ()
+  )
+
+let number : mut ram -> u64 -> () / io, log, alloc, state, diverge, fail escape :=
+  | m p -> (
+    let v := setting_or m p 42;
+    println "${v}"
+  )
+
+let test_options : mut ram -> () / io, log, process, alloc, state, diverge, fail escape :=
+  | m -> (
+    read_environment m;
+    show m gv_g_fast;
+    show m gv_g_both;
+    show m gv_g_trace;
+    show m gv_g_general_only;
+    show m env_pool;
+    show m env_search;
+    show m env_parts;
+    show m env_share;
+    show m env_force_cold;
+    show m env_look;
+    show m env_skip_names;
+    show m env_cold;
+    number m env_steps;
+    number m env_chunk;
+    number m env_piece;
+    number m env_large;
+    number m env_cap;
+    numbers m env_pb 0xffffffffffffffff 0;
+    numbers m env_values 0xffffffff 0;
+    numbers m env_evc 0xffffffff 0;
+    numbers m env_feed 0xffffffff 0
+  )
+
+let main : () -> exit / io, log, process, alloc, state, diverge :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      match with attempt (test_options m) with
+        | ok _ -> success
+        | err _ -> failure 1
+    )
+    | err _ -> failure 2

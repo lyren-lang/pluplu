@@ -1,0 +1,496 @@
+// Port of pluplu's vec.h, with page-direct m.w fast paths.
+let env.package.const_vec_h.(vec_at_once)
+let env.package.lay_vec_h.(vechalf_q, veckey_hi, veckey_lo)
+let env.package.machine.(
+  bug, ctz64, escape, ld32, ld64, ld64u, map_get, memcpy, memset, popcount64, ram, st32,
+)
+let env.core.arith.(mod)
+let env.core.array.(vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u8, u32, u64, u128)
+let env.std.(vec)
+
+let pt_pair : ref (vec u32) -> u32 -> u32 -> (u32, u32, bool) :=
+  | pt a b when (a < vec.len pt) ∧ (b < vec.len pt) -> (pt[a], pt[b], true)
+  | _ _ _ -> (0, 0, false)
+
+let pt_one : ref (vec u32) -> u32 -> (u32, bool) :=
+  | pt a when a < vec.len pt -> (pt[a], true)
+  | _ _ -> (0, false)
+
+// u32 vec::count(u64 m)  (vec.h:66)
+let {pub} vec_count : mut ram -> u64 -> u32 :=
+  | _ mask -> popcount64 mask
+
+// u64 vec::mum(u64 a, u64 b)  (vec.h:68)
+let {pub} vec_mum : mut ram -> u64 -> u64 -> u64 :=
+  | _ a b -> (
+    let r := u128 a * u128 b;
+    u64 (r & 0xffffffffffffffff) ^ u64 (r >> 64)
+  )
+
+let fast_mum : u64 -> u64 -> u64 :=
+  | a b -> (
+    let r := u128 a * u128 b;
+    u64 (r & 0xffffffffffffffff) ^ u64 (r >> 64)
+  )
+
+let collect_max_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | _ 0 _ _ k best -> (k, best)
+  | w mask sb_u32 db_u32 k best -> (
+    let bit := ctz64 mask;
+    let si := sb_u32 + bit;
+    let di := db_u32 + k;
+    let sw := si >> 1;
+    let dw := di >> 1;
+    match true with
+      | _ when (sw < vec.len w) ∧ (dw < vec.len w) -> (
+        let v64 := (w[sw] >> ((u64 (si & 1) << 5) & 63)) & 0xffffffff;
+        let v32 := u32 (v64 & 0xffffffff);
+        let ds := (u64 (di & 1) << 5) & 63;
+        w[dw] := (w[dw] & ~(u64 0xffffffff << ds)) | (v64 << ds);
+        let best2 := match best < v32 with | true -> v32 | false -> best;
+        collect_max_words w (mask & (mask - 1)) sb_u32 db_u32 (k + 1) best2
+      )
+      | _ -> (k, best)
+  )
+
+let collect_max_slow : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | _ 0 _ _ k best -> (k, best)
+  | m mask src dst k best -> (
+    let x := ld32 m (src + u64 (ctz64 mask) * 4);
+    st32 m (dst + u64 k * 4) x;
+    let best2 := match best < x with | true -> x | false -> best;
+    collect_max_slow m (mask & (mask - 1)) src dst (k + 1) best2
+  )
+
+let vec_collect_pair : mut ram -> u64 -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m mask src dst -> (
+    let soff := src - 64;
+    let doff := dst - 64;
+    let svp := u32 ((soff >> 16) & 0xffffffff);
+    let dvp := u32 ((doff >> 16) & 0xffffffff);
+    let sbyte := u32 (soff & 65535);
+    let dbyte := u32 (doff & 65535);
+    match decide_bool ((((src & 3) | (dst & 3)) = 0) ∧ ((soff | doff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (dbyte ≤ 65248)) with
+      | false -> (
+        let (k, best) := collect_max_slow m mask src dst 0 0;
+        memset m (dst + u64 k * 4) 0 (u64 ((8 - mod k 8) * 4));
+        (k, best)
+      )
+      | true -> match pt_pair m.pt svp dvp with
+        | (sp, dp0, true) -> (
+          let dp := match dp0 with | 0 -> map_get m dvp | _ -> dp0;
+          let sb_u32 := (sp << 1) + (sbyte >> 2);
+          let db_u32 := (dp << 1) + (dbyte >> 2);
+          let (k, best) := collect_max_words m.w mask sb_u32 db_u32 0 0;
+          memset m (dst + u64 k * 4) 0 (u64 ((8 - mod k 8) * 4));
+          (k, best)
+        )
+        | _ -> (
+          let (k, best) := collect_max_slow m mask src dst 0 0;
+          memset m (dst + u64 k * 4) 0 (u64 ((8 - mod k 8) * 4));
+          (k, best)
+        )
+  )
+
+// u32 vec::collect(u64 m, const u32* src, u32* dst)  (vec.h:109)
+let {pub} vec_collect_3 : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m mask src dst -> (
+    let (k, _) := vec_collect_pair m mask src dst;
+    k
+  )
+
+// u32 vec::collect(u64 m, const u32* src, u32* dst, u32* most)  (vec.h:132)
+let {pub} vec_collect_4 : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m mask src dst most -> (
+    let (k, t) := vec_collect_pair m mask src dst;
+    st32 m most t;
+    k
+  )
+
+let spread_direct_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | _ 0 _ _ k -> k
+  | w mask sb_u32 db_u32 k -> (
+    let bit := ctz64 mask;
+    let si := sb_u32 + k;
+    let di := db_u32 + bit;
+    let sw := si >> 1;
+    let dw := di >> 1;
+    match true with
+      | _ when (sw < vec.len w) ∧ (dw < vec.len w) -> (
+        let v64 := (w[sw] >> ((u64 (si & 1) << 5) & 63)) & 0xffffffff;
+        let ds := (u64 (di & 1) << 5) & 63;
+        w[dw] := (w[dw] & ~(u64 0xffffffff << ds)) | (v64 << ds);
+        spread_direct_words w (mask & (mask - 1)) sb_u32 db_u32 (k + 1)
+      )
+      | _ -> k
+  )
+
+let spread_slow : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | _ 0 _ _ k -> k
+  | m mask src dst k -> (
+    let x := ld32 m (src + u64 k * 4);
+    st32 m (dst + u64 (ctz64 mask) * 4) x;
+    spread_slow m (mask & (mask - 1)) src dst (k + 1)
+  )
+
+// u32 vec::spread(u64 m, const u32* src, u32* dst)  (vec.h:166)
+let {pub} vec_spread : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m mask src dst -> (
+    let soff := src - 64;
+    let doff := dst - 64;
+    let svp := u32 ((soff >> 16) & 0xffffffff);
+    let dvp := u32 ((doff >> 16) & 0xffffffff);
+    let sbyte := u32 (soff & 65535);
+    let dbyte := u32 (doff & 65535);
+    match decide_bool ((((src & 3) | (dst & 3)) = 0) ∧ ((soff | doff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (dbyte ≤ 65280)) with
+      | false -> spread_slow m mask src dst 0
+      | true -> match pt_pair m.pt svp dvp with
+        | (sp, dp0, true) -> (
+          let dp := match dp0 with | 0 -> map_get m dvp | _ -> dp0;
+          let sb_u32 := (sp << 1) + (sbyte >> 2);
+          let db_u32 := (dp << 1) + (dbyte >> 2);
+          spread_direct_words m.w mask sb_u32 db_u32 0
+        )
+        | _ -> spread_slow m mask src dst 0
+  )
+
+let vec_hash_direct_rest : mut (vec u64) -> u32 -> u32 -> u64 -> u64 / diverge :=
+  | w qi cnt h when (0 < cnt) ∧ (qi < vec.len w) -> (
+    let h2 := fast_mum (w[qi] ^ h) 0xA4093822299F31D0;
+    vec_hash_direct_rest w (qi + 1) (cnt - 1) h2
+  )
+  | _ _ _ h -> h
+
+let vec_hash_slow_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / diverge, fail escape :=
+  | m q k i h when i < k -> (
+    let x := ld64 m (q + u64 i * 8);
+    vec_hash_slow_rest m q k (i + 1) (fast_mum (x ^ h) 0xA4093822299F31D0)
+  )
+  | _ _ _ _ h -> h
+
+// u32 vec::hash_words(u32 w, const u64* q, u32 k)  (vec.h:194)
+let {pub} vec_hash_words : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m wv q k -> (
+    let qoff := q - 64;
+    let qvp := u32 ((qoff >> 16) & 0xffffffff);
+    let qwi := u32 ((qoff >> 3) & 8191);
+    let need := match k < 4 with | true -> u32 4 | false -> k;
+    match true with
+      | _ when ((q & 7) = 0) ∧ (qoff < 0x7ffffff00) ∧ (qvp < vec.len m.pt) ∧ (qwi + need ≤ 8192) -> (
+        let qi := m.pt[qvp] + qwi;
+        let qi1 := qi + 1;
+        let qi2 := qi + 2;
+        let qi3 := qi + 3;
+        match true with
+          | _ when (qi < vec.len m.w) ∧ (qi1 < vec.len m.w) ∧ (qi2 < vec.len m.w) ∧ (qi3 < vec.len m.w) -> (
+            let h0 := fast_mum (m.w[qi] ^ 0x243F6A8885A308D3) (m.w[qi1] ^ (u64 wv << 32) ^ 0x13198A2E03707344);
+            let h1 := fast_mum (m.w[qi2] ^ h0) (m.w[qi3] ^ 0xA4093822299F31D0);
+            let h := match 4 < k with
+              | true -> vec_hash_direct_rest m.w (qi + 4) (k - 4) h1
+              | false -> h1;
+            u32 (h >> 32)
+          )
+          | _ -> fail (bug "word ${qi}")
+      )
+      | _ -> (
+        let q0 := ld64 m q;
+        let q1 := ld64 m (q + 8);
+        let h0 := fast_mum (q0 ^ 0x243F6A8885A308D3) (q1 ^ (u64 wv << 32) ^ 0x13198A2E03707344);
+        let q2 := ld64 m (q + 16);
+        let q3 := ld64 m (q + 24);
+        let h1 := fast_mum (q2 ^ h0) (q3 ^ 0xA4093822299F31D0);
+        let h := vec_hash_slow_rest m q k 4 h1;
+        u32 (h >> 32)
+      )
+  )
+
+let read4_w : ref (vec u64) -> u32 -> (u64, u64, u64, u64) / fail escape :=
+  | w i -> (
+    let i1 := i + 1; let i2 := i + 2; let i3 := i + 3;
+    match true with
+      | _ when (i < vec.len w) ∧ (i1 < vec.len w) ∧ (i2 < vec.len w) ∧ (i3 < vec.len w) ->
+        (w[i], w[i1], w[i2], w[i3])
+      | _ -> fail (bug "word ${i}")
+  )
+
+// bool vec::same_words(void* r, const u64* q, u32 k)  (vec.h:214)
+let {pub} vec_same_words : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m r q k -> (
+    let roff := r - 64;
+    let qoff := q - 64;
+    let rvp := u32 ((roff >> 16) & 0x7ffff);
+    let qvp := u32 ((qoff >> 16) & 0x7ffff);
+    let rwi := u32 ((roff >> 3) & 8191);
+    let qwi := u32 ((qoff >> 3) & 8191);
+    match decide_bool ((((r | q) & 7) = 0) ∧ ((roff | qoff) < 0x7ffffff00) ∧ (rwi ≤ 8188) ∧ (qwi ≤ 8188)) with
+      | true -> (match pt_pair m.pt rvp qvp with
+        | (rp, qp, true) -> (
+          let (r0, r1, r2, r3) := read4_w m.w (rp + rwi);
+          let (q0, q1, q2, q3) := read4_w m.w (qp + qwi);
+          let k64 := u64 k;
+          let m1 := 0 - ((u64 1 - k64) >> 63);
+          let m2 := 0 - ((u64 2 - k64) >> 63);
+          let m3 := 0 - ((u64 3 - k64) >> 63);
+          let d := (r0 ^ q0) | ((r1 & m1) ^ q1) | ((r2 & m2) ^ q2) | ((r3 & m3) ^ q3);
+          decide_bool (d = 0)
+        )
+        | _ -> (
+          let k64 := u64 k;
+          let d0 := ld64u m r ^ ld64 m q;
+          let m1 := 0 - ((u64 1 - k64) >> 63);
+          let m2 := 0 - ((u64 2 - k64) >> 63);
+          let m3 := 0 - ((u64 3 - k64) >> 63);
+          let d1 := d0 | ((ld64u m (r + 8) & m1) ^ ld64 m (q + 8));
+          let d2 := d1 | ((ld64u m (r + 16) & m2) ^ ld64 m (q + 16));
+          let d3 := d2 | ((ld64u m (r + 24) & m3) ^ ld64 m (q + 24));
+          decide_bool (d3 = 0)
+        ))
+      | _ -> (
+        let k64 := u64 k;
+        let d0 := ld64u m r ^ ld64 m q;
+        let m1 := 0 - ((u64 1 - k64) >> 63);
+        let m2 := 0 - ((u64 2 - k64) >> 63);
+        let m3 := 0 - ((u64 3 - k64) >> 63);
+        let d1 := d0 | ((ld64u m (r + 8) & m1) ^ ld64 m (q + 8));
+        let d2 := d1 | ((ld64u m (r + 16) & m2) ^ ld64 m (q + 16));
+        let d3 := d2 | ((ld64u m (r + 24) & m3) ^ ld64 m (q + 24));
+        decide_bool (d3 = 0)
+      )
+  )
+
+// void vec::copy_words(void* to, const u64* q)  (vec.h:224)
+let {pub} vec_copy_words : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m to q -> memcpy m to q (u64 (8 * vec_at_once))
+
+// bool vec::near(u64 m)  (vec.h:244)
+let {pub} vec_near : mut ram -> u64 -> bool :=
+  | _ mask -> (
+    let z := ctz64 mask;
+    decide_bool (((mask >> (u64 z & 63)) >> 12) = 0)
+  )
+
+let collect_key_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | _ 0 _ _ _ -> ()
+  | w mask sb_u32 db_u32 k -> (
+    let bit := ctz64 mask;
+    let si := sb_u32 + bit;
+    let di := db_u32 + k;
+    let sw := si >> 1;
+    let dw := di >> 1;
+    match true with
+      | _ when (sw < vec.len w) ∧ (dw < vec.len w) -> (
+        let v := (w[sw] >> ((u64 (si & 1) << 5) & 63)) & 0xffffffff;
+        let ds := (u64 (di & 1) << 5) & 63;
+        w[dw] := (w[dw] & ~(u64 0xffffffff << ds)) | (v << ds);
+        collect_key_words w (mask & (mask - 1)) sb_u32 db_u32 (k + 1)
+      )
+      | _ -> ()
+  )
+
+let zero4_w : mut (vec u64) -> u32 -> () / state, fail escape :=
+  | w i -> (
+    let i1 := i + 1; let i2 := i + 2; let i3 := i + 3;
+    match true with
+      | _ when (i < vec.len w) ∧ (i1 < vec.len w) ∧ (i2 < vec.len w) ∧ (i3 < vec.len w) -> (
+        w[i] := 0; w[i1] := 0; w[i2] := 0; w[i3] := 0;
+      )
+      | _ -> fail (bug "word ${i}")
+  )
+
+let write_xy_w : mut (vec u64) -> u32 -> u64 -> () / state, fail escape :=
+  | w i xy -> (
+    let i1 := i + 1; let i2 := i + 2; let i3 := i + 3;
+    match true with
+      | _ when (i < vec.len w) ∧ (i1 < vec.len w) ∧ (i2 < vec.len w) ∧ (i3 < vec.len w) -> (
+        w[i] := 0; w[i1] := 0; w[i2] := xy; w[i3] := 0;
+      )
+      | _ -> fail (bug "word ${i}")
+  )
+
+// vec::Key vec::far_key(u64 m, const u32* src, u32 x, u32 y)  (vec.h:390)
+// ret is where the result goes, a vec::Key
+let {pub} vec_far_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m mask src x y ret -> (
+    let soff := src - 64;
+    let roff := ret - 64;
+    let svp := u32 ((soff >> 16) & 0x7ffff);
+    let rvp := u32 ((roff >> 16) & 0x7ffff);
+    let sbyte := u32 (soff & 65535);
+    let rwi := u32 ((roff >> 3) & 8191);
+    match decide_bool ((((ret & 7) | (src & 3)) = 0) ∧ ((soff | roff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (rwi ≤ 8184)) with
+      | true -> (match pt_pair m.pt svp rvp with
+        | (sp, rp0, true) -> (
+          let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
+          let ri := rp + rwi;
+          zero4_w m.w ri;
+          write_xy_w m.w (ri + 4) (u64 x | (u64 y << 32));
+          let sb_u32 := (sp << 1) + (sbyte >> 2);
+          let db_u32 := ri << 1;
+          collect_key_words m.w mask sb_u32 db_u32 0
+        )
+        | _ -> (
+          memset m ret 0 64;
+          let _ := collect_max_slow m mask src ret 0 0;
+          st32 m (ret + 48) x;
+          st32 m (ret + 52) y
+        ))
+      | _ -> (
+        memset m ret 0 64;
+        let _ := collect_max_slow m mask src ret 0 0;
+        st32 m (ret + 48) x;
+        st32 m (ret + 52) y
+      )
+  )
+
+// vec::Key vec::near_key(u64 m, const u32* src, u32 x, u32 y)  (vec.h:399)
+// ret is where the result goes, a vec::Key
+let {pub} vec_near_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m mask src x y ret -> vec_far_key m mask src x y ret
+
+// u64 vec::place(const vec::Key* k)  (vec.h:400)
+let {pub} vec_place : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m k -> (
+    let off := k - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    let wi := u32 ((off >> 3) & 8191);
+    match decide_bool (((k & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (wi ≤ 8185)) with
+      | true -> (match pt_one m.pt vp with
+        | (p0, true) -> (
+          let i0 := p0 + wi;
+          let (lo0, lo1, lo2, lo3) := read4_w m.w i0;
+          let (hi0, hi1, hi2, _) := read4_w m.w (i0 + 4);
+          let h0 := fast_mum (lo0 ^ hi2 ^ 0x243F6A8885A308D3) (lo1 ^ 0x13198A2E03707344);
+          let h1 := fast_mum (lo2 ^ 0xA4093822299F31D0) (lo3 ^ 0x082EFA98EC4E6C89);
+          let h2 := h0 ^ h1;
+          let h := match hi0 | hi1 with
+            | 0 -> h2
+            | _ -> h2 ^ fast_mum (hi0 ^ 0x452821E638D01377) (hi1 ^ 0xBE5466CF34E90C6C);
+          (h * 0x9E3779B97F4A7C15) >> 32
+        )
+        | _ -> (
+          let lo0 := ld64 m (k + veckey_lo + vechalf_q);
+          let lo1 := ld64 m (k + veckey_lo + vechalf_q + 8);
+          let lo2 := ld64 m (k + veckey_lo + vechalf_q + 16);
+          let lo3 := ld64 m (k + veckey_lo + vechalf_q + 24);
+          let hi0 := ld64 m (k + veckey_hi + vechalf_q);
+          let hi1 := ld64 m (k + veckey_hi + vechalf_q + 8);
+          let hi2 := ld64 m (k + veckey_hi + vechalf_q + 16);
+          let h0 := fast_mum (lo0 ^ hi2 ^ 0x243F6A8885A308D3) (lo1 ^ 0x13198A2E03707344);
+          let h1 := fast_mum (lo2 ^ 0xA4093822299F31D0) (lo3 ^ 0x082EFA98EC4E6C89);
+          let h2 := h0 ^ h1;
+          let h := match hi0 | hi1 with
+            | 0 -> h2
+            | _ -> h2 ^ fast_mum (hi0 ^ 0x452821E638D01377) (hi1 ^ 0xBE5466CF34E90C6C);
+          (h * 0x9E3779B97F4A7C15) >> 32
+        ))
+      | _ -> (
+        let lo0 := ld64 m (k + veckey_lo + vechalf_q);
+        let lo1 := ld64 m (k + veckey_lo + vechalf_q + 8);
+        let lo2 := ld64 m (k + veckey_lo + vechalf_q + 16);
+        let lo3 := ld64 m (k + veckey_lo + vechalf_q + 24);
+        let hi0 := ld64 m (k + veckey_hi + vechalf_q);
+        let hi1 := ld64 m (k + veckey_hi + vechalf_q + 8);
+        let hi2 := ld64 m (k + veckey_hi + vechalf_q + 16);
+        let h0 := fast_mum (lo0 ^ hi2 ^ 0x243F6A8885A308D3) (lo1 ^ 0x13198A2E03707344);
+        let h1 := fast_mum (lo2 ^ 0xA4093822299F31D0) (lo3 ^ 0x082EFA98EC4E6C89);
+        let h2 := h0 ^ h1;
+        let h := match hi0 | hi1 with
+          | 0 -> h2
+          | _ -> h2 ^ fast_mum (hi0 ^ 0x452821E638D01377) (hi1 ^ 0xBE5466CF34E90C6C);
+        (h * 0x9E3779B97F4A7C15) >> 32
+      )
+  )
+
+// bool vec::is_key(const u32* e, const vec::Key* k)  (vec.h:406)
+let {pub} vec_is_key : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m e k -> (
+    let eoff := e - 64;
+    let koff := k - 64;
+    let evp := u32 ((eoff >> 16) & 0x7ffff);
+    let kvp := u32 ((koff >> 16) & 0x7ffff);
+    let ewi := u32 ((eoff >> 3) & 8191);
+    let kwi := u32 ((koff >> 3) & 8191);
+    match decide_bool ((((e | k) & 7) = 0) ∧ ((eoff | koff) < 0x7ffffff00) ∧ (ewi ≤ 8185) ∧ (kwi ≤ 8185)) with
+      | true -> (match pt_pair m.pt evp kvp with
+        | (ep, kp, true) -> (
+          let ei := ep + ewi;
+          let ki := kp + kwi;
+          let (e0, e1, e2, e3) := read4_w m.w ei;
+          let (k0, k1, k2, k3) := read4_w m.w ki;
+          let d0 := (e0 ^ k0) | (e1 ^ k1) | (e2 ^ k2) | (e3 ^ k3);
+          match d0 with
+            | 0 -> (
+              let (e4, e5, e6, _) := read4_w m.w (ei + 4);
+              let (k4, k5, k6, _) := read4_w m.w (ki + 4);
+              decide_bool (((e4 ^ k4) | (e5 ^ k5) | (e6 ^ k6)) = 0)
+            )
+            | _ -> false
+        )
+        | _ -> (
+          let d := (ld64u m e ^ ld64 m k) | (ld64u m (e + 8) ^ ld64 m (k + 8))
+            | (ld64u m (e + 16) ^ ld64 m (k + 16)) | (ld64u m (e + 24) ^ ld64 m (k + 24))
+            | (ld64u m (e + 32) ^ ld64 m (k + 32)) | (ld64u m (e + 40) ^ ld64 m (k + 40))
+            | (ld64u m (e + 48) ^ ld64 m (k + 48));
+          decide_bool (d = 0)
+        ))
+      | _ -> (
+        let d := (ld64u m e ^ ld64 m k) | (ld64u m (e + 8) ^ ld64 m (k + 8))
+          | (ld64u m (e + 16) ^ ld64 m (k + 16)) | (ld64u m (e + 24) ^ ld64 m (k + 24))
+          | (ld64u m (e + 32) ^ ld64 m (k + 32)) | (ld64u m (e + 40) ^ ld64 m (k + 40))
+          | (ld64u m (e + 48) ^ ld64 m (k + 48));
+        decide_bool (d = 0)
+      )
+  )
+
+// void vec::put_key(u32* e, const vec::Key* k)  (vec.h:412)
+let {pub} vec_put_key : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m e k -> memcpy m e k 64
+
+// void vec::keep(const vec::Key* k, vec::Kept* r)  (vec.h:413)
+let {pub} vec_keep : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m k r -> memcpy m r k 64
+
+// vec::Key vec::kept(const vec::Kept* k)  (vec.h:414)
+// ret is where the result goes, a vec::Key
+let {pub} vec_kept : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m k ret -> memcpy m ret k 64
+
+// u64 vec::which(const u8* p, u8 t)  (vec.h:437)
+let {pub} vec_which : mut ram -> u64 -> u8 -> u64 / alloc, state, diverge, fail escape :=
+  | m p t -> (
+    let one := u64 0x0101010101010101;
+    let top := one << 7;
+    let pat := one * u64 t;
+    let off := p - 64;
+    let vp := u32 ((off >> 16) & 0xffffffff);
+    let wi := u32 ((off >> 3) & 8191);
+    match true with
+      | _ when ((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (vp < vec.len m.pt) ∧ (wi < 8191) -> (
+        let i0 := m.pt[vp] + wi;
+        let i1 := i0 + 1;
+        match true with
+          | _ when (i0 < vec.len m.w) ∧ (i1 < vec.len m.w) -> (
+            let x0 := m.w[i0] ^ pat;
+            let f0 := ((x0 - one) & ~x0 & top) >> 7;
+            let b0 := (f0 * 0x0102040810204080) >> 56;
+            let x1 := m.w[i1] ^ pat;
+            let f1 := ((x1 - one) & ~x1 & top) >> 7;
+            let b1 := (f1 * 0x0102040810204080) >> 56;
+            b0 | (b1 << 8)
+          )
+          | _ -> fail (bug "word ${i0}")
+      )
+      | _ -> (
+        let x0 := ld64u m p ^ pat;
+        let f0 := ((x0 - one) & ~x0 & top) >> 7;
+        let b0 := (f0 * 0x0102040810204080) >> 56;
+        let x1 := ld64u m (p + 8) ^ pat;
+        let f1 := ((x1 - one) & ~x1 & top) >> 7;
+        let b1 := (f1 * 0x0102040810204080) >> 56;
+        b0 | (b1 << 8)
+      )
+  )

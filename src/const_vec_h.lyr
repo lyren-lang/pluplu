@@ -1,0 +1,6 @@
+// Constants of pluplu's vec.h, with the values that g++ gives them.
+// Written by scripts/consts.py. Do not change by hand.
+let env.core.num.(u32)
+
+let {pub} vec_at_once : u32 := 4    // vec::AT_ONCE (vec.h:193)
+let {pub} vec_step : u32 := 1    // vec::STEP (vec.h:436)

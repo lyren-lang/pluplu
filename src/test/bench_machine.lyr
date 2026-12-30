@@ -1,0 +1,40 @@
+// How long a load and a store take: 100,000,000 times one store and two loads
+// of 32 bits, spread over 1 MiB.
+let env.core.arith.(div)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(println)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+let env.core.result.(err, ok)
+let env.package.machine.(escape, ld32, ram, ram_new, st32, xmalloc)
+let env.std.host.(exit, failure, now, success)
+
+let run_helpers : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m p i n acc when i < n -> (
+    let a := p + u64 ((i * 7919) & 0xffffc);
+    let x := ld32 m a;
+    st32 m a (x + i);
+    let y := ld32 m a;
+    run_helpers m p (i + 1) n (acc + u64 y)
+  )
+  | _ _ _ _ acc -> acc
+
+let work : mut ram -> (u64, u64) / alloc, state, diverge, clock, fail escape :=
+  | m -> (
+    let p := xmalloc m 0x100000;
+    let t0 := now ();
+    let r := run_helpers m p 0 100000000 0;
+    let t1 := now ();
+    (r, div (t1 - t0) 1000000)
+  )
+
+let main : () -> exit / alloc, io, state, diverge, log, clock :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      (match with attempt (work m) with
+        | ok (r, t) -> println "ok ${r} ${t} ms"
+        | err _ -> println "failed");
+      success
+    )
+    | err _ -> failure 2

@@ -1,0 +1,180 @@
+// Port of pluplu's store.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.const_closed.(row)
+let env.package.const_store_h.(dk_induct, f_copy, if_eta, if_projections, if_rec, if_reflexive, sup_shift)
+let env.package.globals.(gv_g)
+let env.package.lay_store_h.(
+  decl_ext, decl_flags, decl_kind, decl_n2, nameent_len_kind, node_a, node_b, node_c, node_w, row_a, row_b,
+  row_c, row_rep, row_w, rows_p, store_decl_of_name, store_nodes, task_begun, task_careful, task_early,
+  task_large,
+)
+let env.package.machine.(escape, ld32, ld64, ld8, ram, st32, st8)
+let env.core.arith.(div)
+let env.core.bool.(decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+
+// Node Row::operator Node()  (store.h:65)
+// ret is where the result goes, a Node
+let {pub} row_to_node : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self ret -> (
+    let w := ld32 m (self + row_w);
+    let a := ld32 m (self + row_a);
+    let b := ld32 m (self + row_b);
+    let c := ld32 m (self + row_c);
+    st32 m (ret + node_w) w;
+    st32 m (ret + node_a) a;
+    st32 m (ret + node_b) b;
+    st32 m (ret + node_c) c
+  )
+
+// u32 node_tag(u32 w)  (store.h:69)
+let {pub} node_tag : mut ram -> u32 -> u32 :=
+  | _ w -> w & 15
+
+// u32 node_sup(u32 w)  (store.h:71)
+let {pub} node_sup : mut ram -> u32 -> u32 :=
+  | _ w -> w >> (sup_shift & 31)
+
+// u64 node_u64<Row>(const Row* n)  (store.h:72)
+let {pub} node_u64 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let a := ld32 m (n + node_a);
+    let b := ld32 m (n + node_b);
+    u64 a | (u64 b << 32)
+  )
+
+// void* node_ptr<Row>(const Row* n)  (store.h:73)
+let {pub} node_ptr : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n -> node_u64 m n
+
+// const u32* const_levels<Row>(const Row* n)  (store.h:75)
+let {pub} const_levels : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let b := ld32 m (n + node_b);
+    let c := ld32 m (n + node_c);
+    u64 b | (u64 c << 32)
+  )
+
+// u32 binder_name<Row>(const Row* n)  (store.h:78)
+let {pub} binder_name : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let c := ld32 m (n + node_c);
+    c & 0x3FFFFFFF
+  )
+
+// u32 binder_info<Row>(const Row* n)  (store.h:79)
+let {pub} binder_info : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let c := ld32 m (n + node_c);
+    c >> 30
+  )
+
+// u32 name_kind(const NameEnt* e)  (store.h:94)
+let {pub} name_kind : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m e -> (
+    let x := ld32 m (e + nameent_len_kind);
+    x >> 30
+  )
+
+// u32 name_len(const NameEnt* e)  (store.h:95)
+let {pub} name_len : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m e -> (
+    let x := ld32 m (e + nameent_len_kind);
+    x & 0x3FFFFFFF
+  )
+
+// void derive_classic_flags(Decl* d)  (store.h:142)
+let {pub} derive_classic_flags : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let kind := ld8 m (d + decl_kind);
+    match decide_bool (u32 kind = u32 dk_induct) with
+      | false -> ()
+      | true -> (
+        let ext := ld64 m (d + decl_ext);
+        let nall := ld32 m ext;
+        let ctors := ext + (1 + u64 nall) * 4;
+        let flags := ld8 m (d + decl_flags);
+        st8 m (d + decl_flags) (flags & (if_rec | if_reflexive));
+        let nctors := ld32 m ctors;
+        match decide_bool (nctors = 1) with
+          | false -> ()
+          | true -> (
+            let f1 := ld8 m (d + decl_flags);
+            st8 m (d + decl_flags) (f1 | if_projections);
+            let n2 := ld32 m (d + decl_n2);
+            match decide_bool (n2 = 0) with
+              | false -> ()
+              | true -> (
+                let f2 := ld8 m (d + decl_flags);
+                match decide_bool (u32 (f2 & if_rec) = 0) with
+                  | false -> ()
+                  | true -> st8 m (d + decl_flags) (f2 | if_eta)
+              )
+          )
+      )
+  )
+
+// void Task::Task()  (store.h:153)
+let {pub} task_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    st8 m (self + task_careful) 0;
+    st8 m (self + task_large) 0;
+    st8 m (self + task_begun) 0;
+    st8 m (self + task_early) 0
+  )
+
+// u32 row_at(u32 number)  (store.h:180)
+let {pub} row_at : mut ram -> u32 -> u32 :=
+  | _ number -> number * 3
+
+// u32 row_number(u32 row)  (store.h:181)
+let {pub} row_number : mut ram -> u32 -> u32 :=
+  | _ row -> div row 3
+
+// Row* Rows::operator[](size_t row)  (store.h:188)
+let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / diverge :=
+  | m _ row -> m.cached_nodes_p + 8 * row
+
+// void Rows::fetch(size_t row)  (store.h:193)
+let {pub} rows_fetch : mut ram -> u64 -> u64 -> () :=
+  | _ _ _ -> ()
+
+// u32 Store::decl_at(u32 name)  (store.h:219)
+let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let decl_of_name := ld64 m (self + store_decl_of_name);
+    ld32 m (decl_of_name + u64 name * 4)
+  )
+
+// u32 if_flag(u32 w, u32 flag, u32 x)  (store.h:286)
+let {pub} if_flag : mut ram -> u32 -> u32 -> u32 -> u32 :=
+  | _ w flag x -> (
+    let v := w & flag;
+    (0 - ((v | (0 - v)) >> 31)) & x
+  )
+
+// u32 first_copy(u32 row, const Row* n)  (store.h:288)
+let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m row n -> (
+    let rep := ld32 m (n + row_rep);   // in a row that is no copy the reader may be writing it
+    let w := ld32 m (n + row_w);
+    match decide_bool ((w & f_copy) = 0) with
+      | true -> row
+      | false -> rep
+  )
+
+// u32 first_copy(u32 row)  (store.h:294)
+let {pub} first_copy_1 : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m row -> (
+    let n := rows_at m (gv_g + store_nodes) (u64 row);
+    first_copy_2 m row n
+  )
+
+// Called once by main before anything else of store.h is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_no_levels : const const u32[1]  (store.h:74 NO_LEVELS)
+let {pub} store_h_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | _ -> ()   // NO_LEVELS is {0}, which is what memory starts as

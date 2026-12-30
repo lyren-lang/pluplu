@@ -1,0 +1,31 @@
+// Port of pluplu's prelude.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.lay_prelude_h.(
+  prelude_ball_lt, prelude_beq, prelude_dec_intro, prelude_fin_mk, prelude_list_concat, prelude_list_elem,
+  prelude_list_get, prelude_list_get_d, prelude_list_get_fin, prelude_list_length, prelude_list_set,
+  prelude_native, prelude_sizeof,
+)
+let env.package.machine.(escape, ld32, memset, ram, st32)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+
+// void Prelude::Prelude()  (prelude.h:38)
+let {pub} prelude_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (memset m self 0 prelude_sizeof; st32 m (self + prelude_ball_lt) 0xffffffff; st32 m (self + prelude_dec_intro) 0xffffffff; st32 m (self + prelude_list_length) 0xffffffff; st32 m (self + prelude_list_concat) 0xffffffff; st32 m (self + prelude_list_set) 0xffffffff; st32 m (self + prelude_list_get_d) 0xffffffff; st32 m (self + prelude_list_elem) 0xffffffff; st32 m (self + prelude_beq) 0xffffffff; st32 m (self + prelude_list_get) 0xffffffff; st32 m (self + prelude_list_get_fin) 0xffffffff; st32 m (self + prelude_fin_mk) 0xffffffff)
+
+// bool Prelude::list_op(u32 name)  (prelude.h:53)
+let {pub} prelude_list_op : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let a := ld32 m (self + prelude_list_length); let b := ld32 m (self + prelude_list_concat); let c := ld32 m (self + prelude_list_set); let d := ld32 m (self + prelude_list_get_d); let e := ld32 m (self + prelude_list_get_fin);
+    match name with | 0xffffffff -> false | _ -> (decide_bool (name = a) ∨ decide_bool (name = b) ∨ decide_bool (name = c) ∨ decide_bool (name = d) ∨ decide_bool (name = e))
+  )
+
+// u32 Prelude::list_arity(u32 name)  (prelude.h:57)
+let {pub} prelude_list_arity : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name -> (let a := ld32 m (self + prelude_list_length); let c := ld32 m (self + prelude_list_set); let d := ld32 m (self + prelude_list_get_d); match decide_bool (name = a) with | true -> 2 | false -> match decide_bool (name = c) with | true -> 4 | false -> match decide_bool (name = d) with | true -> 4 | false -> 3)
+
+// bool Prelude::op(u32 o)  (prelude.h:58)
+let {pub} prelude_op : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self o -> (let n := ld32 m (self + prelude_native); decide_bool ((n >> (o & 31)) & 1 = 1))

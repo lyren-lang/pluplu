@@ -1,0 +1,1572 @@
+// Port of pluplu's ref_decl.cpp: the reference kernel's declarations. What Lean's
+// replay (Lean/Replay.lean) and kernel/environment.cpp, kernel/quot.cpp do with each
+// constant of the export. A record is checked against the whole file: every other
+// safe declaration is in scope, and the scheduler rules out circular references.
+let env.package.base_h.(genmap_put, vec_ctor, vec_dtor, vec_get64, vec_len, vec_push, vec_push32)
+let env.package.const_base_h.(none_)
+let env.package.const_fast_info.(prop)
+let env.package.const_store_h.(
+  dk_axiom, dk_ctor, dk_induct, dk_quot, dk_rec, dk_thm, if_eta, if_impredicative, if_k, if_large_elim,
+  if_projections, if_rec, if_reflexive, nk_str, qk_ctor, qk_ind, qk_lift, qk_type, rf_k, safe, tk_decl,
+)
+let env.package.globals.(gv_check_quot_kinds, gv_find_marks_names, gv_g, gv_wk)
+let env.package.lay_level_h.(levels_one, levels_zero)
+let env.package.lay_ref_h.(
+  overlay_ds, rk_cur_block, rk_cur_is_block, rk_early, rk_env, rk_failed_decl, rk_format, rk_hidden,
+  rk_marks, rk_quot_init, rk_s, rk_typed, rkblocknames_autoparam, rkblocknames_nested,
+  rkblocknames_optparam, rkblocknames_outparam, rkblocknames_semioutparam, rstore_lv, rstore_names,
+)
+let env.package.lay_ref_ind_h.(
+  inddecl_cname, inddecl_ctype, inddecl_lps, inddecl_nlp, inddecl_nparams, inddecl_sizeof, inddecl_types,
+  it_c0, it_eta, it_impred, it_is_k, it_is_rec_hint, it_large, it_name, it_nc, it_projs, it_reflexive_hint,
+  it_sizeof, it_type,
+)
+let env.package.lay_store_h.(
+  decl_ext, decl_flags, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4, decl_name, decl_nlp,
+  decl_safety, decl_sizeof, decl_task, decl_type, decl_value, nameent_pre, nameent_sizeof, nameent_str,
+  store_decls, store_names, store_nnames, store_tasks, task_first, task_kind, task_nctors, task_nrecs,
+  task_ntypes, task_sizeof,
+)
+let env.package.lay_wk_h.(
+  wellknown_a, wellknown_alpha, wellknown_autoparam, wellknown_b, wellknown_beta, wellknown_eq, wellknown_f,
+  wellknown_mk, wellknown_nested, wellknown_optparam, wellknown_outparam, wellknown_q, wellknown_quot,
+  wellknown_quot_ind, wellknown_quot_lift, wellknown_quot_mk, wellknown_r, wellknown_semioutparam,
+  wellknown_u, wellknown_v,
+)
+let env.package.level.(levels_mk_max)
+let env.package.level_h.(levels_param, names_str_2)
+let env.package.machine.(
+  decline, decline_cstr, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcmp, need_names, ram,
+  rejected, st32, st64, stack_alloc, stack_release, stack_top, stb, try_begin, try_end,
+)
+let env.package.order.(rep_of, stored_decl)
+let env.package.reader_2.(find_name_path)
+let env.package.ref_h.(overlay_find, rk_ci_type, rk_ensure_sort, rstore_eq, rstore_mk_pi)
+let env.package.ref_ind.(ref_add_inductive)
+let env.package.ref_tc_1.(rk_begin_task, rk_check, rk_get, rk_is_prop)
+let env.package.ref_tc_2.(rk_is_def_eq)
+let env.package.ref_term.(
+  rstore_import, rstore_mk_app, rstore_mk_binding_5a, rstore_mk_const, rstore_mk_sort, rstore_new_local,
+)
+let env.package.store_h.(name_kind, name_len, store_decl_at)
+let env.core.result.(err, ok)
+let env.core.text.(str)
+
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u8, u32, u64)
+
+// The file's declaration of this name, if it has a safe one.
+// const Decl* stored(u32 name)  (ref_decl.cpp:10)
+let {pub} stored : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name -> stored_decl m name
+
+// bool same_list(const u32* a, const u32* b, u32 n)  (ref_decl.cpp:12)
+let {pub} same_list : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m a b n -> same_list_from m a b n 0
+
+// the loop of same_list
+let same_list_from : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m a b n i -> match i < n with
+    | false -> true
+    | true -> (
+      let x := ld32 m (a + u64 i * 4);
+      let y := ld32 m (b + u64 i * 4);
+      match decide_bool (x = y) with
+        | false -> false
+        | true -> same_list_from m a b n (i + 1)
+    )
+
+// ---------------------------------------------------------------------------
+// Axioms, definitions, theorems, opaque constants.
+
+// the inner loop of check_constant_val (ref_decl.cpp:25-26)
+let rk_check_constant_val_inner : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d nlp i j -> match j < nlp with
+    | false -> ()
+    | true -> (
+      let lps := ld64 m (d + decl_lps);
+      let x := ld32 m (lps + u64 i * 4);
+      let y := ld32 m (lps + u64 j * 4);
+      (match decide_bool (x = y) with
+        | true -> (
+          let msg := lit m "duplicate universe level parameter";
+          fail (rejected msg)
+        )
+        | false -> ());
+      rk_check_constant_val_inner m d nlp i (j + 1)
+    )
+
+// the outer loop of check_constant_val (ref_decl.cpp:24-26)
+let rk_check_constant_val_outer : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d i -> (
+    let nlp := ld32 m (d + decl_nlp);
+    match i < nlp with
+      | false -> ()
+      | true -> (
+        rk_check_constant_val_inner m d nlp i (i + 1);
+        rk_check_constant_val_outer m d (i + 1)
+      )
+  )
+
+// void RK::check_constant_val(const Decl* d)  (ref_decl.cpp:21)
+let {pub} rk_check_constant_val : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self d -> (
+    // The file declares a name once; names the kernel makes are checked by the
+    // inductive block that makes them.
+    rk_check_constant_val_outer m d 0;
+    let tid := ld32 m (d + decl_type);
+    let ty := rstore_import m (self + rk_s) tid;
+    let lps := ld64 m (d + decl_lps);
+    let nlp := ld32 m (d + decl_nlp);
+    let sort := rk_check m self ty lps nlp;
+    let _ := rk_ensure_sort m self sort;
+    ()
+  )
+
+// void RK::check_plain(const Decl* d)  (ref_decl.cpp:32)
+let {pub} rk_check_plain : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self d -> (
+    rk_check_constant_val m self d;
+    let tid := ld32 m (d + decl_type);
+    let ty := rstore_import m (self + rk_s) tid;
+    let kind := ld8 m (d + decl_kind);
+    let bad_thm := match decide_bool (kind = dk_thm) with
+      | false -> false
+      | true -> (
+        let p := rk_is_prop m self ty;
+        match p with
+          | true -> false
+          | false -> true
+      );
+    (match bad_thm with
+      | true -> (
+        let msg := lit m "theorem type is not a proposition";
+        fail (rejected msg)
+      )
+      | false -> ());
+    match decide_bool (kind = dk_axiom) with
+      | true -> ()
+      | false -> (
+        let vid := ld32 m (d + decl_value);
+        let val_ := rstore_import m (self + rk_s) vid;
+        let lps := ld64 m (d + decl_lps);
+        let nlp := ld32 m (d + decl_nlp);
+        let val_type := rk_check m self val_ lps nlp;
+        let same := rk_is_def_eq m self val_type ty;
+        match same with
+          | true -> ()
+          | false -> (
+            let msg := lit m "the value's type does not match the declared type";
+            fail (rejected msg)
+          )
+      )
+  )
+
+// ---------------------------------------------------------------------------
+// Quotients.
+
+// kfail(text) when the condition holds
+let ref_decl_fail_if : mut ram -> bool -> str -> () / alloc, state, diverge, fail escape :=
+  | m c text -> match c with
+    | false -> ()
+    | true -> (
+      let msg := lit m text;
+      fail (rejected msg)
+    )
+
+// void check_eq_type(RK* K)  (ref_decl.cpp:45)
+let {pub} check_eq_type : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k -> (
+    let top := stack_top m;
+    let s := k + rk_s;
+    let lv := s + rstore_lv;
+    let eq_name := ld32 m (gv_wk + wellknown_eq);
+    let eq_ := rk_get m k eq_name;
+    let kind := ld8 m (eq_ + decl_kind);
+    (match decide_bool (kind = dk_induct) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "quot: the environment does not have the 'Eq' type";
+        fail (rejected msg)
+      ));
+    let eq_nlp := ld32 m (eq_ + decl_nlp);
+    (match decide_bool (eq_nlp = 1) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "quot: unexpected number of universe parameters at 'Eq'";
+        fail (rejected msg)
+      ));
+    let ext := ld64 m (eq_ + decl_ext);
+    let ext0 := ld32 m ext;
+    let ctors := ext + 4 + u64 ext0 * 4;
+    let c0 := ld32 m ctors;
+    (match decide_bool (c0 = 1) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "quot: unexpected number of constructors for 'Eq'";
+        fail (rejected msg)
+      ));
+    let zero := ld32 m (lv + levels_zero);
+    let prop := rstore_mk_sort m s zero;
+    check_eq_type_former m k eq_ prop;
+    check_eq_type_refl m k ctors;
+    stack_release m top
+  )
+
+// the first braced block of check_eq_type (ref_decl.cpp:53-58)
+let check_eq_type_former : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k eq_ prop -> (
+    let top := stack_top m;
+    let s := k + rk_s;
+    let lv := s + rstore_lv;
+    let lps := ld64 m (eq_ + decl_lps);
+    let lp0 := ld32 m lps;
+    let u := levels_param m lv lp0;
+    let nalpha := ld32 m (gv_wk + wellknown_alpha);
+    let su := rstore_mk_sort m s u;
+    let alpha := stack_alloc m 4;
+    let alpha0 := rstore_new_local m s nalpha su none_;
+    st32 m alpha alpha0;
+    let na := ld32 m (gv_wk + wellknown_a);
+    let inner := rstore_mk_pi m s na alpha0 prop;
+    let outer := rstore_mk_pi m s na alpha0 inner;
+    let expected := rstore_mk_binding_5a m s false alpha 1 outer false;
+    let ci := rk_ci_type m k eq_;
+    let same := rstore_eq m s expected ci;
+    (match same with
+      | true -> ()
+      | false -> (
+        let msg := lit m "quot: 'Eq' has an unexpected type";
+        fail (rejected msg)
+      ));
+    stack_release m top
+  )
+
+// the second braced block of check_eq_type (ref_decl.cpp:59-70)
+let check_eq_type_refl : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k ctors -> (
+    let top := stack_top m;
+    let s := k + rk_s;
+    let lv := s + rstore_lv;
+    let c1 := ld32 m (ctors + 4);
+    let refl := rk_get m k c1;
+    let nlp := ld32 m (refl + decl_nlp);
+    (match decide_bool (nlp = 0) with
+      | true -> (
+        let msg := lit m "quot: unexpected type for the constructor of 'Eq'";
+        fail (rejected msg)
+      )
+      | false -> ());
+    let lps := ld64 m (refl + decl_lps);
+    let lp0 := ld32 m lps;
+    let u := stack_alloc m 4;
+    let u0 := levels_param m lv lp0;
+    st32 m u u0;
+    let nalpha := ld32 m (gv_wk + wellknown_alpha);
+    let su := rstore_mk_sort m s u0;
+    let alpha := rstore_new_local m s nalpha su none_;
+    let na := ld32 m (gv_wk + wellknown_a);
+    let a := rstore_new_local m s na alpha none_;
+    let eq_name := ld32 m (gv_wk + wellknown_eq);
+    let eqc := rstore_mk_const m s eq_name u 1;
+    let app1 := rstore_mk_app m s eqc alpha;
+    let app2 := rstore_mk_app m s app1 a;
+    let app := rstore_mk_app m s app2 a;
+    let fv := stack_alloc m 8;
+    st32 m fv alpha;
+    st32 m (fv + 4) a;
+    let expected := rstore_mk_binding_5a m s false fv 2 app false;
+    let ci := rk_ci_type m k refl;
+    let same := rstore_eq m s ci expected;
+    (match same with
+      | true -> ()
+      | false -> (
+        let msg := lit m "quot: unexpected type for the constructor of 'Eq'";
+        fail (rejected msg)
+      ));
+    stack_release m top
+  )
+
+// Something about a record that Lean 4.38 rejects. Lean 4.37 made a block from
+// the record it came to first, which depends on the names' hashes; it took the
+// constants that this one lists whatever they were, unsafe ones as well, and
+// did not compare the types it made with their records. The two kernels here
+// go by the records, so that such a file of format 3.1 is not for them.
+// void stray(const RK* K, const char* why)  (ref_decl.cpp:78)
+let {pub} stray : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m k why -> (
+    let format := ld32 m (k + rk_format);
+    (match (i32_of_u32 format) < 32 with
+      | true -> (
+        let e := decline_cstr m why "; Lean 4.37 might not mind";
+        fail e
+      )
+      | false -> ());
+    fail (rejected why)
+  )
+
+// Does the file state a constant of this name, be it unsafe?
+// bool mentioned(u32 name)  (ref_decl.cpp:83)
+let {pub} mentioned : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    match name < nnames with
+      | false -> false
+      | true -> (
+        let di := store_decl_at m gv_g name;
+        match decide_bool (di = none_) with
+          | true -> false
+          | false -> true
+      )
+  )
+
+// auto arrow  (ref_decl.cpp:102)
+let rk_check_quot_arrow : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m s a b -> (
+    let na := ld32 m (gv_wk + wellknown_a);
+    rstore_mk_pi m s na a b
+  )
+
+// auto app2  (ref_decl.cpp:103)
+let rk_check_quot_app2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m s f a b -> (
+    let x := rstore_mk_app m s f a;
+    rstore_mk_app m s x b
+  )
+
+// auto app3  (ref_decl.cpp:104)
+let rk_check_quot_app3 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m s f a b c -> (
+    let x := rstore_mk_app m s f a;
+    let y := rstore_mk_app m s x b;
+    rstore_mk_app m s y c
+  )
+
+// for (u32 i = 0; i < 4; i++) if (qnames[i] == d->name) which = i;
+let rk_check_quot_which : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m qnames d i which -> match i < 4 with
+    | false -> which
+    | true -> (
+      let q := ld32 m (qnames + u64 i * 4);
+      let name := ld32 m (d + decl_name);
+      let w := match decide_bool (q = name) with
+        | true -> i
+        | false -> which;
+      rk_check_quot_which m qnames d (i + 1) w
+    )
+
+// the loop over the four stored constants (ref_decl.cpp:93-96)
+let rk_check_quot_others : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m qnames i -> match i < 4 with
+    | false -> ()
+    | true -> (
+      let q := ld32 m (qnames + u64 i * 4);
+      let o := stored m q;
+      let other := match o with
+        | 0 -> false
+        | _ -> (
+          let kind := ld8 m (o + decl_kind);
+          match decide_bool (kind = dk_quot) with
+            | true -> false
+            | false -> true
+        );
+      (match other with
+        | true -> (
+          let msg := lit m "a quotient constant is declared as something else";
+          fail (rejected msg)
+        )
+        | false -> ());
+      rk_check_quot_others m qnames (i + 1)
+    )
+
+// case 0 (ref_decl.cpp:115-119)
+// Quot.{u} {α : Sort u} (r : α → α → Prop) : Sort (max 1 u); Sort u in Lean 4.37
+let rk_check_quot_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self u sort_u alpha r -> (
+    let top := stack_top m;
+    let s := self + rk_s;
+    let lv := s + rstore_lv;
+    let fv := stack_alloc m 8;
+    st32 m fv alpha;
+    st32 m (fv + 4) r;
+    let format := ld32 m (self + rk_format);
+    let body := match 32 ≤ (i32_of_u32 format) with
+      | true -> (
+        let one := ld32 m (lv + levels_one);
+        let mx := levels_mk_max m lv one u;
+        rstore_mk_sort m s mx
+      )
+      | false -> sort_u;
+    let ty := rstore_mk_binding_5a m s false fv 2 body false;
+    stack_release m top;
+    ty
+  )
+
+// case 1 (ref_decl.cpp:120-124)
+// Quot.mk.{u} {α : Sort u} (r : α → α → Prop) (a : α) : @Quot.{u} α r
+let rk_check_quot_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m s alpha r a quot_r -> (
+    let top := stack_top m;
+    let fv := stack_alloc m 12;
+    st32 m fv alpha;
+    st32 m (fv + 4) r;
+    st32 m (fv + 8) a;
+    let ty := rstore_mk_binding_5a m s false fv 3 quot_r false;
+    stack_release m top;
+    ty
+  )
+
+// case 2 (ref_decl.cpp:125-139)
+// Quot.lift.{u, v} {α} {r} {β : Sort v} (f : α → β) :
+//   (∀ a b : α, r a b → f a = f b) → @Quot.{u} α r → β
+// v is the address of the Lv v
+let rk_check_quot_lift : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m s v alpha r a quot_r -> (
+    let top := stack_top m;
+    let nbeta := ld32 m (gv_wk + wellknown_beta);
+    let lvv := ld32 m v;
+    let sv := rstore_mk_sort m s lvv;
+    let beta := rstore_new_local m s nbeta sv none_;
+    let nf := ld32 m (gv_wk + wellknown_f);
+    let fty := rk_check_quot_arrow m s alpha beta;
+    let f := rstore_new_local m s nf fty none_;
+    let nb := ld32 m (gv_wk + wellknown_b);
+    let b := rstore_new_local m s nb alpha none_;
+    let r_a_b := rk_check_quot_app2 m s r a b;
+    let eq_name := ld32 m (gv_wk + wellknown_eq);
+    let eq_v := rstore_mk_const m s eq_name v 1;
+    let fb := rstore_mk_app m s f b;   // the arguments of app3 from right to left, as g++
+    let fa := rstore_mk_app m s f a;
+    let f_a_eq_f_b := rk_check_quot_app3 m s eq_v beta fa fb;
+    let ab := stack_alloc m 8;
+    st32 m ab a;
+    st32 m (ab + 4) b;
+    let san_body := rk_check_quot_arrow m s r_a_b f_a_eq_f_b;
+    let sanity := rstore_mk_binding_5a m s false ab 2 san_body false;
+    let fv := stack_alloc m 16;
+    st32 m fv alpha;
+    st32 m (fv + 4) r;
+    st32 m (fv + 8) beta;
+    st32 m (fv + 12) f;
+    let to_beta := rk_check_quot_arrow m s quot_r beta;
+    let body := rk_check_quot_arrow m s sanity to_beta;
+    let ty := rstore_mk_binding_5a m s false fv 4 body false;
+    stack_release m top;
+    ty
+  )
+
+// default (ref_decl.cpp:140-150)
+// Quot.ind.{u} {α} {r} {β : @Quot.{u} α r → Prop} :
+//   (∀ a : α, β (@Quot.mk.{u} α r a)) → ∀ q : @Quot.{u} α r, β q
+let rk_check_quot_ind : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m s prop quot_mk_c alpha r a quot_r -> (
+    let top := stack_top m;
+    let nbeta := ld32 m (gv_wk + wellknown_beta);
+    let bty := rk_check_quot_arrow m s quot_r prop;
+    let beta := rstore_new_local m s nbeta bty none_;
+    let quot_mk_a := rk_check_quot_app3 m s quot_mk_c alpha r a;
+    let pa := stack_alloc m 4;
+    st32 m pa a;
+    let beta_mk := rstore_mk_app m s beta quot_mk_a;
+    let all_quot := rstore_mk_binding_5a m s false pa 1 beta_mk false;
+    let nq := ld32 m (gv_wk + wellknown_q);
+    let q := stack_alloc m 4;
+    let q0 := rstore_new_local m s nq quot_r none_;
+    st32 m q q0;
+    let beta_q := rstore_mk_app m s beta q0;
+    let fv := stack_alloc m 12;
+    st32 m fv alpha;
+    st32 m (fv + 4) r;
+    st32 m (fv + 8) beta;
+    let nmk := ld32 m (gv_wk + wellknown_mk);
+    let forall_q := rstore_mk_binding_5a m s false q 1 beta_q false;
+    let body := rstore_mk_pi m s nmk all_quot forall_q;
+    let ty := rstore_mk_binding_5a m s false fv 3 body false;
+    stack_release m top;
+    ty
+  )
+
+// void RK::check_quot(const Decl* d)  (ref_decl.cpp:85)
+let {pub} rk_check_quot : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self d -> (
+    let top := stack_top m;
+    let s := self + rk_s;
+    let lv := s + rstore_lv;
+    let qnames := stack_alloc m 16;
+    let n0 := ld32 m (gv_wk + wellknown_quot);
+    let n1 := ld32 m (gv_wk + wellknown_quot_mk);
+    let n2 := ld32 m (gv_wk + wellknown_quot_lift);
+    let n3 := ld32 m (gv_wk + wellknown_quot_ind);
+    st32 m qnames n0;
+    st32 m (qnames + 4) n1;
+    st32 m (qnames + 8) n2;
+    st32 m (qnames + 12) n3;
+    let which := rk_check_quot_which m qnames d 0 4;
+    (match decide_bool (which = 4) with
+      | true -> (
+        let why := lit m "not a quotient constant";
+        stray m self why
+      )
+      | false -> ());
+    // `Eq` first, then the four constants at once: none may be declared otherwise.
+    check_eq_type m self;
+    rk_check_quot_others m qnames 0;
+    // The constants as kernel/quot.cpp makes them.
+    let u := stack_alloc m 4;
+    let v := stack_alloc m 4;
+    let nu := ld32 m (gv_wk + wellknown_u);
+    let u0 := levels_param m lv nu;
+    st32 m u u0;
+    let nv := ld32 m (gv_wk + wellknown_v);
+    let v0 := levels_param m lv nv;
+    st32 m v v0;
+    let zero := ld32 m (lv + levels_zero);
+    let prop := rstore_mk_sort m s zero;
+    let sort_u := rstore_mk_sort m s u0;
+    let c_quot := ld32 m (gv_wk + wellknown_quot);
+    let quot_c := rstore_mk_const m s c_quot u 1;
+    let c_mk := ld32 m (gv_wk + wellknown_quot_mk);
+    let quot_mk_c := rstore_mk_const m s c_mk u 1;
+    let nalpha := ld32 m (gv_wk + wellknown_alpha);
+    let alpha := rstore_new_local m s nalpha sort_u none_;
+    let nr := ld32 m (gv_wk + wellknown_r);
+    let ar1 := rk_check_quot_arrow m s alpha prop;
+    let ar2 := rk_check_quot_arrow m s alpha ar1;
+    let r := rstore_new_local m s nr ar2 none_;
+    let quot_r := rk_check_quot_app2 m s quot_c alpha r;
+    let na := ld32 m (gv_wk + wellknown_a);
+    let a := rstore_new_local m s na alpha none_;
+    let want_lps := stack_alloc m 8;
+    let wu := ld32 m (gv_wk + wellknown_u);
+    let wv := ld32 m (gv_wk + wellknown_v);
+    st32 m want_lps wu;
+    st32 m (want_lps + 4) wv;
+    let want_nlp := match decide_bool (which = 2) with
+      | true -> u32 2
+      | false -> u32 1;
+    let ty := match which with
+      | 0 -> rk_check_quot_type m self u0 sort_u alpha r
+      | 1 -> rk_check_quot_ctor m s alpha r a quot_r
+      | 2 -> rk_check_quot_lift m s v alpha r a quot_r
+      | _ -> rk_check_quot_ind m s prop quot_mk_c alpha r a quot_r;
+    let nlp := ld32 m (d + decl_nlp);
+    let bad_lps := match decide_bool (nlp = want_nlp) with
+      | false -> true
+      | true -> (
+        let lps := ld64 m (d + decl_lps);
+        let same := same_list m lps want_lps want_nlp;
+        match same with
+          | true -> false
+          | false -> true
+      );
+    ref_decl_fail_if m bad_lps "invalid quotient constant: universe parameters";
+    let dn1 := ld32 m (d + decl_n1);
+    let kind := ld32 m (gv_check_quot_kinds + u64 which * 4);
+    (match decide_bool (dn1 = kind) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid quotient constant: kind";
+        fail (rejected msg)
+      ));
+    let tid := ld32 m (d + decl_type);
+    let dty := rstore_import m s tid;
+    let same := rstore_eq m s ty dty;
+    (match same with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid quotient constant: type";
+        fail (rejected msg)
+      ));
+    stack_release m top
+  )
+
+// ---------------------------------------------------------------------------
+// Inductive types, constructors and recursors.
+//
+// Lean replays a block when it first meets one of its types, from the stored
+// types and the stored constructors they list, and afterwards compares every
+// stored type, constructor and recursor with the one the kernel made. Here
+// each type's record checks that the block is the same from where it stands;
+// the record of the block's first type then runs the kernel.
+
+// for (u32 i = 0; i < nall; i++) if (all[1 + i] == T->name) listed = true;
+let rk_check_induct_record_listed : mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m all t nall i listed -> match i < nall with
+    | false -> listed
+    | true -> (
+      let x := ld32 m (all + 4 + u64 i * 4);
+      let name := ld32 m (t + decl_name);
+      let l := match decide_bool (x = name) with
+        | true -> true
+        | false -> listed;
+      rk_check_induct_record_listed m all t nall (i + 1) l
+    )
+
+// the loop over the members of the block (ref_decl.cpp:176-190)
+let rk_check_induct_record_members : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self t all nall i -> match i < nall with
+    | false -> ()
+    | true -> (
+      let member := ld32 m (all + 4 + u64 i * 4);
+      let x := stored m member;
+      let not_type := match x with
+        | 0 -> true
+        | _ -> (
+          let kind := ld8 m (x + decl_kind);
+          match decide_bool (kind = dk_induct) with
+            | true -> false
+            | false -> true
+        );
+      (match not_type with
+        | true -> (
+          let why := lit m "a member of the `all` field is not a stored inductive type";
+          let member2 := ld32 m (all + 4 + u64 i * 4);
+          let is_mentioned := mentioned m member2;
+          (match is_mentioned with
+            | true -> stray m self why
+            | false -> ());
+          fail (rejected why)
+        )
+        | false -> ());
+      // The kernel gives every type of the block the same `all`, universe
+      // parameters and number of parameters: the stored ones have to agree.
+      let xext := ld64 m (x + decl_ext);
+      let xn := ld32 m xext;
+      let diff_all := match decide_bool (xn = nall) with
+        | false -> true
+        | true -> (
+          let same := same_list m (xext + 4) (all + 4) nall;
+          match same with
+            | true -> false
+            | false -> true
+        );
+      (match diff_all with
+        | true -> (
+          let why := lit m "invalid inductive type: `all` fields of a block differ";
+          stray m self why
+        )
+        | false -> ());
+      let xnlp := ld32 m (x + decl_nlp);
+      let tnlp := ld32 m (t + decl_nlp);
+      let diff_lps := match decide_bool (xnlp = tnlp) with
+        | false -> true
+        | true -> (
+          let xlps := ld64 m (x + decl_lps);
+          let tlps := ld64 m (t + decl_lps);
+          let same := same_list m xlps tlps tnlp;
+          match same with
+            | true -> false
+            | false -> true
+        );
+      (match diff_lps with
+        | true -> (
+          let why := lit m "invalid inductive type: universe parameters of a block differ";
+          stray m self why
+        )
+        | false -> ());
+      let x1 := ld32 m (x + decl_n1);
+      let t1 := ld32 m (t + decl_n1);
+      (match decide_bool (x1 = t1) with
+        | true -> ()
+        | false -> (
+          let why := lit m "invalid inductive type: numbers of parameters of a block differ";
+          stray m self why
+        ));
+      rk_check_induct_record_members m self t all nall (i + 1)
+    )
+
+// the loop over the listed constructors (ref_decl.cpp:192-198)
+let rk_check_induct_record_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self ctors j -> (
+    let n := ld32 m ctors;
+    match j < n with
+      | false -> ()
+      | true -> (
+        let cn := ld32 m (ctors + 4 + u64 j * 4);
+        let c := stored m cn;
+        let is_ctor := match c with
+          | 0 -> false
+          | _ -> (
+            let kind := ld8 m (c + decl_kind);
+            decide_bool (kind = dk_ctor)
+          );
+        (match is_ctor with
+          | true -> ()
+          | false -> (
+            let why := lit m "a listed constructor is not a stored constructor";
+            (match c with
+              | 0 -> (
+                let cn2 := ld32 m (ctors + 4 + u64 j * 4);
+                let is_mentioned := mentioned m cn2;
+                match is_mentioned with
+                  | true -> stray m self why
+                  | false -> ()
+              )
+              | _ -> ());
+            fail (rejected why)
+          ));
+        rk_check_induct_record_ctors m self ctors (j + 1)
+      )
+  )
+
+// the body of the try (ref_decl.cpp:203)
+let rk_check_induct_record_first : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self task t -> rk_check_block m self task t false
+
+// void RK::check_induct_record(u32 task, const Decl* T)  (ref_decl.cpp:168)
+let {pub} rk_check_induct_record : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self task t -> (
+    let all := ld64 m (t + decl_ext);
+    let nall := ld32 m all;
+    let listed := rk_check_induct_record_listed m all t nall 0 false;
+    let stray_all := match listed with
+      | true -> false
+      | false -> (match nall with
+        | 0 -> false
+        | _ -> true);
+    (match stray_all with
+      | true -> (
+        let why := lit m "inductive type is not listed in its own `all` field";
+        stray m self why
+      )
+      | false -> ());
+    (match listed with
+      | true -> ()
+      | false -> (
+        let msg := lit m "inductive type with an empty `all` field";
+        fail (rejected msg)
+      ));
+    rk_check_induct_record_members m self t all nall 0;
+    let ctors := all + 4 + u64 nall * 4;
+    rk_check_induct_record_ctors m self ctors 0;
+    let first := ld32 m (all + 4);
+    let name := ld32 m (t + decl_name);
+    match decide_bool (first = name) with
+      | false -> ()   // the block's first type runs the kernel
+      | true -> (
+        // The second try is not within the handler, for it may be left for good.
+        let mark := try_begin m;
+        let again := match with attempt (rk_check_induct_record_first m self task t) with
+          | ok _ -> false
+          | err need_names -> true
+          | err e -> fail e;
+        try_end m mark;
+        match again with
+          | true -> rk_check_block m self task t true
+          | false -> ()
+      )
+  )
+
+// void compare_ctor(RK* K, const Decl* gen, const Decl* st)  (ref_decl.cpp:210)
+let {pub} compare_ctor : mut ram -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k gen st -> (
+    let s := k + rk_s;
+    let gnlp := ld32 m (gen + decl_nlp);
+    let snlp := ld32 m (st + decl_nlp);
+    let bad_lps := match decide_bool (gnlp = snlp) with
+      | false -> true
+      | true -> (
+        let glps := ld64 m (gen + decl_lps);
+        let slps := ld64 m (st + decl_lps);
+        let same := same_list m glps slps gnlp;
+        match same with
+          | true -> false
+          | false -> true
+      );
+    ref_decl_fail_if m bad_lps "invalid constructor: universe parameters";
+    compare_field m gen st decl_n1 "invalid constructor: inductive type";
+    compare_field m gen st decl_n2 "invalid constructor: index";
+    compare_field m gen st decl_n3 "invalid constructor: number of parameters";
+    compare_field m gen st decl_n4 "invalid constructor: number of fields";
+    let tid := ld32 m (st + decl_type);
+    let sty := rstore_import m s tid;
+    let gty := ld32 m (gen + decl_type);
+    let same := rstore_eq m s gty sty;
+    match same with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid constructor: type";
+        fail (rejected msg)
+      )
+  )
+
+// if (gen->nK != st->nK) kfail(text);
+let compare_field : mut ram -> u64 -> u64 -> u64 -> str -> () / alloc, state, diverge, fail escape :=
+  | m gen st off text -> (
+    let x := ld32 m (gen + off);
+    let y := ld32 m (st + off);
+    match decide_bool (x = y) with
+      | true -> ()
+      | false -> (
+        let msg := lit m text;
+        fail (rejected msg)
+      )
+  )
+
+// the loop over the rules (ref_decl.cpp:233-237)
+let compare_rec_rules : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m s gr sr i -> (
+    let n := ld32 m gr;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let off := u64 (3 * i) * 4;
+        let g1 := ld32 m (gr + 4 + off);
+        let s1 := ld32 m (sr + 4 + off);
+        (match decide_bool (g1 = s1) with
+          | true -> ()
+          | false -> (
+            let msg := lit m "invalid recursor: constructor of a rule";
+            fail (rejected msg)
+          ));
+        let g2 := ld32 m (gr + 8 + off);
+        let s2 := ld32 m (sr + 8 + off);
+        (match decide_bool (g2 = s2) with
+          | true -> ()
+          | false -> (
+            let msg := lit m "invalid recursor: number of fields of a rule";
+            fail (rejected msg)
+          ));
+        let s3 := ld32 m (sr + 12 + off);
+        let rhs := rstore_import m s s3;
+        let g3 := ld32 m (gr + 12 + off);
+        let same := rstore_eq m s g3 rhs;
+        (match same with
+          | true -> ()
+          | false -> (
+            let msg := lit m "invalid recursor: right-hand side of a rule";
+            fail (rejected msg)
+          ));
+        compare_rec_rules m s gr sr (i + 1)
+      )
+  )
+
+// void compare_rec(RK* K, const Decl* gen, const Decl* st)  (ref_decl.cpp:220)
+let {pub} compare_rec : mut ram -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k gen st -> (
+    let s := k + rk_s;
+    let gnlp := ld32 m (gen + decl_nlp);
+    let snlp := ld32 m (st + decl_nlp);
+    let bad_lps := match decide_bool (gnlp = snlp) with
+      | false -> true
+      | true -> (
+        let glps := ld64 m (gen + decl_lps);
+        let slps := ld64 m (st + decl_lps);
+        let same := same_list m glps slps gnlp;
+        match same with
+          | true -> false
+          | false -> true
+      );
+    ref_decl_fail_if m bad_lps "invalid recursor: universe parameters";
+    let gext := ld64 m (gen + decl_ext);
+    let sext := ld64 m (st + decl_ext);
+    let gall := ld32 m gext;
+    let sall := ld32 m sext;
+    let bad_all := match decide_bool (gall = sall) with
+      | false -> true
+      | true -> (
+        let same := same_list m (gext + 4) (sext + 4) gall;
+        match same with
+          | true -> false
+          | false -> true
+      );
+    ref_decl_fail_if m bad_all "invalid recursor: `all` field";
+    compare_field m gen st decl_n1 "invalid recursor: number of parameters";
+    compare_field m gen st decl_n2 "invalid recursor: number of indices";
+    compare_field m gen st decl_n3 "invalid recursor: number of motives";
+    compare_field m gen st decl_n4 "invalid recursor: number of minor premises";
+    let gf := ld8 m (gen + decl_flags);
+    let sf := ld8 m (st + decl_flags);
+    let kdiff := (gf ^ sf) & rf_k;
+    (match decide_bool (kdiff = 0) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid recursor: K flag";
+        fail (rejected msg)
+      ));
+    let gr := gext + 4 + u64 gall * 4;
+    let sr := sext + 4 + u64 sall * 4;
+    let gn := ld32 m gr;
+    let sn := ld32 m sr;
+    (match decide_bool (gn = sn) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid recursor: number of rules";
+        fail (rejected msg)
+      ));
+    let tid := ld32 m (st + decl_type);
+    let sty := rstore_import m s tid;
+    let gty := ld32 m (gen + decl_type);
+    let same := rstore_eq m s gty sty;
+    (match same with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid recursor: type";
+        fail (rejected msg)
+      ));
+    compare_rec_rules m s gr sr 0
+  )
+
+// the loop of find_marks (ref_decl.cpp:245-246)
+let rk_find_marks_from : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m at i -> match i < 5 with
+    | false -> ()
+    | true -> (
+      let nm := ld64 m (gv_find_marks_names + u64 i * 8);
+      let id := find_name_path m nm;
+      (match decide_bool (id = none_) with
+        | true -> ()
+        | false -> st32 m (at + u64 i * 4) id);
+      rk_find_marks_from m at (i + 1)
+    )
+
+// void RK::find_marks()  (ref_decl.cpp:240)
+let {pub} rk_find_marks : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let at := self + rk_marks;
+    let nested := ld32 m (gv_wk + wellknown_nested);
+    let outparam := ld32 m (gv_wk + wellknown_outparam);
+    let semioutparam := ld32 m (gv_wk + wellknown_semioutparam);
+    let optparam := ld32 m (gv_wk + wellknown_optparam);
+    let autoparam := ld32 m (gv_wk + wellknown_autoparam);
+    st32 m (at + rkblocknames_nested) nested;
+    st32 m (at + rkblocknames_outparam) outparam;
+    st32 m (at + rkblocknames_semioutparam) semioutparam;
+    st32 m (at + rkblocknames_optparam) optparam;
+    st32 m (at + rkblocknames_autoparam) autoparam;
+    let early := ldb m (self + rk_early);
+    match early with
+      | false -> ()
+      | true -> rk_find_marks_from m at 0
+  )
+
+// the inner loop over a member's constructors (ref_decl.cpp:267-271)
+let rk_check_block_hide_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self ctors j -> (
+    let n := ld32 m ctors;
+    match j < n with
+      | false -> ()
+      | true -> (
+        let cn := ld32 m (ctors + 4 + u64 j * 4);
+        let c := stored m cn;
+        let bad_ctor := match c with
+          | 0 -> true
+          | _ -> (
+            let kind := ld8 m (c + decl_kind);
+            match decide_bool (kind = dk_ctor) with
+              | true -> false
+              | false -> true
+          );
+        ref_decl_fail_if m bad_ctor "a listed constructor is not a stored constructor";
+        let name := ld32 m (c + decl_name);
+        genmap_put m (self + rk_hidden) (u64 name) 1;
+        rk_check_block_hide_ctors m self ctors (j + 1)
+      )
+  )
+
+// The stored records of what the kernel is about to make (ref_decl.cpp:261-272)
+let rk_check_block_hide : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self all nall i -> match i < nall with
+    | false -> ()
+    | true -> (
+      let member := ld32 m (all + 4 + u64 i * 4);
+      let d_m := stored m member;
+      let name := ld32 m (d_m + decl_name);
+      genmap_put m (self + rk_hidden) (u64 name) 1;
+      let name2 := ld32 m (d_m + decl_name);
+      let rec_str := lit m "rec";
+      let rec_name := names_str_2 m (self + rk_s + rstore_names) name2 rec_str;
+      let d_r := stored m rec_name;
+      (match d_r with
+        | 0 -> ()
+        | _ -> (
+          let kind := ld8 m (d_r + decl_kind);
+          match decide_bool (kind = dk_rec) with
+            | false -> ()
+            | true -> (
+              let rn := ld32 m (d_r + decl_name);
+              genmap_put m (self + rk_hidden) (u64 rn) 1
+            )
+        ));
+      let ext := ld64 m (d_m + decl_ext);
+      let ext0 := ld32 m ext;
+      let ctors := ext + 4 + u64 ext0 * 4;
+      rk_check_block_hide_ctors m self ctors 0;
+      rk_check_block_hide m self all nall (i + 1)
+    )
+
+// (M->flags & bit) != 0
+let ref_decl_has_flag : mut ram -> u64 -> u8 -> bool / alloc, state, diverge, fail escape :=
+  | m d_m bit -> (
+    let fl := ld8 m (d_m + decl_flags);
+    let x := fl & bit;
+    match decide_bool (x = 0) with
+      | true -> false
+      | false -> true
+  )
+
+// the constructors of a member into D (ref_decl.cpp:288-292)
+let rk_check_block_ctors : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self dd ctors j -> (
+    let n := ld32 m ctors;
+    match j < n with
+      | false -> ()
+      | true -> (
+        let cn := ld32 m (ctors + 4 + u64 j * 4);
+        let c := stored m cn;
+        let name := ld32 m (c + decl_name);
+        vec_push32 m (dd + inddecl_cname) name;
+        let tid := ld32 m (c + decl_type);
+        let ty := rstore_import m (self + rk_s) tid;
+        vec_push32 m (dd + inddecl_ctype) ty;
+        rk_check_block_ctors m self dd ctors (j + 1)
+      )
+  )
+
+// the loop that fills D.types (ref_decl.cpp:273-294)
+let rk_check_block_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self dd all nall i -> match i < nall with
+    | false -> ()
+    | true -> (
+      let top := stack_top m;
+      let member := ld32 m (all + 4 + u64 i * 4);
+      let d_m := stored m member;
+      let it := stack_alloc m it_sizeof;
+      let name := ld32 m (d_m + decl_name);
+      st32 m (it + it_name) name;
+      let tid := ld32 m (d_m + decl_type);
+      let ty := rstore_import m (self + rk_s) tid;
+      st32 m (it + it_type) ty;
+      let impred := ref_decl_has_flag m d_m if_impredicative;
+      stb m (it + it_impred) impred;
+      let is_k := ref_decl_has_flag m d_m if_k;
+      stb m (it + it_is_k) is_k;
+      let projs := ref_decl_has_flag m d_m if_projections;
+      stb m (it + it_projs) projs;
+      let eta := ref_decl_has_flag m d_m if_eta;
+      stb m (it + it_eta) eta;
+      let large := ref_decl_has_flag m d_m if_large_elim;
+      stb m (it + it_large) large;
+      let is_rec_hint := ref_decl_has_flag m d_m if_rec;
+      stb m (it + it_is_rec_hint) is_rec_hint;
+      let reflexive_hint := ref_decl_has_flag m d_m if_reflexive;
+      stb m (it + it_reflexive_hint) reflexive_hint;
+      let c0 := vec_len m (dd + inddecl_cname);
+      st32 m (it + it_c0) c0;
+      let ext := ld64 m (d_m + decl_ext);
+      let ext0 := ld32 m ext;
+      let ctors := ext + 4 + u64 ext0 * 4;
+      let nc := ld32 m ctors;
+      st32 m (it + it_nc) nc;
+      rk_check_block_ctors m self dd ctors 0;
+      vec_push m (dd + inddecl_types) it_sizeof it;
+      stack_release m top;
+      rk_check_block_types m self dd all nall (i + 1)
+    )
+
+// the constructors of a member against what the kernel made (ref_decl.cpp:311-316)
+let rk_check_block_compare_ctors : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self ctors j -> (
+    let n := ld32 m ctors;
+    match j < n with
+      | false -> ()
+      | true -> (
+        let cn := ld32 m (ctors + 4 + u64 j * 4);
+        let c := stored m cn;
+        let env := ld64 m (self + rk_env);
+        let name := ld32 m (c + decl_name);
+        let gc := overlay_find m env name;
+        let missing := match gc with
+          | 0 -> true
+          | _ -> (
+            let kind := ld8 m (gc + decl_kind);
+            match decide_bool (kind = dk_ctor) with
+              | true -> false
+              | false -> true
+          );
+        ref_decl_fail_if m missing "no such constructor";
+        compare_ctor m self gc c;
+        rk_check_block_compare_ctors m self ctors (j + 1)
+      )
+  )
+
+// if (why) of the next comparison (ref_decl.cpp:303-307): why, or 0
+let rk_check_block_why : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self gen d_m -> (
+    let g2 := ld32 m (gen + decl_n2);
+    let m2 := ld32 m (d_m + decl_n2);
+    match decide_bool (g2 = m2) with
+      | false -> lit m "invalid inductive type: number of indices"
+      | true -> (
+        let g3 := ld32 m (gen + decl_n3);
+        let m3 := ld32 m (d_m + decl_n3);
+        match decide_bool (g3 = m3) with
+          | false -> lit m "invalid inductive type: number of nested occurrences"
+          | true -> (
+            let gf := ld8 m (gen + decl_flags);
+            let mf := ld8 m (d_m + decl_flags);
+            let x := gf ^ mf;
+            let r := x & if_rec;
+            match decide_bool (r = 0) with
+              | false -> lit m "invalid inductive type: isRec"
+              | true -> (
+                let format := ld32 m (self + rk_format);
+                let fx := x & if_reflexive;
+                match decide_bool (fx = 0) with
+                  | true -> 0
+                  | false -> (match (i32_of_u32 format) < 32 with
+                    | true -> lit m "invalid inductive type: isReflexive"
+                    | false -> 0)
+              )
+          )
+      )
+  )
+
+// What the kernel made against what the file states (ref_decl.cpp:299-317)
+let rk_check_block_compare : mut ram -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self all nall i -> match i < nall with
+    | false -> ()
+    | true -> (
+      let member := ld32 m (all + 4 + u64 i * 4);
+      let d_m := stored m member;
+      let env := ld64 m (self + rk_env);
+      let name := ld32 m (d_m + decl_name);
+      let gen := overlay_find m env name;
+      let invalid := match gen with
+        | 0 -> true
+        | _ -> (
+          let kind := ld8 m (gen + decl_kind);
+          match decide_bool (kind = dk_induct) with
+            | true -> false
+            | false -> true
+        );
+      ref_decl_fail_if m invalid "invalid inductive type";
+      let why := rk_check_block_why m self gen d_m;
+      (match why with
+        | 0 -> ()
+        | _ -> (
+          let mname := ld32 m (d_m + decl_name);
+          let quot := ld32 m (gv_wk + wellknown_quot);
+          // the one that Lean 4.37 compares: see quot_comes_out
+          (match decide_bool (mname = quot) with
+            | true -> fail (rejected why)
+            | false -> ());
+          stray m self why
+        ));
+      let ext := ld64 m (d_m + decl_ext);
+      let ext0 := ld32 m ext;
+      let ctors := ext + 4 + u64 ext0 * 4;
+      rk_check_block_compare_ctors m self ctors 0;
+      rk_check_block_compare m self all nall (i + 1)
+    )
+
+// the loop over what the kernel made, for its recursors (ref_decl.cpp:318-326)
+let rk_check_block_recs : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self task i -> (
+    let env := ld64 m (self + rk_env);
+    let n := vec_len m (env + overlay_ds);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let env2 := ld64 m (self + rk_env);
+        let gen := vec_get64 m (env2 + overlay_ds) i;
+        let gkind := ld8 m (gen + decl_kind);
+        (match decide_bool (gkind = dk_rec) with
+          | false -> ()
+          | true -> (
+            let gname := ld32 m (gen + decl_name);
+            let st := stored m gname;
+            let early := ldb m (self + rk_early);
+            let not_stated := match early with
+              | false -> false
+              | true -> (match st with
+                | 0 -> true
+                | _ -> (
+                  let stask := ld32 m (st + decl_task);
+                  match decide_bool (stask = task) with
+                    | true -> false
+                    | false -> true
+                ));
+            (match not_stated with
+              | true -> (
+                let e := decline m "a recursor is not stated with its block";
+                fail e
+              )
+              | false -> ());
+            match st with
+              | 0 -> ()          // made by the kernel, not stated by the file
+              | _ -> (
+                let skind := ld8 m (st + decl_kind);
+                (match decide_bool (skind = dk_rec) with
+                  | true -> ()
+                  | false -> (
+                    let msg := lit m "a recursor's name is declared as something else";
+                    fail (rejected msg)
+                  ));
+                compare_rec m self gen st
+              )
+          ));
+        rk_check_block_recs m self task (i + 1)
+      )
+  )
+
+// void RK::check_block(u32 task, const Decl* T, bool names_apart)  (ref_decl.cpp:249)
+let {pub} rk_check_block : mut ram -> u64 -> u32 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m self task t names_apart -> (
+    let top := stack_top m;
+    rk_begin_task m self task names_apart;
+    rk_find_marks m self;
+    stb m (self + rk_cur_is_block) true;
+    let decls := ld64 m (gv_g + store_decls);
+    let cur_block := div64 (t - decls) decl_sizeof;
+    st32 m (self + rk_cur_block) (u32 (cur_block & 0xffffffff));
+    let all := ld64 m (t + decl_ext);
+    let nall := ld32 m all;
+    let dd := stack_alloc m inddecl_sizeof;
+    st64 m (dd + inddecl_lps) 0;
+    st32 m (dd + inddecl_nlp) 0;
+    st32 m (dd + inddecl_nparams) 0;
+    vec_ctor m (dd + inddecl_types);
+    vec_ctor m (dd + inddecl_cname);
+    vec_ctor m (dd + inddecl_ctype);
+    let lps := ld64 m (t + decl_lps);
+    st64 m (dd + inddecl_lps) lps;
+    let nlp := ld32 m (t + decl_nlp);
+    st32 m (dd + inddecl_nlp) nlp;
+    let nparams := ld32 m (t + decl_n1);
+    st32 m (dd + inddecl_nparams) nparams;
+    // The stored records of what the kernel is about to make are not in scope.
+    rk_check_block_hide m self all nall 0;
+    rk_check_block_types m self dd all nall 0;
+
+    ref_add_inductive m self dd;
+
+    // What the kernel made against what the file states.
+    rk_check_block_compare m self all nall 0;
+    rk_check_block_recs m self task 0;
+    vec_dtor m (dd + inddecl_ctype);
+    vec_dtor m (dd + inddecl_cname);
+    vec_dtor m (dd + inddecl_types);
+    stack_release m top
+  )
+
+// for (u32 j = 0; j < ctors[0]; j++) if (ctors[1 + j] == C->name) return;
+let rk_check_ctor_record_listed : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m ctors c j -> (
+    let n := ld32 m ctors;
+    match j < n with
+      | false -> false
+      | true -> (
+        let x := ld32 m (ctors + 4 + u64 j * 4);
+        let name := ld32 m (c + decl_name);
+        match decide_bool (x = name) with
+          | true -> true
+          | false -> rk_check_ctor_record_listed m ctors c (j + 1)
+      )
+  )
+
+// A stored constructor must be one the kernel makes: its type lists it.
+// void RK::check_ctor_record(const Decl* C)  (ref_decl.cpp:330)
+let {pub} rk_check_ctor_record : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self c -> (
+    let n1 := ld32 m (c + decl_n1);
+    let ind_ := stored m n1;
+    let not_stored := match ind_ with
+      | 0 -> true
+      | _ -> (
+        let kind := ld8 m (ind_ + decl_kind);
+        match decide_bool (kind = dk_induct) with
+          | true -> false
+          | false -> true
+      );
+    ref_decl_fail_if m not_stored "no such constructor: its inductive type is not stored";
+    let ext := ld64 m (ind_ + decl_ext);
+    let ext0 := ld32 m ext;
+    let ctors := ext + 4 + u64 ext0 * 4;
+    let listed := rk_check_ctor_record_listed m ctors c 0;
+    match listed with
+      | true -> ()
+      | false -> (
+        let msg := lit m "no such constructor: its inductive type does not list it";
+        fail (rejected msg)
+      )
+  )
+
+// for (u32 i = 4; ok && i < len; i++) of type_of_recursor: (ok, idx)
+let type_of_recursor_digits : mut ram -> u64 -> u32 -> u32 -> bool -> u64 -> (bool, u64) / alloc, state, diverge, fail escape :=
+  | m s len i good idx -> match good with
+    | false -> (false, idx)
+    | true -> (match i < len with
+      | false -> (true, idx)
+      | true -> (
+        let ch := ld8 m (s + u64 i);
+        match decide_bool ((ch < 48) = true) ∨ decide_bool ((57 < ch) = true) ∨ decide_bool ((0xFFFFFFFF < idx) = true) with
+          | true -> type_of_recursor_digits m s len (i + 1) false idx
+          | false -> (
+            let next_idx := idx * 10 + u64 (ch - 48);
+            type_of_recursor_digits m s len (i + 1) true next_idx
+          )
+      ))
+
+// The stored type with whose block the kernel makes a recursor of this name:
+// `I.rec` for a stored type, or `I.rec_N` for an auxiliary type of a nested
+// block whose first type is I. Null if there is none.
+// const Decl* type_of_recursor(u32 name)  (ref_decl.cpp:342)
+let {pub} type_of_recursor : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    match decide_bool (name = 0) ∨ decide_bool ((nnames ≤ name) = true) with
+      | true -> 0
+      | false -> (
+        let names := ld64 m (gv_g + store_names);
+        let e := names + u64 name * nameent_sizeof;
+        let nk := name_kind m e;
+        match decide_bool (nk = nk_str) with
+          | false -> 0
+          | true -> (
+            let pre := ld32 m (e + nameent_pre);
+            let ind_ := stored m pre;
+            match ind_ with
+              | 0 -> 0
+              | _ -> (
+                let kind := ld8 m (ind_ + decl_kind);
+                match decide_bool (kind = dk_induct) with
+                  | false -> 0
+                  | true -> type_of_recursor_suffix m e ind_
+              )
+          )
+      )
+  )
+
+// the tests of the string part (ref_decl.cpp:348-361)
+let type_of_recursor_suffix : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m e ind_ -> (
+    let len := name_len m e;
+    let s := ld64 m (e + nameent_str);
+    let is_rec := match decide_bool (len = 3) with
+      | false -> false
+      | true -> (
+        let lr := lit m "rec";
+        let c := memcmp m s lr 3;
+        decide_bool (c = 0)
+      );
+    match is_rec with
+      | true -> ind_
+      | false -> (
+        let is_rec_n := match 4 < len with
+          | false -> false
+          | true -> (
+            let lr := lit m "rec_";
+            let c := memcmp m s lr 4;
+            decide_bool (c = 0)
+          );
+        match is_rec_n with
+          | false -> 0
+          | true -> (
+            // rec_N with N as Lean prints it: no sign, no leading zero
+            let s4 := ld8 m (s + 4);
+            let start := match decide_bool (s4 = 48) with
+              | true -> false
+              | false -> true;
+            let (good, idx) := type_of_recursor_digits m s len 4 start 0;
+            match good with
+              | false -> 0
+              | true -> (match 1 ≤ idx with
+                | false -> 0
+                | true -> (
+                  let n3 := ld32 m (ind_ + decl_n3);
+                  match idx ≤ u64 n3 with
+                    | false -> 0
+                    | true -> (
+                      let ext := ld64 m (ind_ + decl_ext);
+                      let first := ld32 m (ext + 4);
+                      let iname := ld32 m (ind_ + decl_name);
+                      match decide_bool (first = iname) with
+                        | true -> ind_
+                        | false -> 0
+                    )
+                ))
+          )
+      )
+  )
+
+// void RK::check_rec_record(const Decl* R)  (ref_decl.cpp:364)
+let {pub} rk_check_rec_record : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self r -> (
+    let name := ld32 m (r + decl_name);
+    let t := type_of_recursor m name;
+    match t with
+      | 0 -> (
+        let msg := lit m "no such recursor";
+        fail (rejected msg)
+      )
+      | _ -> ()
+  )
+
+// void RK::check_missing_recursor(u32 name)  (ref_decl.cpp:368)
+let {pub} rk_check_missing_recursor : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let d := stored m name;   // a record that says unsafe or partial counts for nothing
+    match d with
+      | 0 -> (
+        let ind_ := type_of_recursor m name;
+        match ind_ with
+          | 0 -> ()
+          | _ -> (
+            let cur_is_block := ldb m (self + rk_cur_is_block);
+            let own := match cur_is_block with
+              | false -> false
+              | true -> (
+                let rep := rep_of m ind_;
+                let cur_block := ld32 m (self + rk_cur_block);
+                decide_bool (rep = cur_block)
+              );
+            match own with
+              | true -> ()
+              | false -> (
+                let e := decline m "a recursor is used that the file does not state";
+                fail e
+              )
+          )
+      )
+      | _ -> ()
+  )
+
+// void RK::unknown_constant(u32 name)  (ref_decl.cpp:374)
+let {pub} rk_unknown_constant : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    // Lean makes the recursors of a block even if the file does not state them,
+    // and all four quotient constants if it states one. Later declarations may
+    // use them.
+    let d := stored m name;
+    (match d with
+      | 0 -> (
+        rk_check_missing_recursor m self name;
+        let quot_init := ldb m (self + rk_quot_init);
+        let is_quot := match quot_init with
+          | false -> false
+          | true -> (
+            let q0 := ld32 m (gv_wk + wellknown_quot);
+            let q1 := ld32 m (gv_wk + wellknown_quot_mk);
+            let q2 := ld32 m (gv_wk + wellknown_quot_lift);
+            let q3 := ld32 m (gv_wk + wellknown_quot_ind);
+            decide_bool (name = q0) ∨ decide_bool (name = q1) ∨ decide_bool (name = q2) ∨ decide_bool (name = q3)
+          );
+        match is_quot with
+          | true -> (
+            let e := decline m "a quotient constant is used that the file does not state";
+            fail e
+          )
+          | false -> ()
+      )
+      | _ -> ());
+    let msg := lit m "unknown constant";
+    fail (rejected msg)
+  )
+
+// ---------------------------------------------------------------------------
+
+// the loop over the types of an inductive record (ref_decl.cpp:412-417), and those over
+// its constructors and recursors (418-429): kind 0, 1, 2. Gives the next declaration.
+let rk_check_task_loop : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self task kind t i at -> (
+    let off := match kind with
+      | 0 -> task_ntypes
+      | 1 -> task_nctors
+      | _ -> task_nrecs;
+    let n := ld32 m (t + off);
+    match i < n with
+      | false -> at
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let d := decls + u64 at * decl_sizeof;
+        let safety := ld8 m (d + decl_safety);
+        (match decide_bool (safety = safe) with
+          | false -> ()
+          | true -> (
+            st64 m (self + rk_failed_decl) d;
+            match kind with
+              | 0 -> rk_check_induct_record m self task d
+              | 1 -> rk_check_ctor_record m self d
+              | _ -> rk_check_rec_record m self d
+          ));
+        rk_check_task_loop m self task kind t (i + 1) (at + 1)
+      )
+  )
+
+// void RK::check_task(u32 task, u32 typed_steps)  (ref_decl.cpp:388)
+let {pub} rk_check_task : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self task typed_steps -> (
+    let tasks := ld64 m (gv_g + store_tasks);
+    let t := tasks + u64 task * task_sizeof;
+    st32 m (self + rk_typed) typed_steps;
+    let tkind := ld8 m (t + task_kind);
+    match decide_bool (tkind = tk_decl) with
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let first := ld32 m (t + task_first);
+        let d := decls + u64 first * decl_sizeof;
+        let safety := ld8 m (d + decl_safety);
+        match decide_bool (safety = safe) with
+          | false -> ()   // unsafe and partial constants are not replayed
+          | true -> (
+            st64 m (self + rk_failed_decl) d;
+            let kind := ld8 m (d + decl_kind);
+            match kind with
+              | 0 -> rk_check_task_plain m self task d   // DK_AXIOM
+              | 1 -> rk_check_task_plain m self task d   // DK_DEF
+              | 2 -> rk_check_task_plain m self task d   // DK_THM
+              | 3 -> rk_check_task_plain m self task d   // DK_OPAQUE
+              | 4 -> (   // DK_QUOT
+                rk_begin_task m self task false;
+                stb m (self + rk_cur_is_block) false;
+                rk_check_quot m self d
+              )
+              | _ -> (
+                let msg := lit m "unexpected record";
+                fail (rejected msg)
+              )
+          )
+      )
+      | false -> (
+        let at := ld32 m (t + task_first);
+        let at1 := rk_check_task_loop m self task 0 t 0 at;
+        let at2 := rk_check_task_loop m self task 1 t 0 at1;
+        let _ := rk_check_task_loop m self task 2 t 0 at2;
+        ()
+      )
+  )
+
+// case DK_AXIOM, DK_DEF, DK_THM, DK_OPAQUE (ref_decl.cpp:396-400)
+let rk_check_task_plain : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self task d -> (
+    rk_begin_task m self task false;
+    stb m (self + rk_cur_is_block) false;
+    rk_check_plain m self d
+  )
+
+// Called once by main before anything else of ref_decl.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_check_quot_kinds : const const u32[4]  (ref_decl.cpp:152 check_quot()::kinds)
+//   gv_find_marks_names : const const const char*[5]  (ref_decl.cpp:243 find_marks()::names)
+let {pub} ref_decl_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    st32 m gv_check_quot_kinds qk_type;
+    st32 m (gv_check_quot_kinds + 4) qk_ctor;
+    st32 m (gv_check_quot_kinds + 8) qk_lift;
+    st32 m (gv_check_quot_kinds + 12) qk_ind;
+    let n0 := lit m "_nested";
+    st64 m gv_find_marks_names n0;
+    let n1 := lit m "outParam";
+    st64 m (gv_find_marks_names + 8) n1;
+    let n2 := lit m "semiOutParam";
+    st64 m (gv_find_marks_names + 16) n2;
+    let n3 := lit m "optParam";
+    st64 m (gv_find_marks_names + 24) n3;
+    let n4 := lit m "autoParam";
+    st64 m (gv_find_marks_names + 32) n4
+  )
+

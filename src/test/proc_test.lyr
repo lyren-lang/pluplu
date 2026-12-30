@@ -1,0 +1,66 @@
+let env.package.base.(
+  buddy_pages, clock_rate, large_pages_ready, large_pages_to_spare, lone_read, memory_counts, memory_free,
+  now_seconds, number_after, small_file,
+)
+let env.package.globals.(gv_want_large_pages_off)
+let env.package.lay_store_h.(memorycounts_given)
+let env.package.machine.(bug, cstr, escape, ld64, ram, ram_new, stack_alloc, stb, strlen)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.mem.(alloc, mut)
+let env.core.result.(err, ok)
+let env.std.(fs)
+let env.std.host.(exit, failure, success)
+let env.std.io.(println)
+
+let verify : bool -> () / fail escape :=
+  | true -> ()
+  | false -> fail (bug "memory statistics")
+
+let test_proc : mut ram -> () / clock, fs.read, alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let buf := stack_alloc m 4096;
+    let t0 := now_seconds m;
+    let rate := clock_rate m;
+    let latency := lone_read m buf 64;
+    let t1 := now_seconds m;
+    verify (t0 < t1);
+    verify (0.0 < rate);
+    verify (0.0 < latency);
+    let path := cstr m "build/proc-test.txt";
+    let read_ok := small_file m path buf 4096;
+    verify read_ok;
+    let key := cstr m "MemFree";
+    let kb := number_after m buf key;
+    verify (decide_bool (kb = 12345));
+    let pages := buddy_pages m buf 0;
+    verify (decide_bool (pages = 21));
+    let truncated := small_file m path buf 5;
+    verify truncated;
+    let buf_len := strlen m buf;
+    verify (decide_bool (buf_len = 4));
+    let bad_path := cstr m "build/proc-test.txt/no-such-file";
+    match small_file m bad_path buf 64 with
+      | true -> fail (bug "non-file read")
+      | false -> (
+        let free_ := memory_free m;
+        let ready := large_pages_ready m;
+        memory_counts m buf;
+        let given := ld64 m (buf + memorycounts_given);
+        println "memory free ${free_}, large pages ${ready}, given ${given}";
+        stb m gv_want_large_pages_off true;
+        let spare_ := large_pages_to_spare m 0;
+        verify (decide_bool (spare_ = 0))
+      )
+  )
+
+let main : () -> exit / clock, fs.read, io, log, alloc, state, diverge :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      match with attempt (test_proc m) with
+        | ok _ -> success
+        | err (bug msg) -> (println "${msg}"; failure 1)
+        | err _ -> failure 2
+    )
+    | err _ -> failure 2

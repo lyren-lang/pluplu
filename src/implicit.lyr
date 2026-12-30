@@ -1,0 +1,831 @@
+// Port of pluplu's implicit.cpp.
+// A function whose body fails with todo is not ported yet.
+let env.package.base.(arena_free_all, arena_release_to, release_pages, reserve_pages)
+let env.package.base_h.(
+  arena_alloc, arena_ctor, arena_mark, vec_at, vec_ctor, vec_dtor, vec_get32, vec_len, vec_new,
+  vec_resize_zero, vec_set32,
+)
+let env.package.const_base_h.(none_)
+let env.package.const_store_h.(
+  dk_rec, f_lparam, f_ready, f_x, hi_more, l_param, l_succ, safe, sup_bits, sup_known, sup_ovf, sup_shift,
+  t_app, tk_decl, tk_induct,
+)
+let env.package.globals.(gv_g, gv_lists)
+let env.package.lay_base_h.(
+  arenamark_sizeof, genmap_gen, genmap_mask, genmap_t, genmapslot_gen, genmapslot_k, genmapslot_sizeof,
+  genmapslot_v, vec_sizeof,
+)
+let env.package.lay_implicit.(
+  exportrec_levels, exportrec_nlevels, exportrec_nnodes, exportrec_rows, exportrec_s, exportrec_sizeof,
+  missing_name, missing_sizeof, missing_task,
+)
+let env.package.lay_level_h.(
+  lent_a, lent_b, lent_kind, lent_sizeof, levels_imp, levels_imp_touched, levels_v, levels_zero,
+)
+let env.package.lay_ref_h.(
+  rk_env, rk_format, rk_fuel, rk_quot_init, rk_s, rk_sizeof, rstore_arena, rstore_imp, rstore_lv, rstore_n,
+)
+let env.package.lay_store_h.(
+  decl_ext, decl_kind, decl_lps, decl_n3, decl_name, decl_nlp, decl_safety, decl_sizeof, decl_task,
+  decl_type, levelent_a, levelent_b, levelent_kind, levelent_sizeof, node_a, node_b, node_c, node_sizeof,
+  node_w, row_a, row_b, row_c, row_hi, row_rep, row_sizeof, row_w, store_bare_blocks, store_decl_of_name,
+  store_decls, store_format, store_level_cap, store_level_flags, store_levels, store_ndecls, store_nlevels,
+  store_nnames, store_nnodes, store_node_cap, store_nodes, store_ntasks, store_tasks, task_first, task_kind,
+  task_nctors, task_nrecs, task_ntypes, task_sizeof,
+)
+let env.package.level_h.(levels_has_param)
+let env.package.machine.(
+  attempt_begin, attempt_end, decline, escape, g_escape, ld32, ld64, ld8, ldb, left, lit, memcpy,
+  need_names, out_of_fuel, ram, rejected, say, st32, st64, stack_alloc, stack_enter, stack_leave,
+  stack_release, stack_top, stb, try_begin, try_end,
+)
+let env.package.order.(has_cycle)
+let env.package.reader_2.(find_name_str)
+let env.package.ref_decl.(rk_check_task)
+let env.package.ref_h.(overlay_find, rk_ctor, rk_dtor, rstore_const_lvls)
+let env.package.ref_tc_1.(rk_init)
+let env.package.store_h.(node_sup, node_tag, row_at, rows_at)
+let env.core.result.(err, ok)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+
+// void ExportRec::~ExportRec()  (implicit.cpp:15)
+let {pub} exportrec_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_dtor m (self + exportrec_levels);
+    vec_dtor m (self + exportrec_rows)
+  )
+
+// for (u32 i : S.lv.imp_touched) levels[S.lv.imp[i] - 1] = i + 1;  (implicit.cpp:24)
+let exportrec_seed_levels : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self lv j -> (
+    let n := vec_len m (lv + levels_imp_touched);
+    match j < n with
+      | false -> ()
+      | true -> (
+        let i := vec_get32 m (lv + levels_imp_touched) j;
+        let imp := ld64 m (lv + levels_imp);
+        let local_ := ld32 m (imp + u64 i * 4);
+        vec_set32 m (self + exportrec_levels) (local_ - 1) (i + 1);
+        exportrec_seed_levels m self lv (j + 1)
+      )
+  )
+
+// for (u32 i = 0; i <= S.imp.mask; i++)  (implicit.cpp:26-29)
+let exportrec_seed_rows : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self imp i -> (
+    let mask := ld32 m (imp + genmap_mask);
+    match mask < i with
+      | true -> ()
+      | false -> (
+        let t := ld64 m (imp + genmap_t);
+        let x := t + u64 i * genmapslot_sizeof;
+        let xgen := ld32 m (x + genmapslot_gen);
+        let gen := ld32 m (imp + genmap_gen);
+        (match decide_bool (xgen = gen) with
+          | false -> ()
+          | true -> (
+            let v := ld32 m (x + genmapslot_v);
+            let k := ld64 m (x + genmapslot_k);
+            vec_set32 m (self + exportrec_rows) v (u32 (k & 0xffffffff) + 1)
+          ));
+        exportrec_seed_rows m self imp (i + 1)
+      )
+  )
+
+// void ExportRec::ExportRec(RStore* s, u32 ne, u32 nl)  (implicit.cpp:20)
+let {pub} exportrec_ctor : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self s ne nl -> (
+    st64 m (self + exportrec_s) s;
+    vec_ctor m (self + exportrec_rows);
+    vec_ctor m (self + exportrec_levels);
+    st32 m (self + exportrec_nnodes) ne;
+    st32 m (self + exportrec_nlevels) nl;
+    let n := vec_len m (s + rstore_n);
+    vec_resize_zero m (self + exportrec_rows) 4 (u64 n);
+    let lv := s + rstore_lv;
+    let nlv := vec_len m (lv + levels_v);
+    vec_resize_zero m (self + exportrec_levels) 4 (u64 nlv);
+    let zero := ld32 m (lv + levels_zero);
+    vec_set32 m (self + exportrec_levels) zero 1;
+    exportrec_seed_levels m self lv 0;
+    // Imported subterms, including literals, already have a permanent home.
+    let imp := s + rstore_imp;
+    let t := ld64 m (imp + genmap_t);
+    match t with
+      | 0 -> ()
+      | _ -> exportrec_seed_rows m self imp 0
+  )
+
+// order of implicit.cpp:39-42: the children of a level that is not a parameter
+let exportrec_level_children : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m self kind a b -> (
+    let a2 := exportrec_level m self a;
+    match decide_bool (kind = l_succ) with
+      | true -> (a2, b)
+      | false -> (
+        let b2 := exportrec_level m self b;
+        (a2, b2)
+      )
+  )
+
+// implicit.cpp:37-42
+let exportrec_level_args : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m self kind a b -> match decide_bool (kind = l_param) with
+    | true -> (
+      let nnames := ld32 m (gv_g + store_nnames);
+      match a < nnames with
+        | true -> (a, b)
+        | false -> (
+          let e := decline m "fresh parameter name";
+          fail e
+        )
+    )
+    | false -> exportrec_level_children m self kind a b
+
+// implicit.cpp:35-47
+let exportrec_level_new : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let s := ld64 m (self + exportrec_s);
+    let lv := s + rstore_lv;
+    let e := vec_at m (lv + levels_v) lent_sizeof l;
+    let a0 := ld32 m (e + lent_a);
+    let b0 := ld32 m (e + lent_b);
+    let kind := ld32 m (e + lent_kind);
+    let (a, b) := exportrec_level_args m self kind a0 b0;
+    let nlevels := ld32 m (self + exportrec_nlevels);
+    let cap := ld32 m (gv_g + store_level_cap);
+    (match decide_bool (nlevels = cap) with
+      | false -> ()
+      | true -> (
+        let why := decline m "level table full";
+        fail why
+      ));
+    let levels := ld64 m (gv_g + store_levels);
+    let at := levels + u64 nlevels * levelent_sizeof;
+    st32 m (at + levelent_kind) kind;
+    st32 m (at + levelent_a) a;
+    st32 m (at + levelent_b) b;
+    let param := levels_has_param m lv l;
+    let flags := ld64 m (gv_g + store_level_flags);
+    stb m (flags + u64 nlevels) param;
+    vec_set32 m (self + exportrec_levels) l (nlevels + 1);
+    st32 m (self + exportrec_nlevels) (nlevels + 1);
+    nlevels
+  )
+
+// u32 ExportRec::level(Lv l)  (implicit.cpp:32)
+let {pub} exportrec_level : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let known := vec_get32 m (self + exportrec_levels) l;
+    match known with
+      | 0 -> (
+        stack_enter m;
+        let r := exportrec_level_new m self l;
+        stack_leave m;
+        r
+      )
+      | _ -> known - 1
+  )
+
+// u64 ExportRec::reads(u32 id)  (implicit.cpp:50)
+let {pub} exportrec_reads : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m id -> (
+    let r := rows_at m (gv_g + store_nodes) (u64 id);
+    let hi := ld32 m (r + row_hi);
+    (match decide_bool ((hi & hi_more) = 0) with
+      | true -> ()
+      | false -> (
+        let e := decline m "wide recursor";
+        fail e
+      ));
+    let w := ld32 m (r + row_w);
+    let sup := node_sup m w;
+    let hi2 := ld32 m (r + row_hi);
+    u64 (sup & (sup_ovf - 1)) | (u64 hi2 << (sup_bits & 63))
+  )
+
+// r.field = row(child)
+let exportrec_row_child : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self field child -> (
+    let at := exportrec_row m self child;
+    st32 m field at;
+    at
+  )
+
+// if (x.a >= G.nnames) decline(..)
+let exportrec_name_known : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m name -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    name < nnames
+  )
+
+// case T_BVAR (implicit.cpp:64-67)
+let exportrec_row_bvar : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m a -> match a < sup_known with
+    | true -> (
+      let one : u64 := 1;
+      one << (a & 63)
+    )
+    | false -> (
+      let e := decline m "wide recursor";
+      fail e
+    )
+
+// for (u32 j = 1; j <= gl[0]; j++) gl[j] = level(us[j]);
+let exportrec_row_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self us gl j -> (
+    let n := ld32 m gl;
+    match n < j with
+      | true -> ()
+      | false -> (
+        let u := ld32 m (us + u64 j * 4);
+        let l := exportrec_level m self u;
+        st32 m (gl + u64 j * 4) l;
+        exportrec_row_levels m self us gl (j + 1)
+      )
+  )
+
+// case T_CONST (implicit.cpp:69-78)
+let exportrec_row_const : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self e x r -> (
+    let a := ld32 m (x + node_a);
+    let known := exportrec_name_known m a;
+    (match known with
+      | true -> ()
+      | false -> (
+        let why := decline m "fresh constant name";
+        fail why
+      ));
+    let s := ld64 m (self + exportrec_s);
+    let us := rstore_const_lvls m s e;
+    let n := ld32 m us;
+    let gl := arena_alloc m gv_lists (4 * u64 (n + 1));
+    st32 m gl n;
+    exportrec_row_levels m self us gl 1;
+    st32 m (r + row_b) (u32 (gl & 0xffffffff));
+    st32 m (r + row_c) (u32 ((gl >> 32) & 0xffffffff))
+  )
+
+// case T_APP, T_LAM, T_PI (implicit.cpp:79-83)
+let exportrec_row_pair : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self t x r -> (
+    let xa := ld32 m (x + node_a);
+    let ra := exportrec_row_child m self (r + row_a) xa;
+    let xb := ld32 m (x + node_b);
+    let rb := exportrec_row_child m self (r + row_b) xb;
+    let ma := exportrec_reads m ra;
+    let mb := exportrec_reads m rb;
+    match decide_bool (t = t_app) with
+      | true -> (ma | mb)
+      | false -> (ma | (mb >> 1))
+  )
+
+// case T_LET (implicit.cpp:84-89)
+let exportrec_row_let : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self x r -> (
+    let xa := ld32 m (x + node_a);
+    let ra := exportrec_row_child m self (r + row_a) xa;
+    let xb := ld32 m (x + node_b);
+    let rb := exportrec_row_child m self (r + row_b) xb;
+    let xc := ld32 m (x + node_c);
+    let rc := exportrec_row_child m self (r + row_c) xc;
+    let ma := exportrec_reads m ra;
+    let mb := exportrec_reads m rb;
+    let mc := exportrec_reads m rc;
+    ma | mb | (mc >> 1)
+  )
+
+// case T_PROJ (implicit.cpp:90-95)
+let exportrec_row_proj : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self x r -> (
+    let a := ld32 m (x + node_a);
+    let known := exportrec_name_known m a;
+    (match known with
+      | true -> ()
+      | false -> (
+        let why := decline m "fresh projection name";
+        fail why
+      ));
+    let xb := ld32 m (x + node_b);
+    st32 m (r + row_b) xb;
+    let xc := ld32 m (x + node_c);
+    let rc := exportrec_row_child m self (r + row_c) xc;
+    exportrec_reads m rc
+  )
+
+// the switch (implicit.cpp:63-97): fills r, gives the variables read
+let exportrec_row_switch : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e t x r -> match t with
+    | 0 -> (   // T_BVAR
+      let a := ld32 m (x + node_a);
+      exportrec_row_bvar m a
+    )
+    | 1 -> (   // T_SORT
+      let a := ld32 m (x + node_a);
+      let l := exportrec_level m self a;
+      st32 m (r + row_a) l;
+      0
+    )
+    | 2 -> (   // T_CONST
+      exportrec_row_const m self e x r;
+      0
+    )
+    | 3 -> exportrec_row_pair m self t x r   // T_APP
+    | 4 -> exportrec_row_pair m self t x r   // T_LAM
+    | 5 -> exportrec_row_pair m self t x r   // T_PI
+    | 6 -> exportrec_row_let m self x r   // T_LET
+    | 7 -> exportrec_row_proj m self x r   // T_PROJ
+    | _ -> (
+      let why := decline m "unsupported term in a generated recursor";
+      fail why
+    )
+
+// implicit.cpp:98-104: the row goes into the store
+let exportrec_row_add : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e r mask -> (
+    let nnodes := ld32 m (self + exportrec_nnodes);
+    let cap := ld32 m (gv_g + store_node_cap);
+    (match decide_bool (nnodes = cap) with
+      | false -> ()
+      | true -> (
+        let why := decline m "expression table full";
+        fail why
+      ));
+    let hi := u32 ((mask >> (sup_bits & 63)) & 0xffffffff);
+    st32 m (r + row_hi) hi;
+    let low := u32 (mask & 0xffffffff) & (sup_ovf - 1);
+    let ovf := match hi with
+      | 0 -> u32 0
+      | _ -> sup_ovf;
+    let w := ld32 m (r + row_w);
+    st32 m (r + row_w) (w | ((low | ovf) << (sup_shift & 31)));
+    st32 m (self + exportrec_nnodes) (nnodes + 1);
+    let at := row_at m nnodes;
+    let dst := rows_at m (gv_g + store_nodes) (u64 at);
+    memcpy m dst r row_sizeof;
+    vec_set32 m (self + exportrec_rows) e (at + 1);
+    at
+  )
+
+// implicit.cpp:59-104
+let exportrec_row_new : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let top := stack_top m;
+    let s := ld64 m (self + exportrec_s);
+    let x := vec_at m (s + rstore_n) node_sizeof e;
+    let w := ld32 m (x + node_w);
+    let t := node_tag m w;
+    let r := stack_alloc m row_sizeof;
+    st32 m (r + row_w) (t | f_ready | (w & (f_lparam | f_x)));
+    let xa := ld32 m (x + node_a);
+    st32 m (r + row_a) xa;
+    st32 m (r + row_b) 0;
+    st32 m (r + row_c) 0;
+    st32 m (r + row_hi) 0;
+    st32 m (r + row_rep) 0;
+    let mask := exportrec_row_switch m self e t x r;
+    let at := exportrec_row_add m self e r mask;
+    stack_release m top;
+    at
+  )
+
+// u32 ExportRec::row(E e)  (implicit.cpp:56)
+let {pub} exportrec_row : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let known := vec_get32 m (self + exportrec_rows) e;
+    match known with
+      | 0 -> (
+        stack_enter m;
+        let r := exportrec_row_new m self e;
+        stack_leave m;
+        r
+      )
+      | _ -> known - 1
+  )
+
+// implicit.cpp:112-115
+let exportrec_recursor_params : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d q params i -> (
+    let nlp := ld32 m (q + decl_nlp);
+    match i < nlp with
+      | false -> ()
+      | true -> (
+        let lps := ld64 m (d + decl_lps);
+        let p := ld32 m (lps + u64 i * 4);
+        st32 m (params + u64 i * 4) p;
+        let nnames := ld32 m (gv_g + store_nnames);
+        (match p < nnames with
+          | true -> ()
+          | false -> (
+            let why := decline m "fresh level name";
+            fail why
+          ));
+        exportrec_recursor_params m d q params (i + 1)
+      )
+  )
+
+// for (size_t j = rules + 3; j < n; j += 3) ext[j] = row(src[j]);
+let exportrec_recursor_rules : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self src ext j n -> match j < n with
+    | false -> ()
+    | true -> (
+      let rhs := ld32 m (src + j * 4);
+      let at := exportrec_row m self rhs;
+      st32 m (ext + j * 4) at;
+      exportrec_recursor_rules m self src ext (j + 3) n
+    )
+
+// Decl ExportRec::recursor(u32 task, const Decl* d)  (implicit.cpp:107)
+// ret is where the result goes, a Decl
+let {pub} exportrec_recursor : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self task d ret -> (
+    let top := stack_top m;
+    let q := stack_alloc m decl_sizeof;
+    memcpy m q d decl_sizeof;
+    st32 m (q + decl_task) task;
+    let dtype := ld32 m (d + decl_type);
+    let ty := exportrec_row m self dtype;
+    st32 m (q + decl_type) ty;
+    let nlp := ld32 m (q + decl_nlp);
+    let params := match nlp with
+      | 0 -> 0
+      | _ -> arena_alloc m gv_lists (4 * u64 nlp);
+    exportrec_recursor_params m d q params 0;
+    st64 m (q + decl_lps) params;
+    let src := ld64 m (d + decl_ext);
+    let nall := ld32 m src;
+    let rules := 1 + nall;
+    let nrules := ld32 m (src + u64 rules * 4);
+    let n := u64 (rules + 1) + 3 * u64 nrules;
+    let ext := arena_alloc m gv_lists (4 * n);
+    memcpy m ext src (n * 4);
+    exportrec_recursor_rules m self src ext (u64 (rules + 3)) n;
+    st64 m (q + decl_ext) ext;
+    memcpy m ret q decl_sizeof;
+    stack_release m top
+  )
+
+// does the record i lack its recursor? (implicit.cpp:134-139)
+let supply_missing_one : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m missing i -> (
+    let tasks := ld64 m (gv_g + store_tasks);
+    let t := tasks + u64 i * task_sizeof;
+    let kind := ld8 m (t + task_kind);
+    let ntypes := ld32 m (t + task_ntypes);
+    let nrecs := ld32 m (t + task_nrecs);
+    match true with
+      | _ when (kind = tk_induct) ∧ (ntypes = 1) ∧ (nrecs = 0) -> supply_missing_decl m missing i t
+      | _ -> ()
+  )
+
+// implicit.cpp:136-139
+let supply_missing_decl : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m missing i t -> (
+    let first := ld32 m (t + task_first);
+    let decls := ld64 m (gv_g + store_decls);
+    let d := decls + u64 first * decl_sizeof;
+    let safety := ld8 m (d + decl_safety);
+    let n3 := ld32 m (d + decl_n3);
+    match true with
+      | _ when (safety = safe) ∧ (n3 = 0) -> (
+        let ext := ld64 m (d + decl_ext);
+        let nall := ld32 m ext;
+        match nall with
+          | 1 -> supply_missing_name m missing i d
+          | _ -> ()
+      )
+      | _ -> ()
+  )
+
+// implicit.cpp:138-139
+let supply_missing_name : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m missing i d -> (
+    let dname := ld32 m (d + decl_name);
+    let rec_ := lit m "rec";
+    let name := find_name_str m dname rec_ 3;
+    match decide_bool (name = none_) with
+      | true -> ()
+      | false -> (
+        let decl_of_name := ld64 m (gv_g + store_decl_of_name);
+        let di := ld32 m (decl_of_name + u64 name * 4);
+        match decide_bool (di = none_) with
+          | false -> ()
+          | true -> (
+            let at := vec_new m missing missing_sizeof;
+            st32 m (at + missing_task) i;
+            st32 m (at + missing_name) name
+          )
+      )
+  )
+
+// the loop over the records (implicit.cpp:133-140)
+let supply_find_missing : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m missing i -> (
+    let ntasks := ld32 m (gv_g + store_ntasks);
+    match i < ntasks with
+      | false -> ()
+      | true -> (
+        supply_missing_one m missing i;
+        supply_find_missing m missing (i + 1)
+      )
+  )
+
+// the lambda of the first attempt (implicit.cpp:163-171); ok is at okp
+let supply_check_task : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k task okp -> (
+    let mark := try_begin m;
+    (match with attempt (rk_check_task m k task 0) with
+      | ok _ -> stb m okp true
+      | err (rejected _) -> ()
+      | err need_names -> ()
+      | err out_of_fuel -> ()
+      | err e -> fail e);
+    try_end m mark
+  )
+
+// const char* why = attempt(g_escape, ..the lambda above..)
+let supply_attempt_check : mut ram -> u64 -> u32 -> u64 -> u64 / clock, alloc, state, diverge, fail escape :=
+  | m k task okp -> (
+    let here := attempt_begin m g_escape;
+    let why := match with attempt (supply_check_task m k task okp) with
+      | ok _ -> 0
+      | err (left (w, why_)) when w = here -> why_
+      | err e -> fail e;
+    attempt_end m here;
+    why
+  )
+
+// the lambda of the second attempt (implicit.cpp:177)
+let supply_copy_body : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m copy task d -> (
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    let decls := ld64 m (gv_g + store_decls);
+    exportrec_recursor m copy task d (decls + u64 ndecls * decl_sizeof)
+  )
+
+// attempt(g_escape, [&] { G.decls[G.ndecls] = copy.recursor(m.task, d); })
+let supply_attempt_copy : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m copy task d -> (
+    let here := attempt_begin m g_escape;
+    let why := match with attempt (supply_copy_body m copy task d) with
+      | ok _ -> 0
+      | err (left (w, why_)) when w = here -> why_
+      | err e -> fail e;
+    attempt_end m here;
+    why
+  )
+
+// implicit.cpp:175-183
+let supply_copy : mut ram -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m k task name d -> (
+    let top := stack_top m;
+    let copy := stack_alloc m exportrec_sizeof;
+    let nnodes := ld32 m (gv_g + store_nnodes);
+    let nlevels := ld32 m (gv_g + store_nlevels);
+    exportrec_ctor m copy (k + rk_s) nnodes nlevels;
+    let mark := stack_alloc m arenamark_sizeof;
+    arena_mark m gv_lists mark;
+    let why := supply_attempt_copy m copy task d;
+    (match why with
+      | 0 -> supply_commit m copy name
+      | _ -> arena_release_to m gv_lists mark);
+    exportrec_dtor m copy;
+    stack_release m top
+  )
+
+// implicit.cpp:181-183
+let supply_commit : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m copy name -> (
+    let nnodes := ld32 m (copy + exportrec_nnodes);
+    st32 m (gv_g + store_nnodes) nnodes;
+    let nlevels := ld32 m (copy + exportrec_nlevels);
+    st32 m (gv_g + store_nlevels) nlevels;
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    st32 m (gv_g + store_ndecls) (ndecls + 1);
+    let decl_of_name := ld64 m (gv_g + store_decl_of_name);
+    st32 m (decl_of_name + u64 name * 4) ndecls
+  )
+
+// d = K.env->find(m.name) and what follows (implicit.cpp:173-183)
+let supply_found : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m k task name -> (
+    let env_ := ld64 m (k + rk_env);
+    let d := overlay_find m env_ name;
+    match d with
+      | 0 -> ()
+      | _ -> (
+        let kind := ld8 m (d + decl_kind);
+        match decide_bool (kind = dk_rec) with
+          | false -> ()
+          | true -> supply_copy m k task name d
+      )
+  )
+
+// one round of the loop over missing (implicit.cpp:161-183)
+let supply_one : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k task name -> (
+    st64 m (k + rk_fuel) 1000000;
+    let top := stack_top m;
+    let okp := stack_alloc m 1;
+    stb m okp false;
+    let why := supply_attempt_check m k task okp;
+    let ok_ := ldb m okp;
+    stack_release m top;
+    match why with
+      | 0 -> (match ok_ with
+        | true -> supply_found m k task name
+        | false -> ())
+      | _ -> ()
+  )
+
+// for (Missing m : missing)
+let supply_each : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k missing i -> (
+    let n := vec_len m missing;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let at := vec_at m missing missing_sizeof i;
+        let task := ld32 m (at + missing_task);
+        let name := ld32 m (at + missing_name);
+        supply_one m k task name;
+        supply_each m k missing (i + 1)
+      )
+  )
+
+// implicit.cpp:198-201: beside task i goes the next new record, if it is its
+let supply_place_new : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m t i j k -> (
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    match k < ndecls with
+      | false -> (j, k)
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let dk := decls + u64 k * decl_sizeof;
+        let task := ld32 m (dk + decl_task);
+        match decide_bool (task = i) with
+          | false -> (j, k)
+          | true -> (
+            memcpy m (decls + u64 j * decl_sizeof) dk decl_sizeof;
+            let nrecs := ld32 m (t + task_nrecs);
+            st32 m (t + task_nrecs) (nrecs + 1);
+            (j + 1, k + 1)
+          )
+      )
+  )
+
+// the loop over the records that puts them in place (implicit.cpp:192-202)
+let supply_place : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m original i j k -> (
+    let ntasks := ld32 m (gv_g + store_ntasks);
+    match i < ntasks with
+      | false -> ()
+      | true -> (
+        let tasks := ld64 m (gv_g + store_tasks);
+        let t := tasks + u64 i * task_sizeof;
+        let kind := ld8 m (t + task_kind);
+        let n := match decide_bool (kind = tk_decl) with
+          | true -> 1
+          | false -> supply_block_size m t;
+        let decls := ld64 m (gv_g + store_decls);
+        let first := ld32 m (t + task_first);
+        memcpy m (decls + u64 j * decl_sizeof) (original + u64 first * decl_sizeof) (u64 n * decl_sizeof);
+        st32 m (t + task_first) j;
+        let (j2, k2) := supply_place_new m t i (j + n) k;
+        supply_place m original (i + 1) j2 k2
+      )
+  )
+
+// t.ntypes + t.nctors + t.nrecs
+let supply_block_size : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m t -> (
+    let ntypes := ld32 m (t + task_ntypes);
+    let nctors := ld32 m (t + task_nctors);
+    let nrecs := ld32 m (t + task_nrecs);
+    ntypes + nctors + nrecs
+  )
+
+// for (u32 i = 0; i < G.ndecls; i++) G.decl_of_name[G.decls[i].name] = i;
+let supply_names : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i -> (
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    match i < ndecls with
+      | false -> ()
+      | true -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let name := ld32 m (decls + u64 i * decl_sizeof + decl_name);
+        let decl_of_name := ld64 m (gv_g + store_decl_of_name);
+        st32 m (decl_of_name + u64 name * 4) i;
+        supply_names m (i + 1)
+      )
+  )
+
+// implicit.cpp:187-204
+let supply_arrange : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m original first verbose -> (
+    // Put each new record beside its constructors. Even at the last block
+    // we cannot reach an appended record before its turn: j <= k throughout.
+    supply_place m original 0 0 first;
+    supply_names m 0;
+    match verbose with
+      | false -> ()
+      | true -> (
+        let ndecls := ld32 m (gv_g + store_ndecls);
+        let count := ndecls - first;
+        say m "supplied ${count} recursors\n"
+      )
+  )
+
+// implicit.cpp:143-204, when there is something to make
+let supply_make : mut ram -> u64 -> bool -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m missing quot_init verbose -> (
+    // Keep the reader's storage intact. While replaying, append the new
+    // declarations at the end so the next block can use them. For example,
+    // the type of a constructor of Decidable can need Bool.rec.
+    let first := ld32 m (gv_g + store_ndecls);
+    let nmissing := vec_len m missing;
+    let capacity := u64 first + u64 nmissing;
+    (match capacity < u64 none_ with
+      | true -> ()
+      | false -> (
+        let why := decline m "too many declarations";
+        fail why
+      ));
+    let original := ld64 m (gv_g + store_decls);
+    let decls := reserve_pages m (capacity * decl_sizeof) true;
+    st64 m (gv_g + store_decls) decls;
+    memcpy m decls original (u64 first * decl_sizeof);
+
+    let top := stack_top m;
+    let k := stack_alloc m rk_sizeof;
+    rk_ctor m k;
+    supply_kernel m k missing quot_init;
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    (match decide_bool (ndecls = first) with
+      | true -> ()
+      | false -> supply_arrange m original first verbose);
+    rk_dtor m k;
+    stack_release m top
+  )
+
+// implicit.cpp:154-186: the kernel k makes what it can
+let supply_kernel : mut ram -> u64 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m k missing quot_init -> (
+    rk_init m k;
+    stb m (k + rk_quot_init) quot_init;
+    let format := ld32 m (gv_g + store_format);
+    st32 m (k + rk_format) format;
+    // Unlike a worker, this kernel can import levels added after it starts.
+    let lv := k + rk_s + rstore_lv;
+    let imp := ld64 m (lv + levels_imp);
+    let nlevels := ld32 m (gv_g + store_nlevels);
+    release_pages m imp ((u64 nlevels + 1) * 4);
+    let level_cap := ld32 m (gv_g + store_level_cap);
+    let wide := reserve_pages m (u64 level_cap * 4) true;
+    st64 m (lv + levels_imp) wide;
+    supply_each m k missing 0;
+    arena_free_all m (k + rk_s + rstore_arena);
+    let imp2 := ld64 m (lv + levels_imp);
+    let level_cap2 := ld32 m (gv_g + store_level_cap);
+    release_pages m imp2 (u64 level_cap2 * 4)
+  )
+
+// if (!missing.n || has_cycle()) return;
+let supply_nothing_to_do : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m missing -> (
+    let n := vec_len m missing;
+    match n with
+      | 0 -> true
+      | _ -> has_cycle m
+  )
+
+// void supply_recursors(bool quot_init, bool verbose)  (implicit.cpp:129)
+let {pub} supply_recursors : mut ram -> bool -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m quot_init verbose -> (
+    let bare := ldb m (gv_g + store_bare_blocks);
+    match bare with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let missing := stack_alloc m vec_sizeof;
+        vec_ctor m missing;
+        supply_find_missing m missing 0;
+        let none_to_make := supply_nothing_to_do m missing;
+        (match none_to_make with
+          | true -> ()
+          | false -> supply_make m missing quot_init verbose);
+        vec_dtor m missing;
+        stack_release m top
+      )
+  )
+
+// Called once by main before anything else of implicit.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_lists : Arena  (implicit.cpp:11 lists)
+let {pub} implicit_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> arena_ctor m gv_lists 1048576   // Arena lists;  (block = 1 << 20)
+

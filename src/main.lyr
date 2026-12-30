@@ -1,0 +1,759 @@
+// Port of pluplu's main.cpp.
+//
+// There is no cpuid, getrusage or second thread here: cpuid gives zeros, the counts of
+// getrusage are zeros, and std::thread::hardware_concurrency() is 1.
+let env.package.base.(clock_rate, give_back_pages, lone_read, memory_counts, now_seconds)
+let env.package.check.(check_export, check_meanwhile)
+let env.package.const_base_h.(exit_decline)
+let env.package.const_fast_h.(type_, value)
+let env.package.const_store_h.(huge_file, large_file)
+let env.package.globals.(gv_g, gv_g_times, gv_processor_name)
+let env.package.lay_check_h.(
+  checkoptions_only, checkoptions_sizeof, checkoptions_stack_bytes, checkoptions_threads,
+  checkoptions_verbose,
+)
+let env.package.lay_ref_h.(rk_s, rk_sizeof)
+let env.package.lay_store_h.(
+  decl_ext, decl_flags, decl_kind, decl_n1, decl_n2, decl_n3, decl_n4, decl_nlp, decl_safety, decl_sizeof,
+  decl_task, decl_type, decl_value, memorycounts_given, memorycounts_reclaims, memorycounts_refused,
+  memorycounts_searches, memorycounts_sizeof, row_sizeof, store_decl_of_name, store_decls, store_nnodes,
+  store_nodes, store_ntasks, times_at_first, times_bytes, times_clock, times_disk, times_early,
+  times_free_at_first, times_from_disk, times_last_chunk, times_lone, times_looks, times_parse, times_read,
+  times_ready_at_first, times_room, times_rows, times_rows_large, times_there, times_when_read,
+)
+let env.package.machine.(
+  escape, i32_of_u32, i64_of_u64, ld32, ld64, ld8, ldb, lit, memset, out_f64, out_hex16, ram, say, say_cstr,
+  st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, stdout_, strcmp, strlen, tell,
+  u32_of_i32, xmalloc,
+)
+let env.package.prelude.(prelude_print_closure, prelude_print_pins)
+let env.package.reader_2.(find_name_path)
+let env.package.reader_3.(read_export, store_digest)
+let env.package.ref_dbg.(dbg_term)
+let env.package.ref_h.(rk_ctor)
+let env.package.ref_tc_1.(rk_begin_task, rk_init)
+let env.package.ref_term.(rstore_import)
+let env.std.(fs)
+let env.core.arith.(bits)
+let env.core.arith.(div)
+let env.core.bool.(bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(f64, i32, u8, u32, u64)
+
+// (double)x of a u64: the two exactly representable halves before the sum is rounded
+let main_f64 : u64 -> f64 :=
+  | x -> f64 (u32 (x >> 32)) * 4294967296.0 + f64 (u32 (x & 0xffffffff))
+
+// (double)bytes * 1e-6
+let main_millions : u64 -> f64 :=
+  | x -> main_f64 x * 0.000001
+
+// void cpuid(u32 leaf, u32 part, u32* to)  (main.cpp:10)
+// The instruction cannot be run: every leaf reads as zeros.
+let {pub} cpuid : mut ram -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m _ _ to -> (
+    st32 m to 0;
+    st32 m (to + 4) 0;
+    st32 m (to + 8) 0;
+    st32 m (to + 12) 0
+  )
+
+// for (u32 i = 0; i < 3 && last[0] >= 0x80000004u; i++)  (main.cpp:21)
+let processor_parts : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m last name i -> match i < 3 with
+    | false -> ()
+    | true -> (
+      let most := ld32 m last;
+      match most < 0x80000004 with
+        | true -> ()
+        | false -> (
+          cpuid m (0x80000002 + i) 0 (name + u64 i * 16);
+          processor_parts m last name (i + 1)
+        )
+    )
+
+// while (n && name[n - 1] == ' ') name[--n] = 0;  (main.cpp:24)
+let processor_trim : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | _ _ 0 -> ()
+  | m name n -> (
+    let c := ld8 m (name + (n - 1));
+    match c with
+      | 32 -> (
+        st8 m (name + (n - 1)) 0;
+        processor_trim m name (n - 1)
+      )
+      | _ -> ()
+  )
+
+// name + strspn(name, " ")
+let processor_skip : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let c := ld8 m p;
+    match c with
+      | 32 -> processor_skip m (p + 1)
+      | _ -> p
+  )
+
+// const char* processor()  (main.cpp:16)
+let {pub} processor : mut ram -> u64 / alloc, state, diverge, fail escape :=
+  | m -> (
+    let name := gv_processor_name;
+    let top := stack_top m;
+    let last := stack_alloc m 16;
+    cpuid m 0x80000000 0 last;
+    processor_parts m last name 0;
+    stack_release m top;
+    let n := strlen m name;
+    processor_trim m name n;
+    processor_skip m name
+  )
+
+// for (u32 i = 0; i < 8; i++)  (main.cpp:38-45)
+let tell_caches_from : mut ram -> u64 -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m r amd i -> match i < 8 with
+    | false -> ()
+    | true -> (
+      let leaf : u32 := match amd with
+        | true -> 0x8000001D
+        | false -> 4;
+      cpuid m leaf i r;
+      let r0 := ld32 m r;
+      let kind := r0 & 31;
+      match kind with
+        | 0 -> ()
+        | 2 -> tell_caches_from m r amd (i + 1)    // for instructions only
+        | _ -> (
+          let r1 := ld32 m (r + 4);
+          let r2 := ld32 m (r + 8);
+          let ways := u64 (r1 >> 22) + 1;
+          let parts := ((r1 >> 12) & 1023) + 1;
+          let line := (r1 & 4095) + 1;
+          let bytes := ways * u64 parts * u64 line * (u64 r2 + 1);
+          let level := (r0 >> 5) & 7;
+          let kb := bytes >> 10;
+          let shared := ((r0 >> 14) & 4095) + 1;
+          say m ", L${level} ${kb} KB for ${shared}";
+          tell_caches_from m r amd (i + 1)
+        )
+    )
+
+// void tell_caches()  (main.cpp:30)
+let {pub} tell_caches : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let r := stack_alloc m 16;
+    cpuid m 0 0 r;
+    let vendor := ld32 m (r + 4);
+    let amd : bool := match vendor with
+      | 0x68747541 -> true    // "Auth"
+      | _ -> false;
+    let last := ld32 m r;
+    cpuid m 0x80000000 0 r;
+    let most := ld32 m r;
+    let none_there := match amd with
+      | true -> most < 0x8000001D
+      | false -> last < 4;
+    (match none_there with
+      | true -> ()
+      | false -> tell_caches_from m r amd 0);
+    stack_release m top
+  )
+
+// const auto tell = [=](const char* when, const MemoryCounts& a, const MemoryCounts& b)  (main.cpp:76-81)
+let tell_times_counts : mut ram -> bool -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m counted when_ a b -> (
+    say m "; ";
+    say_cstr m when_;
+    say m ": CPU ";
+    out_f64 m stderr_ 0.0 2;    // b.user - a.user
+    say m " s and ";
+    out_f64 m stderr_ 0.0 2;    // b.system - a.system
+    say m " s in the system";
+    match counted with
+      | false -> ()
+      | true -> (
+        let given := tell_times_diff m a b memorycounts_given;
+        let refused := tell_times_diff m a b memorycounts_refused;
+        let searches := tell_times_diff m a b memorycounts_searches;
+        let reclaims := tell_times_diff m a b memorycounts_reclaims;
+        say m ", ${given} large pages given and ${refused} refused after ${searches} searches, ${reclaims} reclaims"
+      )
+  )
+
+// b.field - a.field
+let tell_times_diff : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a b off -> (
+    let x := ld64 m (b + off);
+    let y := ld64 m (a + off);
+    x - y
+  )
+
+// A lone read within 2 MB, and among all rows, which are on many more pages.  (main.cpp:84-90)
+let tell_times_lone : mut ram -> () / clock, alloc, state, diverge, fail escape :=
+  | m -> (
+    let t := gv_g_times;
+    let nnodes := ld32 m (gv_g + store_nnodes);
+    let lines := (u64 nnodes * row_sizeof) >> 6;
+    let some_ : u64 := 32768;    // 1 << 15
+    let bytes := ld64 m (t + times_bytes);
+    match true with
+      | _ when (huge_file ≤ bytes) ∧ (2 * some_ < lines) ∧ ((lines >> 32) ≤ 0) -> (
+        // g++ takes the arguments of the call from right to left
+        let rate := clock_rate m;
+        let p := ld64 m (gv_g + store_nodes);
+        let far := lone_read m p lines;
+        let p2 := ld64 m (gv_g + store_nodes);
+        let near := lone_read m (p2 + (((lines >> 1) >> 15) << 15) * 64) some_;
+        say m "; a lone read takes ";
+        out_f64 m stderr_ near 0;
+        say m " and ";
+        out_f64 m stderr_ far 0;
+        say m " ns, clock ";
+        out_f64 m stderr_ rate 2;
+        say m " GHz";
+        let lone := ld64 m (t + times_lone);
+        match lone with
+          | 0 -> ()
+          | _ -> (
+            say m "; ";
+            out_f64 m stderr_ (bits.f64 lone) 0;
+            say m " ns and ";
+            let speed := ld64 m (t + times_clock);
+            out_f64 m stderr_ (bits.f64 speed) 2;
+            say m " GHz while all threads were at work"
+          )
+      )
+      | _ -> ()
+  )
+
+// How memory was, and what it took to get more.  (main.cpp:71-91)
+let tell_times_memory : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m now -> (
+    let t := gv_g_times;
+    let free_at_first := ld64 m (t + times_free_at_first);
+    let counted : bool := match free_at_first with    // other systems do not say
+      | 0 -> false
+      | _ -> true;
+    (match counted with
+      | true -> (
+        say m "; at first ";
+        out_f64 m stderr_ (main_millions free_at_first) 0;
+        let ready_ := ld64 m (t + times_ready_at_first);
+        let ready := i64_of_u64 ready_;
+        say m " MB of memory were free and ${ready} large pages ready"
+      )
+      | false -> ());
+    let looks := ld32 m (t + times_looks);
+    (match looks with
+      | 0 -> ()
+      | _ -> (
+        let there := ld32 m (t + times_there);
+        say m ", and ${there} of ${looks} places in the file in memory"
+      ));
+    say m "; large pages wanted for ";
+    let rows_large := ld64 m (t + times_rows_large);
+    out_f64 m stderr_ (main_millions rows_large) 0;
+    say m " of ";
+    let rows := ld64 m (t + times_rows);
+    out_f64 m stderr_ (main_millions rows) 0;
+    say m " MB of rows";
+    let reading := lit m "reading";
+    tell_times_counts m counted reading (t + times_at_first) (t + times_when_read);
+    let after := lit m "afterwards";
+    tell_times_counts m counted after (t + times_when_read) now;
+    tell_times_lone m;
+    say m "\n"
+  )
+
+// the line up to the CPU time  (main.cpp:59-70); getrusage gives zeros
+let tell_times_line : mut ram -> i32 -> u64 -> f64 -> f64 -> () / alloc, state, diverge, fail escape :=
+  | m threads name begun finished -> (
+    let t := gv_g_times;
+    say m "pluplu: ";
+    let bytes := ld64 m (t + times_bytes);
+    out_f64 m stderr_ (main_millions bytes) 0;
+    say m " MB from ";
+    let from_disk := ldb m (t + times_from_disk);
+    (match from_disk with
+      | true -> say m "the disk"
+      | false -> say m "memory");
+    say m ", ${threads} threads";
+    let first := ld8 m name;
+    (match first with
+      | 0 -> ()
+      | _ -> say m " on ");
+    say_cstr m name;
+    tell_caches m;
+    say m "; ";
+    (match from_disk with
+      | true -> (
+        say m "last chunk after ";
+        let measured_last_chunk := ld64 m (gv_g_times + times_last_chunk);
+        out_f64 m stderr_ (bits.f64 measured_last_chunk - begun) 3;
+        say m " s, "
+      )
+      | false -> ());
+    say m "read after ";
+    let measured_read := ld64 m (gv_g_times + times_read);
+    out_f64 m stderr_ (bits.f64 measured_read - begun) 3;
+    say m " s, ";
+    (match from_disk with
+      | true -> (
+        let early := ld64 m (t + times_early);
+        let ntasks := ld32 m (gv_g + store_ntasks);
+        say m "${early} of ${ntasks} records checked by then, "
+      )
+      | false -> ());
+    say m "all done after ";
+    out_f64 m stderr_ (finished - begun) 3;
+    say m " s; ";
+    match from_disk with
+      | true -> tell_times_waits m
+      | false -> ()
+  )
+
+let tell_times_waits : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    say m "waited ";
+    let measured_disk := ld64 m (gv_g_times + times_disk);
+    out_f64 m stderr_ (bits.f64 measured_disk) 3;
+    say m " s for the disk and ";
+    let measured_room := ld64 m (gv_g_times + times_room);
+    out_f64 m stderr_ (bits.f64 measured_room) 3;
+    say m " s for room and parsed for ";
+    let measured_parse := ld64 m (gv_g_times + times_parse);
+    out_f64 m stderr_ (bits.f64 measured_parse) 3;
+    say m " s, all threads together; "
+  )
+
+// void tell_times(double begun, int threads)  (main.cpp:51)
+let {pub} tell_times : mut ram -> f64 -> i32 -> () / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m begun threads -> (
+    let bytes := ld64 m (gv_g_times + times_bytes);
+    match bytes < large_file with
+      | true -> ()
+      | false -> (
+        let finished := now_seconds m;
+        let top := stack_top m;
+        let now := stack_alloc m memorycounts_sizeof;
+        memory_counts m now;
+        let name := processor m;
+        tell_times_line m threads name begun finished;
+        say m "CPU ";
+        out_f64 m stderr_ 0.0 2;
+        say m " s and ";
+        out_f64 m stderr_ 0.0 2;
+        say m " s in the system, 0 page faults, 0 waits, 0 preemptions";
+        tell_times_memory m now;
+        stack_release m top
+      )
+  )
+
+// ---- main
+
+// the locals of main that the loop over the arguments changes
+let main_path : u64 := 0
+let main_only : u64 := 8
+let main_print_pins : u64 := 16
+let main_print_closure : u64 := 24
+let main_show : u64 := 32
+let main_stack_mb : u64 := 40
+let main_threads : u64 := 48
+let main_verbose : u64 := 52
+let main_read_only : u64 := 53
+let main_digest : u64 := 54
+let main_locals_sizeof : u64 := 56
+
+// isspace in the C locale
+let strtol_space : u8 -> bool :=
+  | 32 -> true
+  | c when (8 < c) ∧ (c < 14) -> true
+  | _ -> false
+
+let strtol_blanks : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m p -> (
+    let c := ld8 m p;
+    match strtol_space c with
+      | true -> strtol_blanks m (p + 1)
+      | false -> p
+  )
+
+// the magnitude of the digits at p, at most `most`
+let strtol_digits : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m p most acc -> (
+    let c := ld8 m p;
+    match true with
+      | _ when (47 < c) ∧ (c < 58) -> (
+        let d := u64 (c - 48);
+        let next_ := match div (most - d) 10 < acc with
+          | true -> most
+          | false -> acc * 10 + d;
+        strtol_digits m (p + 1) most next_
+      )
+      | _ -> acc
+  )
+
+// strtol(s, nullptr, 10), the bits of the long
+let main_strtol : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m s -> (
+    let p := strtol_blanks m s;
+    let c := ld8 m p;
+    match c with
+      | 45 -> (
+        let v := strtol_digits m (p + 1) 0x8000000000000000 0;
+        0 - v
+      )
+      | 43 -> strtol_digits m (p + 1) 0x7fffffffffffffff 0
+      | _ -> strtol_digits m p 0x7fffffffffffffff 0
+  )
+
+// !strcmp(a, text)
+let main_is : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a text -> (
+    let c := strcmp m a text;
+    match c with
+      | 0 -> true
+      | _ -> false
+  )
+
+// which of the conditions of main.cpp:107-115 holds first; 0 none. has: i + 1 < argc
+let {pub} main_option : mut ram -> u64 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m a has -> (
+    let s1 := lit m "-j";
+    let j := main_is m a s1;
+    let s2 := lit m "-v";
+    let v := main_is m a s2;
+    let s3 := lit m "--read-only";
+    let ro := main_is m a s3;
+    let s4 := lit m "--digest";
+    let dg := main_is m a s4;
+    let s5 := lit m "--only";
+    let on := main_is m a s5;
+    let s6 := lit m "--stack-mb";
+    let sm := main_is m a s6;
+    let s7 := lit m "--print-pins";
+    let pp := main_is m a s7;
+    let s8 := lit m "--print-closure";
+    let pc := main_is m a s8;
+    let s9 := lit m "--show";
+    let sh := main_is m a s9;
+    match true with
+      | _ when j ∧ has -> 1
+      | _ when v -> 2
+      | _ when ro -> 3
+      | _ when dg -> 4
+      | _ when on ∧ has -> 5
+      | _ when sm ∧ has -> 6
+      | _ when pp ∧ has -> 7
+      | _ when pc ∧ has -> 8
+      | _ when sh ∧ has -> 9
+      | _ -> 0
+  )
+
+// atoi(s)
+let main_atoi : mut ram -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m s -> (
+    let v := main_strtol m s;
+    i32_of_u32 (u32 (v & 0xffffffff))
+  )
+
+// an option that takes the argument after it, at argv[i + 1]
+let main_value : mut ram -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m 1 value l -> (
+    let n := main_atoi m value;
+    let bits_ := u32_of_i32 n;
+    st32 m (l + main_threads) bits_
+  )
+  | m 5 value l -> st64 m (l + main_only) value
+  | m 6 value l -> (
+    let n := main_strtol m value;
+    st64 m (l + main_stack_mb) n
+  )
+  | m 7 value l -> st64 m (l + main_print_pins) value
+  | m 8 value l -> st64 m (l + main_print_closure) value
+  | m _ value l -> st64 m (l + main_show) value
+
+// for (int i = 1; i < argc; i++)  (main.cpp:106-118); false after the usage line
+let main_args : mut ram -> u32 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m argc argv l i -> match i < argc with
+    | false -> true
+    | true -> (
+      let a := ld64 m (argv + u64 i * 8);
+      let has := (i + 1) < argc;
+      let which := main_option m a has;
+      match which with
+        | 0 -> (
+          let c := ld8 m a;
+          match c with
+            | 45 -> (
+              say m "usage: pluplu [-j N] [-v] FILE\n";
+              false
+            )
+            | _ -> (
+              st64 m (l + main_path) a;
+              main_args m argc argv l (i + 1)
+            )
+        )
+        | 2 -> (
+          stb m (l + main_verbose) true;
+          main_args m argc argv l (i + 1)
+        )
+        | 3 -> (
+          stb m (l + main_read_only) true;
+          main_args m argc argv l (i + 1)
+        )
+        | 4 -> (
+          stb m (l + main_digest) true;
+          main_args m argc argv l (i + 1)
+        )
+        | _ -> (
+          let value := ld64 m (argv + u64 (i + 1) * 8);
+          main_value m which value l;
+          main_args m argc argv l (i + 2)
+        )
+    )
+
+// for (u32 i = 0; i < rules[0]; i++)  (main.cpp:142)
+let main_show_rules : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k rules i -> (
+    let n := ld32 m rules;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let label := lit m "rule";
+        let rhs := ld32 m (rules + u64 (3 + 3 * i) * 4);
+        let e := rstore_import m (k + rk_s) rhs;
+        dbg_term m (k + rk_s) label e;
+        main_show_rules m k rules (i + 1)
+      )
+  )
+
+// Debugging: a declaration's type, value and rules.  (main.cpp:137-143)
+let main_show_decl : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k d -> (
+    let kind := ld8 m (d + decl_kind);
+    let safety := ld8 m (d + decl_safety);
+    let nlp := ld32 m (d + decl_nlp);
+    let n1 := ld32 m (d + decl_n1);
+    let n2 := ld32 m (d + decl_n2);
+    let n3 := ld32 m (d + decl_n3);
+    let n4 := ld32 m (d + decl_n4);
+    let flags := ld8 m (d + decl_flags);
+    let task := ld32 m (d + decl_task);
+    say m "kind ${kind} safety ${safety} nlp ${nlp} n1..n4 ${n1} ${n2} ${n3} ${n4} flags ${flags} task ${task}\n";
+    let type_label := lit m "type";
+    let type_ := ld32 m (d + decl_type);
+    let te := rstore_import m (k + rk_s) type_;
+    dbg_term m (k + rk_s) type_label te;
+    let value := ld32 m (d + decl_value);
+    (match value with
+      | 0xFFFFFFFF -> ()
+      | _ -> (
+        let value_label := lit m "value";
+        let ve := rstore_import m (k + rk_s) value;
+        dbg_term m (k + rk_s) value_label ve
+      ));
+    match kind with
+      | 7 -> (    // DK_REC
+        let ext := ld64 m (d + decl_ext);
+        let nall := ld32 m ext;
+        let rules := ext + 4 + u64 nall * 4;
+        main_show_rules m k rules 0
+      )
+      | _ -> ()
+  )
+
+// if (show) { ... }  (main.cpp:129-145)
+let main_show_name : mut ram -> u64 -> i32 / clock, alloc, state, diverge, fail escape :=
+  | m show -> (
+    let name := find_name_path m show;
+    let at := match name with
+      | 0xFFFFFFFF -> 0xFFFFFFFF
+      | _ -> (
+        let of_name := ld64 m (gv_g + store_decl_of_name);
+        ld32 m (of_name + u64 name * 4)
+      );
+    match at with
+      | 0xFFFFFFFF -> (
+        say m "no declaration ";
+        say_cstr m show;
+        say m "\n";
+        i32_of_u32 exit_decline
+      )
+      | _ -> (
+        let decls := ld64 m (gv_g + store_decls);
+        let d := decls + u64 at * decl_sizeof;
+        let k := xmalloc m rk_sizeof;
+        memset m k 0 rk_sizeof;
+        rk_ctor m k;
+        rk_init m k;
+        rk_begin_task m k 0xFFFFFFFF false;
+        main_show_decl m k d;
+        0
+      )
+  )
+
+// printf("%016llx %016llx\n", d[0], d[1]) of the digest  (main.cpp:155-160)
+let main_digest_tell : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let d := stack_alloc m 16;
+    store_digest m d;
+    let d0 := ld64 m d;
+    out_hex16 m stdout_ d0;
+    tell m " ";
+    let d1 := ld64 m (d + 8);
+    out_hex16 m stdout_ d1;
+    tell m "\n";
+    stack_release m top
+  )
+
+// the check, its report, and the giving back of the pages  (main.cpp:162-172)
+let main_check : mut ram -> u64 -> bool -> f64 -> i32 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m opt verbose begun threads -> (
+    let t0 := now_seconds m;
+    let rc := check_export m opt;
+    (match verbose with
+      | true -> (
+        let now := now_seconds m;
+        say m "check ";
+        out_f64 m stderr_ (now - t0) 3;
+        say m "s: ";
+        match rc with
+          | 0 -> say m "accepted\n"
+          | 1 -> say m "rejected\n"
+          | _ -> say m "declined\n"
+      )
+      | false -> ());
+    tell_times m begun threads;
+    let many : u64 := 268435456;    // 256 << 20 (not PLU_DEBUG)
+    let rows := ld64 m (gv_g_times + times_rows);
+    let rows_large := ld64 m (gv_g_times + times_rows_large);
+    (match many ≤ (rows - rows_large) with
+      | true -> (
+        let p := ld64 m (gv_g + store_nodes);
+        let nnodes := ld32 m (gv_g + store_nnodes);
+        give_back_pages m p (u64 nnodes * row_sizeof) threads
+      )
+      | false -> ());
+    rc
+  )
+
+// the modes after the export is read  (main.cpp:129-161)
+let main_after : mut ram -> u64 -> u64 -> f64 -> i32 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m l opt begun threads -> (
+    let show := ld64 m (l + main_show);
+    let print_closure := ld64 m (l + main_print_closure);
+    let print_pins := ld64 m (l + main_print_pins);
+    let digest := ldb m (l + main_digest);
+    let read_only := ldb m (l + main_read_only);
+    let verbose := ldb m (l + main_verbose);
+    match true with
+      | _ when 0 < show -> main_show_name m show
+      | _ when 0 < print_closure -> (
+        prelude_print_closure m print_closure;
+        0
+      )
+      | _ when 0 < print_pins -> (
+        // Fingerprints of this export's built-in definitions, for src/pins.inc.
+        prelude_print_pins m print_pins;
+        0
+      )
+      | _ when digest -> (
+        main_digest_tell m;
+        0
+      )
+      | _ when read_only -> 0
+      | _ -> main_check m opt verbose begun threads
+  )
+
+// from if (!path) on  (main.cpp:119-172)
+let main_run : mut ram -> u64 -> f64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m l begun -> (
+    let path := ld64 m (l + main_path);
+    match path with
+      | 0 -> (
+        say m "usage: pluplu [-j N] [-v] FILE\n";
+        i32_of_u32 exit_decline
+      )
+      | _ -> main_read m l path begun
+  )
+
+// check = !show && !print_closure && !print_pins && !digest && !read_only  (main.cpp:126)
+let main_checks : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m l -> (
+    let show := ld64 m (l + main_show);
+    let print_closure := ld64 m (l + main_print_closure);
+    let print_pins := ld64 m (l + main_print_pins);
+    let digest := ldb m (l + main_digest);
+    let read_only := ldb m (l + main_read_only);
+    match true with
+      | _ when 0 < show -> false
+      | _ when 0 < print_closure -> false
+      | _ when 0 < print_pins -> false
+      | _ when digest -> false
+      | _ when read_only -> false
+      | _ -> true
+  )
+
+// (main.cpp:120-128)
+let main_read : mut ram -> u64 -> u64 -> f64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m l path begun -> (
+    let asked := i32_of_u32 (ld32 m (l + main_threads));
+    let threads : i32 := match asked < 1 with
+      | true -> 1
+      | false -> asked;
+    let verbose := ldb m (l + main_verbose);
+    let stack_mb := ld64 m (l + main_stack_mb);
+    let only := ld64 m (l + main_only);
+    let top := stack_top m;
+    let opt := stack_alloc m checkoptions_sizeof;
+    memset m opt 0 checkoptions_sizeof;
+    let bits_ := u32_of_i32 threads;
+    st32 m (opt + checkoptions_threads) bits_;
+    stb m (opt + checkoptions_verbose) verbose;
+    st64 m (opt + checkoptions_stack_bytes) (stack_mb << 20);
+    st64 m (opt + checkoptions_only) only;
+    let check := main_checks m l;
+    let meanwhile := match check with
+      | true -> check_meanwhile m opt
+      | false -> 0;
+    let read_rc := read_export m path threads verbose meanwhile;
+    let rc := match read_rc with
+      | 0 -> main_after m l opt begun threads
+      | _ -> read_rc;
+    stack_release m top;
+    rc
+  )
+
+// int main(int argc, char** argv)  (main.cpp:94)
+// argv is the address of argc addresses of C strings, as in C. The result is the
+// status of the process (a `return` of C++ main); _exit is `fail (quit code)`.
+// The entry of the Lyren program (not this module) puts the arguments and the
+// file into the memory, calls the *_init functions, then this.
+let {pub} plu_main : mut ram -> i32 -> u64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m argc argv -> (
+    let begun := now_seconds m;
+    let top := stack_top m;
+    let l := stack_alloc m main_locals_sizeof;
+    memset m l 0 main_locals_sizeof;    // the null pointers and false
+    st32 m (l + main_threads) 1;    // std::thread::hardware_concurrency()
+    st64 m (l + main_stack_mb) 1024;
+    let n := u32_of_i32 argc;
+    let good := main_args m n argv l 1;
+    let rc := match good with
+      | true -> main_run m l begun
+      | false -> i32_of_u32 exit_decline;
+    stack_release m top;
+    rc
+  )
+
+// Called once by main before anything else of main.cpp is used: the constructors of its
+// global objects, and the first values of its variables that do not start as zero.
+// The variables (notes/pluplu/globals.txt):
+//   gv_processor_name : char[49]  (main.cpp:17 processor()::name)
+// The name starts as all zeros: nothing to do.
+let {pub} main_init : mut ram -> () / alloc, state, diverge, fail escape :=
+  | _ -> ()
+

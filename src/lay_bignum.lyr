@@ -1,0 +1,7 @@
+// Offsets of the structs of pluplu's bignum.cpp, in bytes. Written by scripts/layouts.py.
+let env.core.num.(u64)
+
+// PowTen  (bignum.cpp:437)
+let {pub} powten_sizeof : u64 := 16
+let {pub} powten_d : u64 := 0    // u64*, 8
+let {pub} powten_n : u64 := 8    // size_t, 8

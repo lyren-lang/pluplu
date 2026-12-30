@@ -1,0 +1,137 @@
+let env.package.base.(base_init)
+let env.package.check.(check_init)
+let env.package.fast_h.(fast_h_init)
+let env.package.fast_info.(fast_info_init)
+let env.package.fast_tc.(fast_tc_init)
+let env.package.implicit.(implicit_init)
+let env.package.machine.(
+  bug, cstr, declined, escape, file_load, i32_of_u32, ld64, ld8, quit, ram, ram_new, st64, xmalloc,
+)
+let env.package.main.(main_init, main_option, plu_main)
+let env.package.options.(read_environment)
+let env.package.prelude.(prelude_init)
+let env.package.reader_1.(reader_init)
+let env.package.ref_dbg.(ref_dbg_init)
+let env.package.ref_decl.(ref_decl_init)
+let env.package.sha256.(sha256_init)
+let env.package.store_h.(store_h_init)
+let env.core.bool.(false, true)
+let env.core.option.(none, some)
+let env.core.text.(str, string)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u32, u64)
+let env.core.result.(err, ok)
+let env.std.(fs, vec)
+let env.std.host.(argument, exit, failure, success, write_error, write_output)
+
+let initialize : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    base_init m;
+    check_init m;
+    fast_h_init m;
+    fast_info_init m;
+    fast_tc_init m;
+    implicit_init m;
+    main_init m;
+    prelude_init m;
+    reader_init m;
+    ref_dbg_init m;
+    ref_decl_init m;
+    sha256_init m;
+    store_h_init m
+  )
+
+// host.argument starts at zero, C argv starts at one after the program name.
+let count_args : u32 -> u32 / io, alloc, diverge :=
+  | i -> match argument i with
+    | none -> i
+    | some _ -> count_args (i + 1)
+
+let copy_args : mut ram -> u64 -> u32 -> u32 -> () / io, alloc, state, diverge, fail escape :=
+  | m argv i n -> match i < n with
+    | false -> ()
+    | true -> match argument i with
+      | none -> fail (bug "missing argument")
+      | some a -> (
+        let p := cstr m (string.view a);
+        st64 m (argv + (u64 i + 1) * 8) p;
+        copy_args m argv (i + 1) n
+      )
+
+let input_index : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m argv i n path -> match i < n with
+    | false -> path
+    | true -> (
+      let a := ld64 m (argv + (u64 i + 1) * 8);
+      let opt := main_option m a ((i + 1) < n);
+      match opt with
+        | 0 -> (match ld8 m a with
+          | 45 -> n
+          | _ -> input_index m argv (i + 1) n i)
+        | 2 -> input_index m argv (i + 1) n path
+        | 3 -> input_index m argv (i + 1) n path
+        | 4 -> input_index m argv (i + 1) n path
+        | _ -> input_index m argv (i + 2) n path
+    )
+
+let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, diverge, log, fail escape :=
+  | m n -> (
+    initialize m;
+    read_environment m;
+    let argv := xmalloc m ((u64 n + 2) * 8);
+    let prog := cstr m "pluplu";
+    st64 m argv prog;
+    st64 m (argv + (u64 n + 1) * 8) 0;
+    copy_args m argv 0 n;
+    let idx := input_index m argv 0 n n;
+    (match argument idx with
+      | none -> ()
+      | some path -> match with attempt (fs.read_into path m.t) with
+        | ok (ok _) -> file_load m
+        | ok (err _) -> fail (declined "cannot read ${path}")
+        | err _ -> fail (declined "out of memory"));
+    let argc := i32_of_u32 (n + 1);
+    plu_main m argc argv
+  )
+
+let status : u32 -> exit :=
+  | 0 -> success
+  | 1 -> failure 1
+  | 2 -> failure 2
+  | 3 -> failure 3
+  | _ -> failure 134
+
+let execute : mut ram -> exit / clock, io, process, fs.read, alloc, state, diverge, log :=
+  | m -> (
+    let n := count_args 0;
+    let result_ := with attempt (drive m n);
+    let _ := write_output (vec.view m.o);
+    let _ := write_error (vec.view m.e);
+    match result_ with
+      | ok 0 -> success
+      | ok 1 -> failure 1
+      | ok 2 -> failure 2
+      | ok 3 -> failure 3
+      | ok _ -> failure 134
+      | err (quit code) -> status code
+      | err (declined s) -> (
+        let msg := "declined: ${s}\n";
+        let _ := write_error (str.bytes (string.view msg));
+        failure 2
+      )
+      | err (bug s) -> (
+        let msg := "internal error: ${s}\n";
+        let _ := write_error (str.bytes (string.view msg));
+        failure 134
+      )
+      | err _ -> failure 134
+  )
+
+let main : () -> exit / clock, io, process, fs.read, alloc, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      execute m
+    )
+    | err _ -> failure 2

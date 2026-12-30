@@ -1,0 +1,167 @@
+// Port of pluplu's level.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.base_h.(vec_at, vec_ctor, vec_dtor)
+let env.package.const_store_h.(l_param, l_succ)
+let env.package.globals.(gv_g)
+let env.package.lay_level_h.(
+  lent_a, lent_info, lent_kind, lent_sizeof, levels_gen, levels_imp, levels_imp_touched, levels_mask,
+  levels_names, levels_norm, levels_one, levels_sub_gen, levels_sub_n, levels_sub_names, levels_sub_val,
+  levels_sub_vals, levels_tab, levels_v, levels_zero, names_arena, names_loc, names_mask, names_tab,
+)
+let env.package.lay_store_h.(nameent_sizeof, store_names, store_nnames)
+let env.package.level.(levels_begin_subst, levels_mk, levels_subst, names_str_3)
+let env.package.machine.(escape, ld32, ld64, ram, st32, st64, strlen)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u32, u64)
+
+// void Names::Names()  (level.h:19)
+let {pub} names_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_ctor m (self + names_loc);
+    vec_ctor m (self + names_tab);
+    st32 m (self + names_mask) 0;
+    st64 m (self + names_arena) 0
+  )
+
+// void Names::~Names()  (level.h:19)
+let {pub} names_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_dtor m (self + names_tab);
+    vec_dtor m (self + names_loc)
+  )
+
+// const NameEnt* Names::ent(u32 id)  (level.h:25)
+let {pub} names_ent : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self id -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    match id < nnames with
+      | true -> (
+        let names := ld64 m (gv_g + store_names);
+        names + u64 id * nameent_sizeof
+      )
+      | false -> vec_at m (self + names_loc) nameent_sizeof (id - nnames)
+  )
+
+// u32 Names::str(u32 pre, const char* s)  (level.h:29)
+let {pub} names_str_2 : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pre s -> (
+    let n := strlen m s;
+    names_str_3 m self pre s n
+  )
+
+// void Levels::Levels()  (level.h:61)
+let {pub} levels_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_ctor m (self + levels_v);
+    vec_ctor m (self + levels_tab);
+    st32 m (self + levels_mask) 0;
+    st64 m (self + levels_names) 0;
+    st64 m (self + levels_imp) 0;
+    vec_ctor m (self + levels_imp_touched);
+    vec_ctor m (self + levels_norm);
+    vec_ctor m (self + levels_sub_gen);
+    vec_ctor m (self + levels_sub_val);
+    st32 m (self + levels_gen) 0;
+    st64 m (self + levels_sub_names) 0;
+    st64 m (self + levels_sub_vals) 0;
+    st32 m (self + levels_sub_n) 0;
+    st32 m (self + levels_zero) 0;
+    st32 m (self + levels_one) 1
+  )
+
+// void Levels::~Levels()  (level.h:61)
+let {pub} levels_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_dtor m (self + levels_sub_val);
+    vec_dtor m (self + levels_sub_gen);
+    vec_dtor m (self + levels_norm);
+    vec_dtor m (self + levels_imp_touched);
+    vec_dtor m (self + levels_tab);
+    vec_dtor m (self + levels_v)
+  )
+
+// u32 Levels::kind(Lv l)  (level.h:85)
+let {pub} levels_kind : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    ld32 m (e + lent_kind)
+  )
+
+// bool Levels::has_param(Lv l)  (level.h:86)
+let {pub} levels_has_param : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let info := ld32 m (e + lent_info);
+    decide_bool ((info & 1) = 1)
+  )
+
+// u32 Levels::depth(Lv l)  (level.h:87)
+let {pub} levels_depth : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let info := ld32 m (e + lent_info);
+    info >> 8
+  )
+
+// Lv Levels::succ(Lv a)  (level.h:90)
+let {pub} levels_succ : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self a -> levels_mk m self l_succ a 0
+
+// Lv Levels::param(u32 name)  (level.h:91)
+let {pub} levels_param : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name -> levels_mk m self l_param name 0
+
+// Lv Levels::base(Lv l)  (level.h:99)
+let {pub} levels_base : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    match decide_bool (kind = l_succ) with
+      | false -> l
+      | true -> (
+        let a := ld32 m (e + lent_a);
+        levels_base m self a
+      )
+  )
+
+// the loop of offset (level.h:103), with k counted so far
+let levels_offset_from : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self l k -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    match decide_bool (kind = l_succ) with
+      | false -> k
+      | true -> (
+        let a := ld32 m (e + lent_a);
+        levels_offset_from m self a (k + 1)
+      )
+  )
+
+// u64 Levels::offset(Lv l)  (level.h:103)
+let {pub} levels_offset : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self l -> levels_offset_from m self l 0
+
+// Lv Levels::add_offset(Lv l, u64 k)  (level.h:108)
+let {pub} levels_add_offset : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l k -> (
+    match k with
+      | 0 -> l
+      | _ -> (
+        let s := levels_succ m self l;
+        levels_add_offset m self s (k - 1)
+      )
+  )
+
+// Lv Levels::instantiate(Lv l, const u32* names_, const Lv* vals, u32 n)  (level.h:117)
+let {pub} levels_instantiate : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l names_ vals n -> (
+    let p := levels_has_param m self l;
+    match p with
+      | false -> l
+      | true -> (
+        levels_begin_subst m self names_ vals n;
+        levels_subst m self l
+      )
+  )

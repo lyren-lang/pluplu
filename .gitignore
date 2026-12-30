@@ -2,3 +2,6 @@
 .work/
 build/
 *.bundle
+__pycache__/
+*.pyc
+*.save

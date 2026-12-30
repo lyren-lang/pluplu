@@ -1,0 +1,77 @@
+// Port of pluplu's probe.h.
+// A function whose body fails with todo is not ported yet.
+let env.package.const_probe_h.(probebudget_advance, probebudget_most)
+let env.package.lay_probe_h.(
+  probebudget_earn16, probebudget_inside, probebudget_limit, probebudget_lost, probebudget_short,
+  probebudget_start, probebudget_steps0,
+)
+let env.package.machine.(escape, ld64, ram, st64)
+let env.core.arith.(div)
+let env.core.bool.(false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u64)
+
+// static const u64 MOST = (u64)1 << 24, ADVANCE = 8192;  (probe.h:17)
+
+// void ProbeBudget::ProbeBudget()  (probe.h:16)
+let {pub} probebudget_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    st64 m (self + probebudget_start) 8192;
+    st64 m (self + probebudget_short) 128;
+    st64 m (self + probebudget_earn16) 32;   // sixteenths of a step earned per step
+    let start := ld64 m (self + probebudget_start);
+    st64 m (self + probebudget_limit) start;
+    st64 m (self + probebudget_lost) 0;      // steps of guesses that ran out
+    st64 m (self + probebudget_inside) 0;    // steps of all guesses
+    st64 m (self + probebudget_steps0) 0     // the step counter when the declaration began
+  )
+
+// void ProbeBudget::begin(u64 steps)  (probe.h:24)
+let {pub} probebudget_begin : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self steps -> (
+    let start := ld64 m (self + probebudget_start);
+    st64 m (self + probebudget_limit) start;
+    st64 m (self + probebudget_lost) 0;
+    st64 m (self + probebudget_inside) 0;
+    st64 m (self + probebudget_steps0) steps
+  )
+
+// u64 ProbeBudget::next(u64 steps)  (probe.h:30)
+let {pub} probebudget_next : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self steps -> (
+    let earn16 := ld64 m (self + probebudget_earn16);
+    let steps0 := ld64 m (self + probebudget_steps0);
+    let inside := ld64 m (self + probebudget_inside);
+    let earned := probebudget_advance + div (earn16 * (steps - steps0 - inside)) 16;
+    let lost := ld64 m (self + probebudget_lost);
+    let limit := ld64 m (self + probebudget_limit);
+    match earned < (lost + limit) with
+      | false -> limit
+      | true -> ld64 m (self + probebudget_short)
+  )
+
+// void ProbeBudget::ended(u64 spent)  (probe.h:34)
+let {pub} probebudget_ended : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self spent -> (
+    let inside := ld64 m (self + probebudget_inside);
+    st64 m (self + probebudget_inside) (inside + spent);
+    let limit := ld64 m (self + probebudget_limit);
+    let start := ld64 m (self + probebudget_start);
+    match start < limit with
+      | true -> st64 m (self + probebudget_limit) (div limit 2)
+      | false -> ()
+  )
+
+// void ProbeBudget::ran_out(u64 spent)  (probe.h:38)
+let {pub} probebudget_ran_out : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self spent -> (
+    let inside := ld64 m (self + probebudget_inside);
+    st64 m (self + probebudget_inside) (inside + spent);
+    let lost := ld64 m (self + probebudget_lost);
+    st64 m (self + probebudget_lost) (lost + spent);
+    let limit := ld64 m (self + probebudget_limit);
+    match limit < probebudget_most with
+      | true -> st64 m (self + probebudget_limit) (limit * 2)
+      | false -> ()
+  )

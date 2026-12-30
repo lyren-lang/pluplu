@@ -1,0 +1,4245 @@
+// Port of pluplu's ref_ind.cpp (lines 11 to 572).
+let env.package.base.(genmap_clear)
+let env.package.base_h.(
+  arena_alloc, genmap_find, genmap_put, genmap_slot, vec_append, vec_at, vec_ctor, vec_data, vec_dtor,
+  vec_get32, vec_get8, vec_len, vec_push, vec_push32, vec_push8, vec_resize_zero, vec_set32,
+)
+let env.package.const_base_h.(none_)
+let env.package.const_fast_h.(type_)
+let env.package.const_fast_info.(data)
+let env.package.const_reader.(kk)
+let env.package.const_ref_h.(local_task)
+let env.package.const_store_h.(
+  dk_axiom, dk_ctor, dk_induct, dk_rec, if_eta, if_impredicative, if_k, if_large_elim, if_projections,
+  if_rec, if_reflexive, l_param, rf_k, safe, t_app, t_bvar, t_const, t_lam, t_let, t_pi, t_proj,
+)
+let env.package.globals.(gv_g, gv_g_trace, gv_wk)
+let env.package.lay_base_h.(vec_d, vec_n, vec_sizeof)
+let env.package.lay_level_h.(lent_a, lent_sizeof, levels_v, levels_zero)
+let env.package.lay_ref_h.(
+  fvardecl_name_info, fvardecl_type, rk_c_replace, rk_c_visit, rk_cur_task, rk_env, rk_format, rk_hidden,
+  rk_marks, rk_ov_main, rk_ov_new, rk_ov_tmp, rk_s, rk_typed, rkblocknames_autoparam, rkblocknames_nested,
+  rkblocknames_optparam, rkblocknames_outparam, rkblocknames_semioutparam, rklambdas_sizeof, rstore_arena,
+  rstore_lv, rstore_n, rstore_names, rstore_names_matter, rstorebinders_fv, rstorebinders_sizeof,
+)
+let env.package.lay_ref_ind.(
+  ind_aux_expr, ind_aux_name, ind_classic, ind_d, ind_elim_level, ind_en_params, ind_has_eta, ind_has_projs,
+  ind_idx_flat, ind_impred, ind_ind_cnsts, ind_is_not_zero, ind_k, ind_k_target, ind_large_elim, ind_lvls,
+  ind_minor_flat, ind_next_idx, ind_nindices, ind_nnested, ind_params, ind_rec_infos, ind_result_level,
+  ind_s, ind_sizeof, indrecinfo_c, indrecinfo_i0, indrecinfo_m0, indrecinfo_major, indrecinfo_ni,
+  indrecinfo_nm, indrecinfo_sizeof,
+)
+let env.package.lay_ref_ind_h.(
+  inddecl_cname, inddecl_ctype, inddecl_lps, inddecl_nlp, inddecl_nparams, inddecl_types, it_c0, it_eta,
+  it_impred, it_is_k, it_large, it_name, it_nc, it_projs, it_sizeof, it_type,
+)
+let env.package.lay_store_h.(
+  decl_ext, decl_flags, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4, decl_name, decl_nlp,
+  decl_safety, decl_sizeof, decl_task, decl_type, decl_value, node_a, node_b, node_c, node_sizeof, node_w,
+  store_decls, store_nnames,
+)
+let env.package.lay_wk_h.(wellknown_dontcare, wellknown_motive, wellknown_t, wellknown_u)
+let env.package.level.(
+  levels_geq, levels_is_equiv, levels_is_not_zero, levels_normalizes_to_zero, names_append_after,
+  names_append_index_after, names_concat, names_is_prefix_of, names_replace_prefix,
+)
+let env.package.level_h.(levels_kind, levels_param, names_str_2)
+let env.package.machine.(
+  bug, div32, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcpy, memset, need_names, ram, rejected,
+  st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
+)
+let env.package.order.(stored_decl)
+let env.package.ref_dbg.(dbg_term)
+let env.package.ref_h.(
+  overlay_add, overlay_clear, overlay_copy_from, overlay_find, rk_ci_type, rk_ensure_sort, rk_ensure_type,
+  rk_infer, rk_lambdas_ctor, rk_lambdas_dtor, rk_tick, rstore_app_arg, rstore_app_fn, rstore_bind_body,
+  rstore_bind_dom, rstore_bind_ni, rstore_binders_ctor, rstore_binders_dtor, rstore_const_lvls,
+  rstore_const_name, rstore_eq, rstore_get_app_fn, rstore_get_app_num_args, rstore_has_loose_bvars,
+  rstore_instantiate1, rstore_instantiate_rev, rstore_local, rstore_sort_level, rstore_tag, rstore_update,
+)
+let env.package.ref_tc_1.(rk_check, rk_check_name, rk_check_next, rk_find, rk_get, rk_new_tc)
+let env.package.ref_tc_2.(rk_is_def_eq, rk_whnf)
+let env.package.ref_term.(
+  rstore_abstract, rstore_get_app_args, rstore_instantiate_lparams, rstore_mk_app, rstore_mk_app_n,
+  rstore_mk_binding_5a, rstore_mk_binding_5b, rstore_mk_const, rstore_mk_sort, rstore_new_local,
+  rstore_share_binders,
+)
+let env.package.store_h.(store_decl_at)
+let env.core.array.(vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u8, u32, u64)
+let env.std.(vec)
+
+// void Ind::~Ind()  (ref_ind.cpp:11)
+let {pub} ind_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_dtor m (self + ind_minor_flat);
+    vec_dtor m (self + ind_idx_flat);
+    vec_dtor m (self + ind_rec_infos);
+    vec_dtor m (self + ind_has_eta);
+    vec_dtor m (self + ind_has_projs);
+    vec_dtor m (self + ind_ind_cnsts);
+    vec_dtor m (self + ind_params);
+    vec_dtor m (self + ind_nindices);
+    vec_dtor m (self + ind_lvls);
+    vec_dtor m (self + ind_aux_name);
+    vec_dtor m (self + ind_aux_expr);
+    vec_dtor m (self + ind_en_params)
+  )
+
+// void Ind::Ind(RK* k, IndDecl* d)  (ref_ind.cpp:15)
+let {pub} ind_ctor : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self k d -> (
+    st64 m (self + ind_k) k;
+    st64 m (self + ind_s) (k + rk_s);
+    st64 m (self + ind_d) d;
+    vec_ctor m (self + ind_en_params);
+    vec_ctor m (self + ind_aux_expr);
+    vec_ctor m (self + ind_aux_name);
+    vec_ctor m (self + ind_lvls);
+    st32 m (self + ind_next_idx) 1;
+    stb m (self + ind_classic) false;
+    st32 m (self + ind_nnested) 0;
+    vec_ctor m (self + ind_nindices);
+    st32 m (self + ind_result_level) 0;
+    stb m (self + ind_is_not_zero) false;
+    stb m (self + ind_impred) false;
+    stb m (self + ind_large_elim) false;
+    stb m (self + ind_k_target) false;
+    vec_ctor m (self + ind_params);
+    vec_ctor m (self + ind_ind_cnsts);
+    vec_ctor m (self + ind_has_projs);
+    vec_ctor m (self + ind_has_eta);
+    st32 m (self + ind_elim_level) 0;
+    vec_ctor m (self + ind_rec_infos);
+    vec_ctor m (self + ind_idx_flat);
+    vec_ctor m (self + ind_minor_flat);
+    let format := ld32 m (k + rk_format);
+    let fm := i32_of_u32 format;
+    stb m (self + ind_classic) (fm < 32)
+  )
+
+// The predicates that `any` is given (ref_ind.cpp:138-143, 258-261, 282, 514). C++ passes
+// the lambda; here pred is which one (low 32 bits) and what it captured (high 32 bits):
+//   0: has_ind_occ, 1: check_no_nested_aux, 2: has_binder,
+//   3: is_nested_inductive_app (captures ntypes)
+let ind_pred_call : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self t pred -> (
+    let which := pred & 0xffffffff;
+    match which with
+      | 0 -> ind_is_ind_occ m self t
+      | 1 -> ind_pred_nested_aux m self t
+      | 2 -> ind_pred_binder m self t
+      | 3 -> ind_pred_ind_name m self t (u32 (pred >> 32))
+      | _ -> fail (bug "ref_ind.cpp:22: unknown predicate")
+  )
+
+// the children of any_rec (ref_ind.cpp:35-41)
+let ind_any_children : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self t a b c pred -> match t with
+    | 3 -> ind_any_two m self a b pred
+    | 4 -> ind_any_two m self a b pred
+    | 5 -> ind_any_two m self a b pred
+    | 6 -> (
+      let first := ind_any_two m self a b pred;
+      match first with
+        | true -> true
+        | false -> ind_any_rec m self c pred
+    )
+    | 7 -> ind_any_rec m self c pred
+    | _ -> ind_any_rec m self a pred
+
+// any_rec(a, pred) || any_rec(b, pred)
+let ind_any_two : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b pred -> (
+    let first := ind_any_rec m self a pred;
+    match first with
+      | true -> true
+      | false -> ind_any_rec m self b pred
+  )
+
+// does any_rec go into the children of a term with this tag? (ref_ind.cpp:25-28)
+let ind_any_has_children : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | _ t -> match t with
+    | 3 -> true
+    | 4 -> true
+    | 5 -> true
+    | 6 -> true
+    | 7 -> true
+    | 11 -> true
+    | _ -> false
+
+// the part of any_rec behind pred (ref_ind.cpp:23-41)
+let ind_any_below : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self e pred -> (
+    let s := ld64 m (self + ind_s);
+    let x := vec_at m (s + rstore_n) node_sizeof e;
+    let w := ld32 m (x + node_w);
+    let a := ld32 m (x + node_a);
+    let b := ld32 m (x + node_b);
+    let c := ld32 m (x + node_c);
+    let t := w & 15;
+    let go := ind_any_has_children m t;
+    match go with
+      | false -> false
+      | true -> (
+        let top := stack_top m;
+        let found := stack_alloc m 1;
+        let k := ld64 m (self + ind_k);
+        let slot := genmap_slot m (k + rk_c_visit) (u64 e) found;
+        let was := ldb m found;
+        stack_release m top;
+        match was with
+          | true -> false
+          | false -> (
+            st32 m slot 1;
+            rk_tick m k;
+            ind_any_children m self t a b c pred
+          )
+      )
+  )
+
+// bool Ind::any_rec<(anonymous namespace)::Ind::has_ind_occ(E)::<lambda(E)> >(E e, (anonymous)* pred)  (ref_ind.cpp:21)
+let {pub} ind_any_rec : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self e pred -> (
+    stack_enter m;
+    let hit := ind_pred_call m self e pred;
+    let r := match hit with
+      | true -> true
+      | false -> ind_any_below m self e pred;
+    stack_leave m;
+    r
+  )
+
+// bool Ind::any<(anonymous namespace)::Ind::has_ind_occ(E)::<lambda(E)> >(E e, (anonymous)* pred)  (ref_ind.cpp:43)
+let {pub} ind_any : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self e pred -> (
+    let k := ld64 m (self + ind_k);
+    genmap_clear m (k + rk_c_visit);
+    ind_any_rec m self e pred
+  )
+
+// The callback of `replace`. f is the address of what the lambda is: which one (u64), then
+// what it captured. 0: elim_nested's (ref_ind.cpp:383), {0, &As}.
+// The lambda of restore_nested (ref_ind.cpp:1169) is not known here.
+let ind_replace_call : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self f e offset dst_ -> (
+    let which := ld64 m f;
+    match which with
+      | 0 -> (
+        let as_ := ld64 m (f + 8);
+        ind_replace_if_nested m self as_ e dst_
+      )
+      | _ -> fail (bug "ref_ind.cpp:55: unknown callback of replace")
+  )
+
+// the switch of replace_rec (ref_ind.cpp:56-88)
+let ind_replace_children : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e offset f -> (
+    let s := ld64 m (self + ind_s);
+    let x := vec_at m (s + rstore_n) node_sizeof e;
+    let w := ld32 m (x + node_w);
+    let xa := ld32 m (x + node_a);
+    let xb := ld32 m (x + node_b);
+    let xc := ld32 m (x + node_c);
+    let t := w & 15;
+    match t with
+      | 11 -> (   // T_MDATA
+        let a := ind_replace_rec m self xa offset f;
+        rstore_update m s e a 0 0
+      )
+      | 7 -> (   // T_PROJ
+        let c := ind_replace_rec m self xc offset f;
+        rstore_update m s e xa xb c
+      )
+      | 3 -> (   // T_APP
+        let a := ind_replace_rec m self xa offset f;
+        let b := ind_replace_rec m self xb offset f;
+        rstore_update m s e a b 0
+      )
+      | 4 -> (   // T_LAM
+        let a := ind_replace_rec m self xa offset f;
+        let b := ind_replace_rec m self xb (offset + 1) f;
+        rstore_update m s e a b 0
+      )
+      | 5 -> (   // T_PI
+        let a := ind_replace_rec m self xa offset f;
+        let b := ind_replace_rec m self xb (offset + 1) f;
+        rstore_update m s e a b 0
+      )
+      | 6 -> (   // T_LET
+        let a := ind_replace_rec m self xa offset f;
+        let b := ind_replace_rec m self xb offset f;
+        let c := ind_replace_rec m self xc (offset + 1) f;
+        rstore_update m s e a b c
+      )
+      | _ -> e
+  )
+
+// the part of replace_rec behind the look into c_replace (ref_ind.cpp:53-90)
+let ind_replace_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e offset f key -> (
+    let k := ld64 m (self + ind_k);
+    rk_tick m k;
+    let top := stack_top m;
+    let out_r := stack_alloc m 4;
+    let done_ := ind_replace_call m self f e offset out_r;
+    let r := match done_ with
+      | true -> ld32 m out_r
+      | false -> ind_replace_children m self e offset f;
+    genmap_put m (k + rk_c_replace) key r;
+    stack_release m top;
+    r
+  )
+
+// E Ind::replace_rec<(anonymous namespace)::Ind::restore_nested(E, Overlay&, const Vec<unsigned int>*, const Vec<unsigned int>*)::<lambda(E, u32, E*)> >(E e, u32 offset, (anonymous)* f)  (ref_ind.cpp:49)
+let {pub} ind_replace_rec : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e offset f -> (
+    stack_enter m;
+    let key := (u64 offset << 32) | u64 e;
+    let k := ld64 m (self + ind_k);
+    let hit := genmap_find m (k + rk_c_replace) key;
+    let r := match hit with
+      | 0 -> ind_replace_new m self e offset f key
+      | _ -> ld32 m hit;
+    stack_leave m;
+    r
+  )
+
+// E Ind::replace<(anonymous namespace)::Ind::restore_nested(E, Overlay&, const Vec<unsigned int>*, const Vec<unsigned int>*)::<lambda(E, u32, E*)> >(E e, (anonymous)* f)  (ref_ind.cpp:93)
+let {pub} ind_replace : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e f -> (
+    let k := ld64 m (self + ind_k);
+    genmap_clear m (k + rk_c_replace);
+    ind_replace_rec m self e 0 f
+  )
+
+// E Ind::without_mark(E e)  (ref_ind.cpp:106)
+let {pub} ind_without_mark : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let s := ld64 m (self + ind_s);
+    let te := rstore_tag m s e;
+    match decide_bool (te = t_app) with
+      | false -> e
+      | true -> (
+        let f := rstore_app_fn m s e;
+        let tf := rstore_tag m s f;
+        match decide_bool (tf = t_const) with
+          | true -> (
+            let c := rstore_const_name m s f;
+            let k := ld64 m (self + ind_k);
+            let o := ld32 m (k + rk_marks + rkblocknames_outparam);
+            let so := ld32 m (k + rk_marks + rkblocknames_semioutparam);
+            match decide_bool ((c = o) ∨ (c = so)) with
+              | true -> rstore_app_arg m s e
+              | false -> e
+          )
+          | false -> match decide_bool (tf = t_app) with
+            | false -> e
+            | true -> ind_without_mark_two m self e f
+      )
+  )
+
+// the second half of without_mark: a mark with two arguments (ref_ind.cpp:113-115)
+let ind_without_mark_two : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e f -> (
+    let s := ld64 m (self + ind_s);
+    let g := rstore_app_fn m s f;
+    let tg := rstore_tag m s g;
+    match decide_bool (tg = t_const) with
+      | false -> e
+      | true -> (
+        let c := rstore_const_name m s g;
+        let k := ld64 m (self + ind_k);
+        let op := ld32 m (k + rk_marks + rkblocknames_optparam);
+        let au := ld32 m (k + rk_marks + rkblocknames_autoparam);
+        match decide_bool ((c = op) ∨ (c = au)) with
+          | true -> rstore_app_arg m s f
+          | false -> e
+      )
+  )
+
+// for (E next; (next = without_mark(bare)) != bare; bare = next) marks++;
+let ind_strip_marks : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m self bare marks -> (
+    let next_ := ind_without_mark m self bare;
+    match decide_bool (next_ = bare) with
+      | true -> (bare, marks)
+      | false -> ind_strip_marks m self next_ (marks + 1)
+  )
+
+// while (marks-- > 1) of consume_type_annotations (ref_ind.cpp:123-127)
+let ind_strip_outer : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e marks -> match 1 < marks with
+    | false -> e
+    | true -> (
+      let left_ := ind_without_mark m self e;
+      let same := ind_is_def_eq m self e left_;
+      match same with
+        | false -> e
+        | true -> ind_strip_outer m self left_ (marks - 1)
+    )
+
+// E Ind::consume_type_annotations(E e)  (ref_ind.cpp:117)
+let {pub} ind_consume_type_annotations : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let (bare, marks) := ind_strip_marks m self e 0;
+    let whole := match marks with
+      | 0 -> true
+      | _ -> ind_is_def_eq m self e bare;
+    match whole with
+      | true -> bare
+      | false -> ind_strip_outer m self e marks
+  )
+
+// void Ind::check_no_loose_bvars(E e)  (ref_ind.cpp:133)
+let {pub} ind_check_no_loose_bvars : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let s := ld64 m (self + ind_s);
+    let loose := rstore_has_loose_bvars m s e;
+    match loose with
+      | false -> ()
+      | true -> (
+        let msg := lit m "loose bound variable in an inductive declaration";
+        fail (rejected msg)
+      )
+  )
+
+// the lambda of check_no_nested_aux (ref_ind.cpp:138-143)
+let ind_pred_nested_aux : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    let k := ld64 m (self + ind_k);
+    let nested := ld32 m (k + rk_marks + rkblocknames_nested);
+    let names := k + rk_s + rstore_names;
+    match decide_bool (tg = t_const) with
+      | true -> (
+        let c := rstore_const_name m s t;
+        names_is_prefix_of m names nested c
+      )
+      | false -> match decide_bool (tg = t_proj) with
+        | true -> (
+          let x := vec_at m (s + rstore_n) node_sizeof t;
+          let a := ld32 m (x + node_a);
+          names_is_prefix_of m names nested a
+        )
+        | false -> false
+  )
+
+// void Ind::check_no_nested_aux(E e)  (ref_ind.cpp:137)
+let {pub} ind_check_no_nested_aux : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let found := ind_any m self e 1;
+    match found with
+      | false -> ()
+      | true -> (
+        let msg := lit m "declaration uses the reserved prefix _nested";
+        fail (rejected msg)
+      )
+  )
+
+let ind_pt_one : ref (vec u32) -> u32 -> (u32, bool) :=
+  | pt i when i < vec.len pt -> (pt[i], true)
+  | _ _ -> (0, false)
+
+// page-direct scan of IT::name (stride 3 u64 words = 24 bytes, offset 0)
+let ind_is_ind_name_words : ref (vec u64) -> u32 -> u32 -> u32 -> bool / diverge :=
+  | w wi cnt name when (0 < cnt) ∧ (wi < vec.len w) -> (
+    match decide_bool (u32 (w[wi] & 0xffffffff) = name) with
+      | true -> true
+      | false -> ind_is_ind_name_words w (wi + 3) (cnt - 1) name
+  )
+  | _ _ _ _ -> false
+
+let ind_is_ind_name_pages : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m p rem name when 0 < rem -> (
+    let off := p - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    let wi := u32 ((off >> 3) & 8191);
+    let room := (8192 - wi) >> 2;
+    let cnt := match rem < room with
+      | true -> rem
+      | false -> room;
+    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < cnt)) with
+      | false -> (
+        let nm := ld32 m p;
+        match decide_bool (nm = name) with
+          | true -> true
+          | false -> ind_is_ind_name_pages m (p + 24) (rem - 1) name
+      )
+      | true -> match ind_pt_one m.pt vp with
+        | (base0, true) -> (
+          match ind_is_ind_name_words m.w (base0 + wi) cnt name with
+            | true -> true
+            | false -> ind_is_ind_name_pages m (p + u64 cnt * 24) (rem - cnt) name
+        )
+        | _ -> (
+          let nm := ld32 m p;
+          match decide_bool (nm = name) with
+            | true -> true
+            | false -> ind_is_ind_name_pages m (p + 24) (rem - 1) name
+        )
+  )
+  | _ _ _ _ -> false
+
+// bool Ind::is_ind_name(u32 name, u32 ntypes)  (ref_ind.cpp:147)
+let {pub} ind_is_ind_name : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self name ntypes -> (
+    let d := ld64 m (self + ind_d);
+    let td := ld64 m (d + inddecl_types + vec_d);
+    ind_is_ind_name_pages m td ntypes name
+  )
+
+// for (u32 i = nparams; ok && i > 0;) of uniform_rec (ref_ind.cpp:170-177); ok holds on entry
+let ind_uniform_args : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self it i offset -> match 0 < i with
+    | false -> true
+    | true -> (
+      let j := i - 1;
+      let s := ld64 m (self + ind_s);
+      let a := rstore_app_arg m s it;
+      let ta := rstore_tag m s a;
+      let good := match decide_bool (ta = t_bvar) with
+        | false -> false
+        | true -> (
+          let x := vec_at m (s + rstore_n) node_sizeof a;
+          let idx := ld32 m (x + node_a);
+          decide_bool (idx = offset - 1 - j)
+        );
+      let it2 := rstore_app_fn m s it;
+      match good with
+        | false -> false
+        | true -> ind_uniform_args m self it2 j offset
+    )
+
+// Is t an occurrence of a type being declared that is not over-applied? Then it is
+// checked here (ref_ind.cpp:164-182) and the result is true: nothing more to do.
+let ind_uniform_app : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t offset nparams lvl_list ntypes -> (
+    let s := ld64 m (self + ind_s);
+    let fn_ := rstore_get_app_fn m s t;
+    let tf := rstore_tag m s fn_;
+    let ind_head := match decide_bool (tf = t_const) with
+      | false -> false
+      | true -> (
+        let c := rstore_const_name m s fn_;
+        ind_is_ind_name m self c ntypes
+      );
+    match ind_head with
+      | false -> false
+      | true -> (
+        let nargs := rstore_get_app_num_args m s t;
+        match nargs ≤ nparams with
+          | false -> false   // over-applied: the parameter application is a subterm and is checked there
+          | true -> (
+            let x := vec_at m (s + rstore_n) node_sizeof fn_;
+            let fb := ld32 m (x + node_b);
+            let fine := match decide_bool (nargs = nparams) ∧ decide_bool (fb = lvl_list) with
+              | false -> false
+              | true -> match offset < nparams with
+                | true -> false
+                | false -> ind_uniform_args m self t nparams offset;
+            (match fine with
+              | true -> ()
+              | false -> (
+                let msg := lit m "invalid occurrence of a datatype being declared";
+                fail (rejected msg)
+              ));
+            true
+          )
+      )
+  )
+
+// the switch of uniform_rec (ref_ind.cpp:184-198)
+let ind_uniform_children : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self tg a b c offset nparams lvl_list ntypes _ -> match tg with
+    | 3 -> (   // T_APP
+      ind_uniform_rec m self a offset nparams lvl_list ntypes;
+      ind_uniform_rec m self b offset nparams lvl_list ntypes
+    )
+    | 4 -> (   // T_LAM
+      ind_uniform_rec m self a offset nparams lvl_list ntypes;
+      ind_uniform_rec m self b (offset + 1) nparams lvl_list ntypes
+    )
+    | 5 -> (   // T_PI
+      ind_uniform_rec m self a offset nparams lvl_list ntypes;
+      ind_uniform_rec m self b (offset + 1) nparams lvl_list ntypes
+    )
+    | 6 -> (   // T_LET
+      ind_uniform_rec m self a offset nparams lvl_list ntypes;
+      ind_uniform_rec m self b offset nparams lvl_list ntypes;
+      ind_uniform_rec m self c (offset + 1) nparams lvl_list ntypes
+    )
+    | 7 -> ind_uniform_rec m self c offset nparams lvl_list ntypes    // T_PROJ
+    | 11 -> ind_uniform_rec m self a offset nparams lvl_list ntypes   // T_MDATA
+    | _ -> ()
+
+// the part of uniform_rec behind the look into c_visit (ref_ind.cpp:160-198)
+let ind_uniform_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self t offset nparams lvl_list ntypes -> (
+    let k := ld64 m (self + ind_k);
+    rk_tick m k;
+    let s := ld64 m (self + ind_s);
+    let x := vec_at m (s + rstore_n) node_sizeof t;
+    let w := ld32 m (x + node_w);
+    let a := ld32 m (x + node_a);
+    let b := ld32 m (x + node_b);
+    let c := ld32 m (x + node_c);
+    let tg := w & 15;
+    let done_ := ind_uniform_app m self t offset nparams lvl_list ntypes;
+    match done_ with
+      | true -> ()
+      | false -> ind_uniform_children m self tg a b c offset nparams lvl_list ntypes 0
+  )
+
+// void Ind::uniform_rec(E t, u32 offset, u32 nparams, u32 lvl_list, u32 ntypes)  (ref_ind.cpp:155)
+let {pub} ind_uniform_rec : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self t offset nparams lvl_list ntypes -> (
+    stack_enter m;
+    let top := stack_top m;
+    let found := stack_alloc m 1;
+    let k := ld64 m (self + ind_k);
+    let slot := genmap_slot m (k + rk_c_visit) ((u64 offset << 32) | u64 t) found;
+    let was := ldb m found;
+    stack_release m top;
+    (match was with
+      | true -> ()
+      | false -> (
+        st32 m slot 1;
+        ind_uniform_new m self t offset nparams lvl_list ntypes
+      ));
+    stack_leave m
+  )
+
+// for (u32 i = 0; i < D.nlp; i++) lv.push(S.lv.param(D.lps[i]));  (ref_ind.cpp:205, 376)
+let ind_push_params : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self lv i -> (
+    let d := ld64 m (self + ind_d);
+    let nlp := ld32 m (d + inddecl_nlp);
+    match i < nlp with
+      | false -> ()
+      | true -> (
+        let lps := ld64 m (d + inddecl_lps);
+        let name := ld32 m (lps + u64 i * 4);
+        let s := ld64 m (self + ind_s);
+        let l := levels_param m (s + rstore_lv) name;
+        vec_push32 m lv l;
+        ind_push_params m self lv (i + 1)
+      )
+  )
+
+// the loop over the constructors of one type (ref_ind.cpp:212-215)
+let ind_uniform_ctors : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self it j lvl_list ntypes -> (
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        let k := ld64 m (self + ind_k);
+        genmap_clear m (k + rk_c_visit);
+        let d := ld64 m (self + ind_d);
+        let c0 := ld32 m (it + it_c0);
+        let t := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        let nparams := ld32 m (d + inddecl_nparams);
+        ind_uniform_rec m self t 0 nparams lvl_list ntypes;
+        ind_uniform_ctors m self it (j + 1) lvl_list ntypes
+      )
+  )
+
+let ind_uniform_types : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i lvl_list ntypes -> match i < ntypes with
+    | false -> ()
+    | true -> (
+      let d := ld64 m (self + ind_d);
+      let it := vec_at m (d + inddecl_types) it_sizeof i;
+      ind_uniform_ctors m self it 0 lvl_list ntypes;
+      ind_uniform_types m self (i + 1) lvl_list ntypes
+    )
+
+// void Ind::check_uniform_ind_occs()  (ref_ind.cpp:201)
+let {pub} ind_check_uniform_ind_occs : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let d := ld64 m (self + ind_d);
+    let ntypes := vec_len m (d + inddecl_types);
+    // The id of the level list [param l1, ..., param ln] as constants carry it.
+    let top := stack_top m;
+    let lv := stack_alloc m vec_sizeof;
+    vec_ctor m lv;
+    ind_push_params m self lv 0;
+    let s := ld64 m (self + ind_s);
+    let lvd := vec_data m lv;
+    let lvn := vec_len m lv;
+    let dontcare := ld32 m (gv_wk + wellknown_dontcare);
+    let probe := rstore_mk_const m s dontcare lvd lvn;
+    let x := vec_at m (s + rstore_n) node_sizeof probe;
+    let lvl_list := ld32 m (x + node_b);
+    ind_uniform_types m self 0 lvl_list ntypes;
+    vec_dtor m lv;
+    stack_release m top
+  )
+
+// u32 Ind::mk_unique_name(u32 n)  (ref_ind.cpp:226)
+let {pub} ind_mk_unique_name : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self n -> (
+    let s := ld64 m (self + ind_s);
+    let idx := ld32 m (self + ind_next_idx);
+    let r := names_append_index_after m (s + rstore_names) n (u64 idx);
+    st32 m (self + ind_next_idx) (idx + 1);
+    let k := ld64 m (self + ind_k);
+    let found := rk_find m k r;
+    match found with
+      | 0 -> r
+      | _ -> ind_mk_unique_name m self n
+  )
+
+// the loop of get_params, from i
+let ind_get_params_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self type_ nparams params i -> match i < nparams with
+    | false -> type_
+    | true -> (
+      let s := ld64 m (self + ind_s);
+      let tg := rstore_tag m s type_;
+      (match decide_bool (tg = t_pi) with
+        | true -> ()
+        | false -> (
+          let msg := lit m "incorrect number of parameters in an inductive declaration";
+          fail (rejected msg)
+        ));
+      let ni := rstore_bind_ni m s type_;
+      let dom := rstore_bind_dom m s type_;
+      let p := rstore_new_local m s ni dom none_;
+      vec_push32 m params p;
+      let body_ := rstore_bind_body m s type_;
+      let t2 := rstore_instantiate1 m s body_ p;
+      ind_get_params_from m self t2 nparams params (i + 1)
+    )
+
+// E Ind::get_params(E type, u32 nparams, Vec<unsigned int>* params)  (ref_ind.cpp:235)
+let {pub} ind_get_params : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self type_ nparams params -> ind_get_params_from m self type_ nparams params 0
+
+// E Ind::replace_params(E e, const Vec<unsigned int>* As)  (ref_ind.cpp:245)
+let {pub} ind_replace_params : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e as_ -> (
+    let s := ld64 m (self + ind_s);
+    let ad := vec_data m as_;
+    let an := vec_len m as_;
+    let abs_ := rstore_abstract m s e ad an;
+    let pd := vec_data m (self + ind_en_params);
+    let pn := vec_len m (self + ind_en_params);
+    rstore_instantiate_rev m s abs_ pd pn
+  )
+
+// the loop of instantiate_pi_params, from i
+let ind_skip_pis : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self e nparams i -> match i < nparams with
+    | false -> e
+    | true -> (
+      let s := ld64 m (self + ind_s);
+      let tg := rstore_tag m s e;
+      (match decide_bool (tg = t_pi) with
+        | true -> ()
+        | false -> (
+          let msg := lit m "invalid nested inductive datatype, ill-formed declaration";
+          fail (rejected msg)
+        ));
+      let body_ := rstore_bind_body m s e;
+      ind_skip_pis m self body_ nparams (i + 1)
+    )
+
+// E Ind::instantiate_pi_params(E e, u32 nparams, const E* params)  (ref_ind.cpp:249)
+let {pub} ind_instantiate_pi_params : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e nparams params -> (
+    let e2 := ind_skip_pis m self e nparams 0;
+    let s := ld64 m (self + ind_s);
+    rstore_instantiate_rev m s e2 params nparams
+  )
+
+// the lambda of has_binder (ref_ind.cpp:258-261)
+let ind_pred_binder : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    decide_bool ((tg = t_lam) ∨ (tg = t_pi) ∨ (tg = t_let))
+  )
+
+// bool Ind::has_binder(E e)  (ref_ind.cpp:257)
+let {pub} ind_has_binder : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> ind_any m self e 2
+
+// the lambda of is_nested_inductive_app (ref_ind.cpp:282)
+let ind_pred_ind_name : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t ntypes -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match decide_bool (tg = t_const) with
+      | false -> false
+      | true -> (
+        let c := rstore_const_name m s t;
+        ind_is_ind_name m self c ntypes
+      )
+  )
+
+// the loop over the parameter arguments (ref_ind.cpp:279-284); gives (is_nested, loose)
+let ind_nested_args : mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bool -> (bool, bool) / alloc, state, diverge, fail escape :=
+  | m self args nparams i is_nested loose -> match i < nparams with
+    | false -> (is_nested, loose)
+    | true -> (
+      let s := ld64 m (self + ind_s);
+      let a := vec_get32 m args i;
+      let has := rstore_has_loose_bvars m s a;
+      let loose2 := match has with
+        | true -> true
+        | false -> loose;
+      let d := ld64 m (self + ind_d);
+      let ntypes := vec_len m (d + inddecl_types);
+      let a2 := vec_get32 m args i;
+      let hit := ind_any m self a2 (3 | (u64 ntypes << 32));
+      let nested2 := match hit with
+        | true -> true
+        | false -> is_nested;
+      ind_nested_args m self args nparams (i + 1) nested2 loose2
+    )
+
+// from `u32 nargs` on (ref_ind.cpp:273-287)
+let ind_nested_app_of : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e info -> (
+    let s := ld64 m (self + ind_s);
+    let nargs := rstore_get_app_num_args m s e;
+    let nparams := ld32 m (info + decl_n1);
+    match nargs < nparams with
+      | true -> 0
+      | false -> (
+        // argument i, counting from the first
+        let top := stack_top m;
+        let args := stack_alloc m vec_sizeof;
+        vec_ctor m args;
+        let _ := rstore_get_app_args m s e args;
+        let (is_nested, loose) := ind_nested_args m self args nparams 0 false false;
+        let r := match is_nested with
+          | false -> u64 0
+          | true -> (
+            (match loose with
+              | false -> ()
+              | true -> (
+                let msg := lit m "nested inductive datatype parameters cannot contain local variables";
+                fail (rejected msg)
+              ));
+            info
+          );
+        vec_dtor m args;
+        stack_release m top;
+        r
+      )
+  )
+
+// const Decl* Ind::is_nested_inductive_app(E e)  (ref_ind.cpp:266)
+let {pub} ind_is_nested_inductive_app : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let s := ld64 m (self + ind_s);
+    let te := rstore_tag m s e;
+    match decide_bool (te = t_app) with
+      | false -> 0
+      | true -> (
+        let fn_ := rstore_get_app_fn m s e;
+        let tf := rstore_tag m s fn_;
+        match decide_bool (tf = t_const) with
+          | false -> 0
+          | true -> (
+            let c := rstore_const_name m s fn_;
+            let k := ld64 m (self + ind_k);
+            let info := rk_find m k c;
+            match info with
+              | 0 -> 0
+              | _ -> (
+                let kind := ld8 m (info + decl_kind);
+                match decide_bool (kind = dk_induct) with
+                  | false -> 0
+                  | true -> ind_nested_app_of m self e info
+              )
+          )
+      )
+  )
+
+// page-direct scan of u32 array (2 u32s per u64 word); returns index or none_
+let ind_find_u32_words : ref (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | w wi nwords target idx when (0 < nwords) ∧ (wi < vec.len w) -> (
+    let v := w[wi];
+    match decide_bool (u32 (v & 0xffffffff) = target) with
+      | true -> idx
+      | false -> match decide_bool (u32 (v >> 32) = target) with
+        | true -> idx + 1
+        | false -> ind_find_u32_words w (wi + 1) (nwords - 1) target (idx + 2)
+  )
+  | _ _ _ _ _ -> none_
+
+let ind_find_u32_pages : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m p rem target idx when 0 < rem -> (
+    let off := p - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    let wi := u32 ((off >> 3) & 8191);
+    let pairs_avail := rem >> 1;
+    let room := 8192 - wi;
+    let nwords := match pairs_avail < room with
+      | true -> pairs_avail
+      | false -> room;
+    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < nwords)) with
+      | false -> (
+        let x := ld32 m p;
+        match decide_bool (x = target) with
+          | true -> idx
+          | false -> ind_find_u32_pages m (p + 4) (rem - 1) target (idx + 1)
+      )
+      | true -> match ind_pt_one m.pt vp with
+        | (base0, true) -> (
+          let found := ind_find_u32_words m.w (base0 + wi) nwords target idx;
+          match decide_bool (found = none_) with
+            | false -> found
+            | true -> ind_find_u32_pages m (p + u64 nwords * 8) (rem - nwords * 2) target (idx + nwords * 2)
+        )
+        | _ -> (
+          let x := ld32 m p;
+          match decide_bool (x = target) with
+            | true -> idx
+            | false -> ind_find_u32_pages m (p + 4) (rem - 1) target (idx + 1)
+        )
+  )
+  | _ _ _ _ _ -> none_
+
+// for (u32 i = 0; i < aux_expr.n; i++) if (aux_expr[i] == Iparams) (ref_ind.cpp:306-313)
+let ind_find_aux : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self iparams _ -> (
+    let n := ld32 m (self + ind_aux_expr + vec_n);
+    let d := ld64 m (self + ind_aux_expr + vec_d);
+    let idx := ind_find_u32_pages m d n iparams 0;
+    match decide_bool (idx = none_) with
+      | true -> none_
+      | false -> vec_get32 m (self + ind_aux_name) idx
+  )
+
+// auxI lvls As (args from I_nparams on): ref_ind.cpp:319-321 and 340-342
+let ind_aux_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self name as_ args i_nparams -> (
+    let s := ld64 m (self + ind_s);
+    let ld := vec_data m (self + ind_lvls);
+    let ln := vec_len m (self + ind_lvls);
+    let auxi := rstore_mk_const m s name ld ln;
+    let ad := vec_data m as_;
+    let an := vec_len m as_;
+    let auxi2 := rstore_mk_app_n m s auxi ad an;
+    let gd := vec_data m args;
+    let gn := vec_len m args;
+    rstore_mk_app_n m s auxi2 (gd + u64 i_nparams * 4) (gn - i_nparams)
+  )
+
+// found != NONE (ref_ind.cpp:314-323)
+let ind_use_aux : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self found iparams as_ args i_nparams dst_ -> (
+    // Equal ids say "equal up to binder names" unless names are kept apart.
+    // Lean 4.37 compared up to binder names here.
+    let k := ld64 m (self + ind_k);
+    let s := ld64 m (self + ind_s);
+    let format := ld32 m (k + rk_format);
+    let fm := i32_of_u32 format;
+    let need := match fm < 32 with
+      | true -> false
+      | false -> (
+        let matter := ldb m (s + rstore_names_matter);
+        match matter with
+          | true -> false
+          | false -> ind_has_binder m self iparams
+      );
+    (match need with
+      | true -> fail need_names
+      | false -> ());
+    let r := ind_aux_app m self found as_ args i_nparams;
+    st32 m dst_ r
+  )
+
+// the constructors of one auxiliary type (ref_ind.cpp:348-359)
+let ind_copy_ctors : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self j_ctors c nc j_name auxj_name i_lvls args as_ i_nparams -> match c < nc with
+    | false -> ()
+    | true -> (
+      let k := ld64 m (self + ind_k);
+      let s := ld64 m (self + ind_s);
+      let j_cnstr_name := ld32 m (j_ctors + u64 (1 + c) * 4);
+      let j_cnstr_info := rk_get m k j_cnstr_name;
+      let nlp := ld32 m (j_cnstr_info + decl_nlp);
+      let ln := vec_len m i_lvls;
+      (match decide_bool (nlp = ln) with
+        | true -> ()
+        | false -> (
+          let msg := lit m "invalid nested inductive datatype, universe level count";
+          fail (rejected msg)
+        ));
+      let auxj_cnstr_name := names_replace_prefix m (s + rstore_names) j_cnstr_name j_name auxj_name;
+      // The type still mentions J; it is rewritten when this type is processed.
+      let ct := rk_ci_type m k j_cnstr_info;
+      let lps := ld64 m (j_cnstr_info + decl_lps);
+      let ld := vec_data m i_lvls;
+      let ln2 := vec_len m i_lvls;
+      let ty0 := rstore_instantiate_lparams m s ct lps ld ln2;
+      let gd := vec_data m args;
+      let ty1 := ind_instantiate_pi_params m self ty0 i_nparams gd;
+      let ad := vec_data m as_;
+      let an := vec_len m as_;
+      let ty := rstore_mk_binding_5a m s false ad an ty1 false;
+      let d := ld64 m (self + ind_d);
+      vec_push32 m (d + inddecl_cname) auxj_cnstr_name;
+      vec_push32 m (d + inddecl_ctype) ty;
+      ind_copy_ctors m self j_ctors (c + 1) nc j_name auxj_name i_lvls args as_ i_nparams
+    )
+
+// the auxiliary type's record and its constructors (ref_ind.cpp:344-370)
+let ind_copy_record : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self j_info j_name auxj_name auxj_type i_lvls args as_ i_nparams -> (
+    let top := stack_top m;
+    let nt := stack_alloc m it_sizeof;
+    memset m nt 0 it_sizeof;
+    st32 m (nt + it_name) auxj_name;
+    st32 m (nt + it_type) auxj_type;
+    let d := ld64 m (self + ind_d);
+    let c0 := vec_len m (d + inddecl_cname);
+    st32 m (nt + it_c0) c0;
+    let ext := ld64 m (j_info + decl_ext);
+    let ext0 := ld32 m ext;
+    let j_ctors := ext + u64 (1 + ext0) * 4;
+    let nc := ld32 m j_ctors;
+    st32 m (nt + it_nc) nc;
+    ind_copy_ctors m self j_ctors 0 nc j_name auxj_name i_lvls args as_ i_nparams;
+    // A nested structure keeps its projections but not eta; impredicativity
+    // and large elimination follow the block being declared.
+    let first := vec_at m (d + inddecl_types) it_sizeof 0;
+    let impred := ldb m (first + it_impred);
+    stb m (nt + it_impred) impred;
+    let flags := ld8 m (j_info + decl_flags);
+    let is_k := decide_bool ((u32 flags & u32 if_k) = 0);
+    let projs := decide_bool ((u32 flags & u32 if_projections) = 0);
+    let is_k2 := match is_k with
+      | true -> false
+      | false -> true;
+    let projs2 := match projs with
+      | true -> false
+      | false -> true;
+    stb m (nt + it_is_k) is_k2;
+    stb m (nt + it_projs) projs2;
+    stb m (nt + it_eta) false;
+    let large := ldb m (first + it_large);
+    stb m (nt + it_large) large;
+    vec_push m (d + inddecl_types) it_sizeof nt;
+    stack_release m top
+  )
+
+// for (u32 a = 0; a < nall; a++) (ref_ind.cpp:328-371); gives result
+let ind_copy_block : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self all a nall i_name i_lvls args as_ i_nparams result -> match a < nall with
+    | false -> result
+    | true -> (
+      let k := ld64 m (self + ind_k);
+      let s := ld64 m (self + ind_s);
+      let j_name := ld32 m (all + u64 (1 + a) * 4);
+      let j_info := rk_get m k j_name;
+      let kind := ld8 m (j_info + decl_kind);
+      (match decide_bool (kind = dk_induct) with
+        | true -> ()
+        | false -> (
+          let msg := lit m "invalid nested inductive datatype, ill-formed declaration";
+          fail (rejected msg)
+        ));
+      let nlp := ld32 m (j_info + decl_nlp);
+      let ln := vec_len m i_lvls;
+      (match decide_bool (nlp = ln) with
+        | true -> ()
+        | false -> (
+          let msg := lit m "invalid nested inductive datatype, universe level count";
+          fail (rejected msg)
+        ));
+      let ld := vec_data m i_lvls;
+      let ln2 := vec_len m i_lvls;
+      let j := rstore_mk_const m s j_name ld ln2;
+      let gd := vec_data m args;
+      let jas := rstore_mk_app_n m s j gd i_nparams;
+      let nested := ld32 m (k + rk_marks + rkblocknames_nested);
+      let cat := names_concat m (s + rstore_names) nested j_name;
+      let auxj_name := ind_mk_unique_name m self cat;
+      let ct := rk_ci_type m k j_info;
+      let lps := ld64 m (j_info + decl_lps);
+      let ld3 := vec_data m i_lvls;
+      let ln3 := vec_len m i_lvls;
+      let t0 := rstore_instantiate_lparams m s ct lps ld3 ln3;
+      let gd2 := vec_data m args;
+      let t1 := ind_instantiate_pi_params m self t0 i_nparams gd2;
+      let ad := vec_data m as_;
+      let an := vec_len m as_;
+      let auxj_type := rstore_mk_binding_5a m s false ad an t1 false;
+      let jp := ind_replace_params m self jas as_;
+      vec_push32 m (self + ind_aux_expr) jp;
+      vec_push32 m (self + ind_aux_name) auxj_name;
+      let result2 := match decide_bool (j_name = i_name) with
+        | true -> ind_aux_app m self auxj_name as_ args i_nparams
+        | false -> result;
+      ind_copy_record m self j_info j_name auxj_name auxj_type i_lvls args as_ i_nparams;
+      ind_copy_block m self all (a + 1) nall i_name i_lvls args as_ i_nparams result2
+    )
+
+// from `Vec<E> args` on (ref_ind.cpp:293-372), with I_val not null
+let ind_replace_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self as_ e i_val dst_ -> (
+    let s := ld64 m (self + ind_s);
+    let top := stack_top m;
+    let args := stack_alloc m vec_sizeof;
+    vec_ctor m args;
+    let fn_ := rstore_get_app_args m s e args;
+    let i_name := rstore_const_name m s fn_;
+    let i_lvls := stack_alloc m vec_sizeof;
+    vec_ctor m i_lvls;
+    let cl := rstore_const_lvls m s fn_;
+    let cn := ld32 m cl;
+    vec_append m i_lvls 4 (cl + 4) (u64 cn);
+    let i_nparams := ld32 m (i_val + decl_n1);
+    let gd := vec_data m args;
+    let ias := rstore_mk_app_n m s fn_ gd i_nparams;
+    // The parameters are created anew for each constructor: compare over en_params.
+    let iparams := ind_replace_params m self ias as_;
+    // Lean compares with binder names here. Ids do too once names are kept
+    // apart; until then a term with binders cannot be told from its renamings.
+    let found := ind_find_aux m self iparams 0;
+    (match decide_bool (found = none_) with
+      | false -> ind_use_aux m self found iparams as_ args i_nparams dst_
+      | true -> (
+        // Copy every type of I's own block into this one as an auxiliary type.
+        let all := ld64 m (i_val + decl_ext);
+        let nall := ld32 m all;
+        let result := ind_copy_block m self all 0 nall i_name i_lvls args as_ i_nparams none_;
+        (match decide_bool (result = none_) with
+          | false -> ()
+          | true -> (
+            let msg := lit m "invalid nested inductive datatype, ill-formed declaration";
+            fail (rejected msg)
+          ));
+        st32 m dst_ result
+      ));
+    vec_dtor m i_lvls;
+    vec_dtor m args;
+    stack_release m top
+  )
+
+// bool Ind::replace_if_nested(const Vec<unsigned int>* As, E e, E* out)  (ref_ind.cpp:290)
+let {pub} ind_replace_if_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self as_ e dst_ -> (
+    let i_val := ind_is_nested_inductive_app m self e;
+    match i_val with
+      | 0 -> false
+      | _ -> (
+        ind_replace_nested m self as_ e i_val dst_;
+        true
+      )
+  )
+
+// for (u32 j = 0; j < nc; j++) of elim_nested (ref_ind.cpp:380-386)
+let ind_elim_ctors : mut ram -> u64 -> u32 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self qhead j nc -> match j < nc with
+    | false -> ()
+    | true -> (
+      let s := ld64 m (self + ind_s);
+      let d := ld64 m (self + ind_d);
+      let top := stack_top m;
+      let as_ := stack_alloc m vec_sizeof;
+      vec_ctor m as_;
+      let it := vec_at m (d + inddecl_types) it_sizeof qhead;
+      let c0 := ld32 m (it + it_c0);
+      let ct := vec_get32 m (d + inddecl_ctype) (c0 + j);
+      let nparams := ld32 m (d + inddecl_nparams);
+      let t0 := ind_get_params m self ct nparams as_;
+      let f := stack_alloc m 16;
+      st64 m f 0;
+      st64 m (f + 8) as_;
+      let t1 := ind_replace m self t0 f;
+      let ad := vec_data m as_;
+      let an := vec_len m as_;
+      let t2 := rstore_mk_binding_5a m s false ad an t1 false;
+      let it2 := vec_at m (d + inddecl_types) it_sizeof qhead;
+      let c02 := ld32 m (it2 + it_c0);
+      vec_set32 m (d + inddecl_ctype) (c02 + j) t2;
+      vec_dtor m as_;
+      stack_release m top;
+      ind_elim_ctors m self qhead (j + 1) nc
+    )
+
+let ind_elim_types : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self qhead -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match qhead < n with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof qhead;
+        let nc := ld32 m (it + it_nc);
+        ind_elim_ctors m self qhead 0 nc;
+        ind_elim_types m self (qhead + 1)
+      )
+  )
+
+// void Ind::elim_nested()  (ref_ind.cpp:374)
+let {pub} ind_elim_nested : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    (match n with
+      | 0 -> (
+        let msg := lit m "empty inductive declaration";
+        fail (rejected msg)
+      )
+      | _ -> ());
+    ind_push_params m self (self + ind_lvls) 0;
+    let first := vec_at m (d + inddecl_types) it_sizeof 0;
+    let type_ := ld32 m (first + it_type);
+    let nparams := ld32 m (d + inddecl_nparams);
+    let _ := ind_get_params m self type_ nparams (self + ind_en_params);
+    ind_elim_types m self 0
+  )
+
+// E Ind::mk_local_decl(u32 name, E type, u32 info)  (ref_ind.cpp:411)
+let {pub} ind_mk_local_decl : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self name type_ info -> (
+    let s := ld64 m (self + ind_s);
+    let t := ind_consume_type_annotations m self type_;
+    rstore_new_local m s (name | (info << 30)) t none_
+  )
+
+// E Ind::mk_local_decl_for(E t)  (ref_ind.cpp:414)
+let {pub} ind_mk_local_decl_for : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let s := ld64 m (self + ind_s);
+    let dom := rstore_bind_dom m s t;
+    let c := ind_consume_type_annotations m self dom;
+    let ni := rstore_bind_ni m s t;
+    rstore_new_local m s ni c none_
+  )
+
+// E Ind::whnf(E t)  (ref_ind.cpp:418)
+let {pub} ind_whnf : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let k := ld64 m (self + ind_k);
+    rk_new_tc m k;
+    rk_whnf m k t
+  )
+
+// E Ind::infer_type(E t)  (ref_ind.cpp:422)
+let {pub} ind_infer_type : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let k := ld64 m (self + ind_k);
+    rk_new_tc m k;
+    rk_infer m k t
+  )
+
+// bool Ind::is_def_eq(E a, E b)  (ref_ind.cpp:426)
+let {pub} ind_is_def_eq : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self a b -> (
+    let k := ld64 m (self + ind_k);
+    rk_new_tc m k;
+    rk_is_def_eq m k a b
+  )
+
+// E Ind::mk_pi(const E* fv, u32 n, E e)  (ref_ind.cpp:431)
+let {pub} ind_mk_pi : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self fv n e -> (
+    let s := ld64 m (self + ind_s);
+    rstore_mk_binding_5a m s false fv n e false
+  )
+
+// E Ind::mk_lambda(const Vec<unsigned int>* fv, E e)  (ref_ind.cpp:432)
+let {pub} ind_mk_lambda : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self fv e -> (
+    let s := ld64 m (self + ind_s);
+    let d := vec_data m fv;
+    let n := vec_len m fv;
+    rstore_mk_binding_5a m s true d n e false
+  )
+
+// E Ind::mk_app(E f, const Vec<unsigned int>* a)  (ref_ind.cpp:434)
+let {pub} ind_mk_app : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self f a -> (
+    let s := ld64 m (self + ind_s);
+    let d := vec_data m a;
+    let n := vec_len m a;
+    rstore_mk_app_n m s f d n
+  )
+
+// u32 Ind::mk_rec_name(u32 I)  (ref_ind.cpp:435)
+let {pub} ind_mk_rec_name : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let s := ld64 m (self + ind_s);
+    let rec_ := lit m "rec";
+    names_str_2 m (s + rstore_names) i rec_
+  )
+
+// E Ind::get_param_type(u32 i)  (ref_ind.cpp:436)
+let {pub} ind_get_param_type : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let s := ld64 m (self + ind_s);
+    let p := vec_get32 m (self + ind_params) i;
+    let decl := rstore_local m s p;
+    ld32 m (decl + fvardecl_type)
+  )
+
+// Decl* Ind::new_decl()  (ref_ind.cpp:438)
+let {pub} ind_new_decl : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let s := ld64 m (self + ind_s);
+    let d := arena_alloc m (s + rstore_arena) decl_sizeof;
+    memset m d 0 decl_sizeof;
+    st32 m (d + decl_task) local_task;
+    st32 m (d + decl_value) none_;
+    st8 m (d + decl_safety) safe;
+    d
+  )
+
+// while (S.tag(type) == T_PI) of check_inductive_types (ref_ind.cpp:458-477); gives (type, i)
+let ind_type_binders : mut ram -> u64 -> u32 -> u32 -> bool -> (u32, u32) / clock, alloc, state, diverge, fail escape :=
+  | m self type_ i first -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s type_;
+    match decide_bool (tg = t_pi) with
+      | false -> (type_, i)
+      | true -> (
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        let (t2, i2) := match i < nparams with
+          | true -> (
+            let t1 := ind_type_param m self type_ i first;
+            (t1, i + 1)
+          )
+          | false -> (
+            let local_ := ind_mk_local_decl_for m self type_;
+            let body_ := rstore_bind_body m s type_;
+            let t1 := rstore_instantiate1 m s body_ local_;
+            let n := vec_len m (self + ind_nindices);
+            let back := vec_at m (self + ind_nindices) 4 (n - 1);
+            let v := ld32 m back;
+            st32 m back (v + 1);
+            (t1, i)
+          );
+        let t3 := ind_whnf m self t2;
+        ind_type_binders m self t3 i2 first
+      )
+  )
+
+// a binder that is a parameter (ref_ind.cpp:460-469)
+let ind_type_param : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self type_ i first -> (
+    let s := ld64 m (self + ind_s);
+    match first with
+      | true -> (
+        let param := ind_mk_local_decl_for m self type_;
+        vec_push32 m (self + ind_params) param;
+        let body_ := rstore_bind_body m s type_;
+        rstore_instantiate1 m s body_ param
+      )
+      | false -> (
+        // g++ takes the arguments from right to left
+        let pt := ind_get_param_type m self i;
+        let dom := rstore_bind_dom m s type_;
+        let same := ind_is_def_eq m self dom pt;
+        (match same with
+          | true -> ()
+          | false -> (
+            let msg := lit m "parameters of all inductive datatypes must match";
+            fail (rejected msg)
+          ));
+        let body_ := rstore_bind_body m s type_;
+        let p := vec_get32 m (self + ind_params) i;
+        rstore_instantiate1 m s body_ p
+      )
+  )
+
+// the universe of one type (ref_ind.cpp:480-503)
+let ind_type_universe : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m self type_ ti first -> (
+    let s := ld64 m (self + ind_s);
+    let d := ld64 m (self + ind_d);
+    let classic := ldb m (self + ind_classic);
+    match first with
+      | true -> (
+        let level := rstore_sort_level m s type_;
+        st32 m (self + ind_result_level) level;
+        let nz := levels_is_not_zero m (s + rstore_lv) level;
+        stb m (self + ind_is_not_zero) nz;
+        match classic with
+          | true -> (
+            // Lean 4.37 has no tags: an inductive predicate takes fields of any universe.
+            let z := levels_normalizes_to_zero m (s + rstore_lv) level;
+            stb m (self + ind_impred) z
+          )
+          | false -> (
+            let it := vec_at m (d + inddecl_types) it_sizeof ti;
+            let large := ldb m (it + it_large);
+            stb m (self + ind_large_elim) large;
+            let impred := ldb m (it + it_impred);
+            stb m (self + ind_impred) impred;
+            let bad_ := match impred with
+              | false -> false
+              | true -> (
+                let z := levels_normalizes_to_zero m (s + rstore_lv) level;
+                match z with
+                  | true -> false
+                  | false -> true
+              );
+            match bad_ with
+              | false -> ()
+              | true -> (
+                let msg := lit m "inductive datatype marked as impredicative must always live in Prop";
+                fail (rejected msg)
+              )
+          )
+      )
+      | false -> (
+        let level := rstore_sort_level m s type_;
+        let result_level := ld32 m (self + ind_result_level);
+        let eqv := levels_is_equiv m (s + rstore_lv) level result_level;
+        (match eqv with
+          | true -> ()
+          | false -> (
+            let msg := lit m "mutually defined inductive types must live in the same universe";
+            fail (rejected msg)
+          ));
+        match classic with
+          | true -> ()
+          | false -> (
+            let it := vec_at m (d + inddecl_types) it_sizeof ti;
+            let a := ldb m (it + it_impred);
+            let b := ldb m (self + ind_impred);
+            let same_i := match a with
+              | true -> b
+              | false -> (match b with
+                | true -> false
+                | false -> true);
+            (match same_i with
+              | true -> ()
+              | false -> (
+                let msg := lit m "mutually defined inductive types must all have the same impredicativity tag";
+                fail (rejected msg)
+              ));
+            let c := ldb m (it + it_large);
+            let e := ldb m (self + ind_large_elim);
+            let same_l := match c with
+              | true -> e
+              | false -> (match e with
+                | true -> false
+                | false -> true);
+            match same_l with
+              | true -> ()
+              | false -> (
+                let msg := lit m "mutually defined inductive types must all have the same large elimination tag";
+                fail (rejected msg)
+              )
+          )
+      )
+  )
+
+// one round of the loop over the types (ref_ind.cpp:450-505)
+let ind_check_type : mut ram -> u64 -> u32 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m self ti first -> (
+    let k := ld64 m (self + ind_k);
+    let s := ld64 m (self + ind_s);
+    let d := ld64 m (self + ind_d);
+    let it := vec_at m (d + inddecl_types) it_sizeof ti;
+    let type0 := ld32 m (it + it_type);
+    let name := ld32 m (it + it_name);
+    rk_check_name m k name;
+    let it2 := vec_at m (d + inddecl_types) it_sizeof ti;
+    let name2 := ld32 m (it2 + it_name);
+    let rec_name := ind_mk_rec_name m self name2;
+    rk_check_name m k rec_name;
+    rk_new_tc m k;
+    let typed := ld32 m (k + rk_typed);
+    let need := match typed < 1 with
+      | true -> true
+      | false -> (
+        let n := vec_len m (d + inddecl_types);
+        let nnested := ld32 m (self + ind_nnested);
+        match ti < n - nnested with
+          | true -> false
+          | false -> true
+      );
+    (match need with
+      | false -> ()
+      | true -> (
+        let lps := ld64 m (d + inddecl_lps);
+        let nlp := ld32 m (d + inddecl_nlp);
+        let _ := rk_check m k type0 lps nlp;
+        ()
+      ));
+    vec_push32 m (self + ind_nindices) 0;
+    let type1 := ind_whnf m self type0;
+    let (type2, i) := ind_type_binders m self type1 0 first;
+    let nparams := ld32 m (d + inddecl_nparams);
+    (match decide_bool (i = nparams) with
+      | true -> ()
+      | false -> (
+        let msg := lit m "number of parameters mismatch in inductive datatype declaration";
+        fail (rejected msg)
+      ));
+    rk_new_tc m k;
+    let type3 := rk_ensure_sort m k type2;
+    ind_type_universe m self type3 ti first;
+    let it3 := vec_at m (d + inddecl_types) it_sizeof ti;
+    let name3 := ld32 m (it3 + it_name);
+    let ld := vec_data m (self + ind_lvls);
+    let ln := vec_len m (self + ind_lvls);
+    let cnst := rstore_mk_const m s name3 ld ln;
+    vec_push32 m (self + ind_ind_cnsts) cnst
+  )
+
+let ind_check_types_from : mut ram -> u64 -> u32 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+  | m self ti first -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match ti < n with
+      | false -> ()
+      | true -> (
+        ind_check_type m self ti first;
+        ind_check_types_from m self (ti + 1) false
+      )
+  )
+
+// void Ind::check_inductive_types()  (ref_ind.cpp:447)
+let {pub} ind_check_inductive_types : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> ind_check_types_from m self 0 true
+
+// the loop of is_ind_occ, from i
+let ind_occ_from : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e i -> (
+    let n := vec_len m (self + ind_ind_cnsts);
+    match i < n with
+      | false -> false
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let c := vec_get32 m (self + ind_ind_cnsts) i;
+        let a := rstore_const_name m s c;
+        let b := rstore_const_name m s e;
+        match decide_bool (a = b) with
+          | true -> true
+          | false -> ind_occ_from m self e (i + 1)
+      )
+  )
+
+// bool Ind::is_ind_occ(E e)  (ref_ind.cpp:507)
+let {pub} ind_is_ind_occ : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s e;
+    match decide_bool (tg = t_const) with
+      | false -> false
+      | true -> ind_occ_from m self e 0
+  )
+
+// bool Ind::has_ind_occ(E t)  (ref_ind.cpp:513)
+let {pub} ind_has_ind_occ : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t -> ind_any m self t 0
+
+// while (S.tag(t) == T_PI) of is_rec (ref_ind.cpp:521-524)
+let ind_is_rec_binders : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match decide_bool (tg = t_pi) with
+      | false -> false
+      | true -> (
+        let dom := rstore_bind_dom m s t;
+        let occ := ind_has_ind_occ m self dom;
+        match occ with
+          | true -> true
+          | false -> (
+            let body_ := rstore_bind_body m s t;
+            ind_is_rec_binders m self body_
+          )
+      )
+  )
+
+let ind_is_rec_ctors : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self ti j -> (
+    let d := ld64 m (self + ind_d);
+    let it := vec_at m (d + inddecl_types) it_sizeof ti;
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> false
+      | true -> (
+        let c0 := ld32 m (it + it_c0);
+        let t := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        let r := ind_is_rec_binders m self t;
+        match r with
+          | true -> true
+          | false -> ind_is_rec_ctors m self ti (j + 1)
+      )
+  )
+
+let ind_is_rec_types : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self ti -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match ti < n with
+      | false -> false
+      | true -> (
+        let r := ind_is_rec_ctors m self ti 0;
+        match r with
+          | true -> true
+          | false -> ind_is_rec_types m self (ti + 1)
+      )
+  )
+
+// bool Ind::is_rec()  (ref_ind.cpp:517)
+let {pub} ind_is_rec : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self -> ind_is_rec_types m self 0
+
+// for (u32 j = 0; j < D.nparams; j++) if (!S.eq(params[j], args[j])) return false;
+let ind_valid_params : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self args j nparams -> match j < nparams with
+    | false -> true
+    | true -> (
+      let s := ld64 m (self + ind_s);
+      let p := vec_get32 m (self + ind_params) j;
+      let a := vec_get32 m args j;
+      let same := rstore_eq m s p a;
+      match same with
+        | false -> false
+        | true -> ind_valid_params m self args (j + 1) nparams
+    )
+
+// An index that mentions a type being declared is unsound in general.
+let ind_valid_indices : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self args j -> (
+    let n := vec_len m args;
+    match j < n with
+      | false -> true
+      | true -> (
+        let a := vec_get32 m args j;
+        let occ := ind_has_ind_occ m self a;
+        match occ with
+          | true -> false
+          | false -> ind_valid_indices m self args (j + 1)
+      )
+  )
+
+// bool Ind::is_valid_ind_app(E t, u32 i)  (ref_ind.cpp:530)
+let ind_is_valid_ind_app_2 : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self t i -> (
+    let s := ld64 m (self + ind_s);
+    let top := stack_top m;
+    let args := stack_alloc m vec_sizeof;
+    vec_ctor m args;
+    let head_ := rstore_get_app_args m s t args;
+    let c := vec_get32 m (self + ind_ind_cnsts) i;
+    let same := rstore_eq m s head_ c;
+    let d := ld64 m (self + ind_d);
+    let nparams := ld32 m (d + inddecl_nparams);
+    let shape := match same with
+      | false -> false
+      | true -> (
+        let n := vec_len m args;
+        let ni := vec_get32 m (self + ind_nindices) i;
+        decide_bool (n = nparams + ni)
+      );
+    let r := match shape with
+      | false -> false
+      | true -> (
+        let ps := ind_valid_params m self args 0 nparams;
+        match ps with
+          | false -> false
+          | true -> ind_valid_indices m self args nparams
+      );
+    vec_dtor m args;
+    stack_release m top;
+    r
+  )
+
+// the loop of is_valid_ind_app(t), from i
+let ind_valid_from : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t i -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match i < n with
+      | false -> none_
+      | true -> (
+        let r := ind_is_valid_ind_app_2 m self t i;
+        match r with
+          | true -> i
+          | false -> ind_valid_from m self t (i + 1)
+      )
+  )
+
+// u32 Ind::is_valid_ind_app(E t)  (ref_ind.cpp:541)
+let {pub} ind_is_valid_ind_app : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t -> ind_valid_from m self t 0
+
+// while (S.tag(t) == T_PI) of is_rec_argument (ref_ind.cpp:549-552)
+let ind_rec_arg_binders : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match decide_bool (tg = t_pi) with
+      | false -> t
+      | true -> (
+        let local_ := ind_mk_local_decl_for m self t;
+        let body_ := rstore_bind_body m s t;
+        let t1 := rstore_instantiate1 m s body_ local_;
+        let t2 := ind_whnf m self t1;
+        ind_rec_arg_binders m self t2
+      )
+  )
+
+// u32 Ind::is_rec_argument(E t)  (ref_ind.cpp:547)
+let {pub} ind_is_rec_argument : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let t1 := ind_whnf m self t;
+    let t2 := ind_rec_arg_binders m self t1;
+    ind_is_valid_ind_app m self t2
+  )
+
+// the branches of check_positivity behind whnf (ref_ind.cpp:559-569)
+let ind_positivity_of : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let occ := ind_has_ind_occ m self t;
+    match occ with
+      | false -> ()   // nonrecursive argument
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let tg := rstore_tag m s t;
+        match decide_bool (tg = t_pi) with
+          | true -> (
+            let dom := rstore_bind_dom m s t;
+            let bad_ := ind_has_ind_occ m self dom;
+            (match bad_ with
+              | false -> ()
+              | true -> (
+                let msg := lit m "non positive occurrence of the datatypes being declared";
+                fail (rejected msg)
+              ));
+            let local_ := ind_mk_local_decl_for m self t;
+            let body_ := rstore_bind_body m s t;
+            let t1 := rstore_instantiate1 m s body_ local_;
+            ind_check_positivity m self t1
+          )
+          | false -> (
+            let r := ind_is_valid_ind_app m self t;
+            match decide_bool (r = none_) with
+              | false -> ()   // recursive argument
+              | true -> (
+                let msg := lit m "non valid occurrence of the datatypes being declared";
+                fail (rejected msg)
+              )
+          )
+      )
+  )
+
+// void Ind::check_positivity(E t)  (ref_ind.cpp:556)
+let {pub} ind_check_positivity : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    stack_enter m;
+    let t1 := ind_whnf m self t;
+    ind_positivity_of m self t1;
+    stack_leave m
+  )
+
+// the loop that declares the types as axioms (ref_ind.cpp:577-587)
+let ind_add_axioms : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self ti -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match ti < n with
+      | false -> ()
+      | true -> (
+        let k := ld64 m (self + ind_k);
+        let it := vec_at m (d + inddecl_types) it_sizeof ti;
+        let name := ld32 m (it + it_name);
+        rk_check_name m k name;
+        let dc := ind_new_decl m self;
+        let it2 := vec_at m (d + inddecl_types) it_sizeof ti;
+        let name2 := ld32 m (it2 + it_name);
+        st32 m (dc + decl_name) name2;
+        st8 m (dc + decl_kind) dk_axiom;
+        let type_ := ld32 m (it2 + it_type);
+        st32 m (dc + decl_type) type_;
+        let nlp := ld32 m (d + inddecl_nlp);
+        st32 m (dc + decl_nlp) nlp;
+        let lps := ld64 m (d + inddecl_lps);
+        st64 m (dc + decl_lps) lps;
+        let env_ := ld64 m (k + rk_env);
+        overlay_add m env_ dc;
+        ind_add_axioms m self (ti + 1)
+      )
+  )
+
+// for (u32 k = 0; k < j; k++) if (D.cname[c0 + k] == n) kfail(...)
+let ind_no_dup_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self idx j n kk -> match kk < j with
+    | false -> ()
+    | true -> (
+      let d := ld64 m (self + ind_d);
+      let it := vec_at m (d + inddecl_types) it_sizeof idx;
+      let c0 := ld32 m (it + it_c0);
+      let other := vec_get32 m (d + inddecl_cname) (c0 + kk);
+      (match decide_bool (other = n) with
+        | false -> ()
+        | true -> (
+          let msg := lit m "duplicate constructor name";
+          fail (rejected msg)
+        ));
+      ind_no_dup_ctor m self idx j n (kk + 1)
+    )
+
+// a field of a constructor (ref_ind.cpp:604-611); gives the type behind it
+let ind_ctor_field : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let k := ld64 m (self + ind_k);
+    let s := ld64 m (self + ind_s);
+    rk_new_tc m k;
+    let dom := rstore_bind_dom m s t;
+    let srt := rk_ensure_type m k dom;
+    // ok if the type is impredicative or the level fits the datatype's
+    let impred := ldb m (self + ind_impred);
+    let fits := match impred with
+      | true -> true
+      | false -> (
+        let level := rstore_sort_level m s srt;
+        let result_level := ld32 m (self + ind_result_level);
+        levels_geq m (s + rstore_lv) result_level level
+      );
+    (match fits with
+      | true -> ()
+      | false -> (
+        let msg := lit m "universe level of a constructor argument is too big for the inductive datatype";
+        fail (rejected msg)
+      ));
+    let dom2 := rstore_bind_dom m s t;
+    ind_check_positivity m self dom2;
+    let local_ := ind_mk_local_decl_for m self t;
+    let body_ := rstore_bind_body m s t;
+    rstore_instantiate1 m s body_ local_
+  )
+
+// while (S.tag(t) == T_PI) of check_constructors (ref_ind.cpp:598-613); gives t
+let ind_ctor_binders : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t i -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match decide_bool (tg = t_pi) with
+      | false -> t
+      | true -> (
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        let t2 := match i < nparams with
+          | true -> (
+            // g++ takes the arguments from right to left
+            let pt := ind_get_param_type m self i;
+            let dom := rstore_bind_dom m s t;
+            let same := ind_is_def_eq m self dom pt;
+            (match same with
+              | true -> ()
+              | false -> (
+                let msg := lit m "constructor argument does not match inductive datatype parameters";
+                fail (rejected msg)
+              ));
+            let body_ := rstore_bind_body m s t;
+            let p := vec_get32 m (self + ind_params) i;
+            rstore_instantiate1 m s body_ p
+          )
+          | false -> ind_ctor_field m self t;
+        ind_ctor_binders m self t2 (i + 1)
+      )
+  )
+
+// one constructor (ref_ind.cpp:590-614)
+let ind_check_ctor : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self idx j -> (
+    let k := ld64 m (self + ind_k);
+    let d := ld64 m (self + ind_d);
+    let it := vec_at m (d + inddecl_types) it_sizeof idx;
+    let c0 := ld32 m (it + it_c0);
+    let n := vec_get32 m (d + inddecl_cname) (c0 + j);
+    ind_no_dup_ctor m self idx j n 0;
+    let t := vec_get32 m (d + inddecl_ctype) (c0 + j);
+    rk_check_name m k n;
+    rk_new_tc m k;
+    let typed := ld32 m (k + rk_typed);
+    let nnested := ld32 m (self + ind_nnested);
+    let need := match typed < 2 with
+      | true -> true
+      | false -> (match nnested with
+        | 0 -> false
+        | _ -> true);
+    (match need with
+      | false -> ()
+      | true -> (
+        let lps := ld64 m (d + inddecl_lps);
+        let nlp := ld32 m (d + inddecl_nlp);
+        let _ := rk_check m k t lps nlp;
+        ()
+      ));
+    let t2 := ind_ctor_binders m self t 0;
+    let valid := ind_is_valid_ind_app_2 m self t2 idx;
+    match valid with
+      | true -> ()
+      | false -> (
+        let msg := lit m "invalid return type for a constructor";
+        fail (rejected msg)
+      )
+  )
+
+let ind_check_ctors_of : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self idx j -> (
+    let d := ld64 m (self + ind_d);
+    let it := vec_at m (d + inddecl_types) it_sizeof idx;
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        ind_check_ctor m self idx j;
+        ind_check_ctors_of m self idx (j + 1)
+      )
+  )
+
+let ind_check_ctors_from : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self idx -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match idx < n with
+      | false -> ()
+      | true -> (
+        ind_check_ctors_of m self idx 0;
+        ind_check_ctors_from m self (idx + 1)
+      )
+  )
+
+// void Ind::check_constructors()  (ref_ind.cpp:572)
+let {pub} ind_check_constructors : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    // The types are axioms here: nothing may rely on their being inductive yet.
+    let k := ld64 m (self + ind_k);
+    let saved := ld64 m (k + rk_env);
+    overlay_copy_from m (k + rk_ov_tmp) saved;
+    st64 m (k + rk_env) (k + rk_ov_tmp);
+    ind_add_axioms m self 0;
+    ind_check_ctors_from m self 0;
+    st64 m (k + rk_env) saved
+  )
+
+// Port of pluplu's ref_ind.cpp (lines 622 to 1159).
+
+// the loop over the binders of one constructor type (ref_ind.cpp:626-631)
+let ind_is_reflexive_binders : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self t -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match tg with
+      | 5 -> (   // T_PI
+        let arg_type := rstore_bind_dom m s t;
+        let atg := rstore_tag m s arg_type;
+        let hit := match atg with
+          | 5 -> ind_has_ind_occ m self arg_type
+          | _ -> false;
+        match hit with
+          | true -> true
+          | false -> (
+            let local := ind_mk_local_decl_for m self t;
+            let body := rstore_bind_body m s t;
+            let t2 := rstore_instantiate1 m s body local;
+            ind_is_reflexive_binders m self t2
+          )
+      )
+      | _ -> false
+  )
+
+// the loop over j (ref_ind.cpp:624)
+let ind_is_reflexive_ctors : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self ti j -> (
+    let d := ld64 m (self + ind_d);
+    let it := vec_at m (d + inddecl_types) it_sizeof ti;
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> false
+      | true -> (
+        let c0 := ld32 m (it + it_c0);
+        let t := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        let r := ind_is_reflexive_binders m self t;
+        match r with
+          | true -> true
+          | false -> ind_is_reflexive_ctors m self ti (j + 1)
+      )
+  )
+
+// the loop over ti (ref_ind.cpp:623)
+let ind_is_reflexive_types : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self ti -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match ti < n with
+      | false -> false
+      | true -> (
+        let r := ind_is_reflexive_ctors m self ti 0;
+        match r with
+          | true -> true
+          | false -> ind_is_reflexive_types m self (ti + 1)
+      )
+  )
+
+// bool Ind::is_reflexive()  (ref_ind.cpp:622)
+let {pub} ind_is_reflexive : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self -> ind_is_reflexive_types m self 0
+
+// the fields that are not proofs go to to_check (ref_ind.cpp:648-657); gives the result type
+let ind_elim_only_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self type_ i to_check -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s type_;
+    match tg with
+      | 5 -> (   // T_PI
+        let fvar := ind_mk_local_decl_for m self type_;
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        (match nparams ≤ i with
+          | true -> (
+            let k := ld64 m (self + ind_k);
+            rk_new_tc m k;
+            let dom := rstore_bind_dom m s type_;
+            let srt := rk_ensure_type m k dom;
+            let l := rstore_sort_level m s srt;
+            let z := levels_normalizes_to_zero m (s + rstore_lv) l;
+            match z with
+              | true -> ()
+              | false -> vec_push32 m to_check fvar
+          )
+          | false -> ());
+        let body := rstore_bind_body m s type_;
+        let t2 := rstore_instantiate1 m s body fvar;
+        ind_elim_only_fields m self t2 (i + 1) to_check
+      )
+      | _ -> type_
+  )
+
+// for m in result_args: found (ref_ind.cpp:664-665)
+let ind_elim_only_find : mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m s result_args x j found -> (
+    let n := vec_len m result_args;
+    match j < n with
+      | false -> found
+      | true -> (
+        let a := vec_get32 m result_args j;
+        let same := rstore_eq m s a x;
+        let found2 := match same with
+          | true -> true
+          | false -> found;
+        ind_elim_only_find m s result_args x (j + 1) found2
+      )
+  )
+
+// the loop over k (ref_ind.cpp:662-667)
+let ind_elim_only_missing : mut ram -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m s to_check result_args k -> (
+    let n := vec_len m to_check;
+    match k < n with
+      | false -> false
+      | true -> (
+        let x := vec_get32 m to_check k;
+        let found := ind_elim_only_find m s result_args x 0 false;
+        match found with
+          | false -> true
+          | true -> ind_elim_only_missing m s to_check result_args (k + 1)
+      )
+  )
+
+// One constructor: each field is a proof, or appears in the result type. (ref_ind.cpp:644-668)
+let ind_elim_only_one : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let top := stack_top m;
+    let s := ld64 m (self + ind_s);
+    let d := ld64 m (self + ind_d);
+    let it := vec_at m (d + inddecl_types) it_sizeof 0;
+    let c0 := ld32 m (it + it_c0);
+    let type_ := vec_get32 m (d + inddecl_ctype) c0;
+    let to_check := stack_alloc m vec_sizeof;
+    vec_ctor m to_check;
+    let type2 := ind_elim_only_fields m self type_ 0 to_check;
+    let result_args := stack_alloc m vec_sizeof;
+    vec_ctor m result_args;
+    let _ := rstore_get_app_args m s type2 result_args;
+    let r := ind_elim_only_missing m s to_check result_args 0;
+    vec_dtor m result_args;
+    vec_dtor m to_check;
+    stack_release m top;
+    r
+  )
+
+// bool Ind::elim_only_at_universe_zero()  (ref_ind.cpp:638)
+let {pub} ind_elim_only_at_universe_zero : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let nz := ldb m (self + ind_is_not_zero);
+    match nz with
+      | true -> false   // never a proposition
+      | false -> (
+        let d := ld64 m (self + ind_d);
+        let ntypes := vec_len m (d + inddecl_types);
+        match 1 < ntypes with
+          | true -> true   // mutual predicates
+          | false -> (
+            let it := vec_at m (d + inddecl_types) it_sizeof 0;
+            let num_intros := ld32 m (it + it_nc);
+            match 1 < num_intros with
+              | true -> true
+              | false -> (match num_intros with
+                | 0 -> false
+                | _ -> ind_elim_only_one m self)
+          )
+      )
+  )
+
+// the classic loop of init_projs_eta (ref_ind.cpp:674-677)
+let ind_init_projs_eta_classic : mut ram -> u64 -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self is_rec_ idx -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match idx < n with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof idx;
+        let nc := ld32 m (it + it_nc);
+        let one := decide_bool (nc = 1);
+        vec_push8 m (self + ind_has_projs) (match one with | true -> u8 1 | false -> u8 0);
+        let eta := match one with
+          | false -> false
+          | true -> (
+            let ni := vec_get32 m (self + ind_nindices) idx;
+            match ni with
+              | 0 -> (match is_rec_ with | true -> false | false -> true)
+              | _ -> false
+          );
+        vec_push8 m (self + ind_has_eta) (match eta with | true -> u8 1 | false -> u8 0);
+        ind_init_projs_eta_classic m self is_rec_ (idx + 1)
+      )
+  )
+
+// the loop of init_projs_eta (ref_ind.cpp:681-699)
+let ind_init_projs_eta_tagged : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self idx -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match idx < n with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof idx;
+        let projs := ldb m (it + it_projs);
+        match projs with
+          | false -> (
+            let eta := ldb m (it + it_eta);
+            (match eta with
+              | true -> (
+                let msg := lit m "type cannot have eta with no projections";
+                fail (rejected msg)
+              )
+              | false -> ());
+            vec_push8 m (self + ind_has_projs) 0;
+            vec_push8 m (self + ind_has_eta) 0;
+            ind_init_projs_eta_tagged m self (idx + 1)
+          )
+          | true -> (
+            let nc := ld32 m (it + it_nc);
+            (match nc with
+              | 1 -> ()
+              | _ -> (
+                let msg := lit m "type cannot have projections: it doesn't have exactly one constructor";
+                fail (rejected msg)
+              ));
+            let ni := vec_get32 m (self + ind_nindices) idx;
+            (match ni with
+              | 0 -> ()
+              | _ -> (
+                let msg := lit m "types cannot have projections: it has indices";
+                fail (rejected msg)
+              ));
+            let impred := ldb m (self + ind_impred);
+            (match impred with
+              | true -> (
+                let msg := lit m "impredicative types cannot have projections";
+                fail (rejected msg)
+              )
+              | false -> ());
+            vec_push8 m (self + ind_has_projs) 1;
+            let eta := ldb m (it + it_eta);
+            (match eta with
+              | true -> (
+                let r := ind_is_rec m self;
+                (match r with
+                  | true -> (
+                    let msg := lit m "recursive types cannot be eta-expandable";
+                    fail (rejected msg)
+                  )
+                  | false -> ());
+                vec_push8 m (self + ind_has_eta) 1
+              )
+              | false -> vec_push8 m (self + ind_has_eta) 0);
+            ind_init_projs_eta_tagged m self (idx + 1)
+          )
+      )
+  )
+
+// void Ind::init_projs_eta()  (ref_ind.cpp:669)
+let {pub} ind_init_projs_eta : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let classic := ldb m (self + ind_classic);
+    match classic with
+      | true -> (
+        // Lean 4.37 decides these where they are used: a projection needs one
+        // constructor, eta a non-recursive structure without indices.
+        let r := ind_is_rec m self;
+        ind_init_projs_eta_classic m self r 0
+      )
+      | false -> ind_init_projs_eta_tagged m self 0
+  )
+
+// the classic walk over the constructor's binders (ref_ind.cpp:708-717)
+let ind_init_k_target_classic : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self it i -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s it;
+    match tg with
+      | 5 -> (   // T_PI
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        match i < nparams with
+          | true -> (
+            let body := rstore_bind_body m s it;
+            ind_init_k_target_classic m self body (i + 1)
+          )
+          | false -> stb m (self + ind_k_target) false
+      )
+      | _ -> ()
+  )
+
+// some type after the first is marked as K-like (ref_ind.cpp:722-723)
+let ind_init_k_target_others : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof i;
+        let k := ldb m (it + it_is_k);
+        (match k with
+          | true -> (
+            let msg := lit m "type is incorrectly marked as K-like: flags differ in the block";
+            fail (rejected msg)
+          )
+          | false -> ());
+        ind_init_k_target_others m self (i + 1)
+      )
+  )
+
+// the walk over the constructor's binders (ref_ind.cpp:731-736)
+let ind_init_k_target_args : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self it i -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s it;
+    match tg with
+      | 5 -> (   // T_PI
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        match i < nparams with
+          | true -> (
+            let body := rstore_bind_body m s it;
+            ind_init_k_target_args m self body (i + 1)
+          )
+          | false -> (
+            let msg := lit m "type is incorrectly marked as K-like: its constructor has arguments";
+            fail (rejected msg)
+          )
+      )
+      | _ -> ()
+  )
+
+// the first constructor type of the first type: D.ctype[D.types[0].c0]
+let ind_first_ctype : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m d -> (
+    let it := vec_at m (d + inddecl_types) it_sizeof 0;
+    let c0 := ld32 m (it + it_c0);
+    vec_get32 m (d + inddecl_ctype) c0
+  )
+
+// void Ind::init_K_target()  (ref_ind.cpp:701)
+let {pub} ind_init_k_target : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let classic := ldb m (self + ind_classic);
+    let d := ld64 m (self + ind_d);
+    let s := ld64 m (self + ind_s);
+    match classic with
+      | true -> (
+        // One type, a predicate, one constructor, no fields.
+        let ntypes := vec_len m (d + inddecl_types);
+        let k1 := match ntypes with
+          | 1 -> (
+            let l := ld32 m (self + ind_result_level);
+            levels_normalizes_to_zero m (s + rstore_lv) l
+          )
+          | _ -> false;
+        let k2 := match k1 with
+          | false -> false
+          | true -> (
+            let it := vec_at m (d + inddecl_types) it_sizeof 0;
+            let nc := ld32 m (it + it_nc);
+            decide_bool (nc = 1)
+          );
+        stb m (self + ind_k_target) k2;
+        match k2 with
+          | false -> ()
+          | true -> (
+            let it := ind_first_ctype m d;
+            ind_init_k_target_classic m self it 0
+          )
+      )
+      | false -> (
+        let first := vec_at m (d + inddecl_types) it_sizeof 0;
+        let is_k := ldb m (first + it_is_k);
+        stb m (self + ind_k_target) is_k;
+        match is_k with
+          | false -> ind_init_k_target_others m self 1
+          | true -> (
+            let ntypes := vec_len m (d + inddecl_types);
+            (match ntypes with
+              | 1 -> ()
+              | _ -> (
+                let msg := lit m "type is incorrectly marked as K-like: mutual types cannot be K-like";
+                fail (rejected msg)
+              ));
+            let l := ld32 m (self + ind_result_level);
+            let z := levels_normalizes_to_zero m (s + rstore_lv) l;
+            (match z with
+              | true -> ()
+              | false -> (
+                let msg := lit m "type is incorrectly marked as K-like: it doesn't always live in Prop";
+                fail (rejected msg)
+              ));
+            let t0 := vec_at m (d + inddecl_types) it_sizeof 0;
+            let nc := ld32 m (t0 + it_nc);
+            (match nc with
+              | 1 -> ()
+              | _ -> (
+                let msg := lit m "type is incorrectly marked as K-like: it does not have exactly 1 constructor";
+                fail (rejected msg)
+              ));
+            let it := ind_first_ctype m d;
+            ind_init_k_target_args m self it 0
+          )
+      )
+  )
+
+// void Ind::check_large_elim()  (ref_ind.cpp:738)
+let {pub} ind_check_large_elim : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let large := ldb m (self + ind_large_elim);
+    match large with
+      | false -> ()
+      | true -> (
+        let impred := ldb m (self + ind_impred);
+        (match impred with
+          | true -> (
+            let msg := lit m "large elimination: impredicative types only eliminate to Prop";
+            fail (rejected msg)
+          )
+          | false -> ());
+        let nz := ldb m (self + ind_is_not_zero);
+        match nz with
+          | true -> ()   // never in Prop: not an inductive predicate
+          | false -> (
+            let d := ld64 m (self + ind_d);
+            let ntypes := vec_len m (d + inddecl_types);
+            (match 1 < ntypes with
+              | true -> (
+                let msg := lit m "large elimination: mutually recursive inductive predicates only eliminate to Prop";
+                fail (rejected msg)
+              )
+              | false -> ());
+            let it := vec_at m (d + inddecl_types) it_sizeof 0;
+            let num_intros := ld32 m (it + it_nc);
+            match num_intros with
+              | 0 -> ()   // an empty predicate eliminates anywhere
+              | 1 -> (
+                let eta := vec_get8 m (self + ind_has_eta) 0;
+                let fine := match eta with
+                  | 0 -> ldb m (self + ind_k_target)
+                  | _ -> true;
+                match fine with
+                  | true -> ()
+                  | false -> (
+                    let msg := lit m "large elimination: one constructor, but neither K-like nor eta-expandable";
+                    fail (rejected msg)
+                  )
+              )
+              | _ -> (
+                let msg := lit m "large elimination: it can live in Prop but has more than one constructor";
+                fail (rejected msg)
+              )
+          )
+      )
+  )
+
+// is u one of D.lps? (ref_ind.cpp:761-762)
+let ind_lps_used : mut ram -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m d u k used -> (
+    let nlp := ld32 m (d + inddecl_nlp);
+    match k < nlp with
+      | false -> used
+      | true -> (
+        let lps := ld64 m (d + inddecl_lps);
+        let x := ld32 m (lps + u64 k * 4);
+        match decide_bool (x = u) with
+          | true -> ind_lps_used m d u (k + 1) true
+          | false -> ind_lps_used m d u (k + 1) used
+      )
+  )
+
+// the search for a free universe name (ref_ind.cpp:759-766)
+let ind_init_elim_level_find : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self u i -> (
+    let d := ld64 m (self + ind_d);
+    let used := ind_lps_used m d u 0 false;
+    match used with
+      | false -> u
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let base_u := ld32 m (gv_wk + wellknown_u);
+        let u2 := names_append_index_after m (s + rstore_names) base_u i;
+        ind_init_elim_level_find m self u2 (i + 1)
+      )
+  )
+
+// void Ind::init_elim_level()  (ref_ind.cpp:752)
+let {pub} ind_init_elim_level : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let large := ldb m (self + ind_large_elim);
+    let s := ld64 m (self + ind_s);
+    match large with
+      | false -> (
+        let z := ld32 m (s + rstore_lv + levels_zero);
+        st32 m (self + ind_elim_level) z
+      )
+      | true -> (
+        let u0 := ld32 m (gv_wk + wellknown_u);
+        let u := ind_init_elim_level_find m self u0 1;
+        let l := levels_param m (s + rstore_lv) u;
+        st32 m (self + ind_elim_level) l
+      )
+  )
+
+// a[i] = D.types[i].name for i below the number of types
+let ind_copy_type_names : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d a i -> (
+    let n := vec_len m (d + inddecl_types);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof i;
+        let name := ld32 m (it + it_name);
+        st32 m (a + u64 i * 4) name;
+        ind_copy_type_names m d a (i + 1)
+      )
+  )
+
+// const u32* Ind::all_names()  (ref_ind.cpp:770)
+let {pub} ind_all_names : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let s := ld64 m (self + ind_s);
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    let a := arena_alloc m (s + rstore_arena) (4 * u64 (n + 1));
+    ind_copy_type_names m d a 0;
+    a
+  )
+
+// ext[2 + ntypes + j] = D.cname[it.c0 + j] (ref_ind.cpp:799)
+let ind_copy_ctor_names : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d it to j -> (
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        let c0 := ld32 m (it + it_c0);
+        let x := vec_get32 m (d + inddecl_cname) (c0 + j);
+        st32 m (to + u64 j * 4) x;
+        ind_copy_ctor_names m d it to (j + 1)
+      )
+  )
+
+// the loop of declare_inductive_types (ref_ind.cpp:779-801)
+let ind_declare_inductive_types_from : mut ram -> u64 -> bool -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self is_rec_ reflexive idx -> (
+    let d := ld64 m (self + ind_d);
+    let ntypes := vec_len m (d + inddecl_types);
+    match idx < ntypes with
+      | false -> ()
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let k := ld64 m (self + ind_k);
+        let it := vec_at m (d + inddecl_types) it_sizeof idx;
+        let name := ld32 m (it + it_name);
+        rk_check_name m k name;
+        let dc := ind_new_decl m self;
+        st32 m (dc + decl_name) name;
+        st8 m (dc + decl_kind) dk_induct;
+        let type_ := ld32 m (it + it_type);
+        st32 m (dc + decl_type) type_;
+        let nlp := ld32 m (d + inddecl_nlp);
+        st32 m (dc + decl_nlp) nlp;
+        let lps := ld64 m (d + inddecl_lps);
+        st64 m (dc + decl_lps) lps;
+        let nparams := ld32 m (d + inddecl_nparams);
+        st32 m (dc + decl_n1) nparams;
+        let ni := vec_get32 m (self + ind_nindices) idx;
+        st32 m (dc + decl_n2) ni;
+        let nnested := ld32 m (self + ind_nnested);
+        st32 m (dc + decl_n3) nnested;
+        let impred := ldb m (self + ind_impred);
+        let k_target := ldb m (self + ind_k_target);
+        let projs := vec_get8 m (self + ind_has_projs) idx;
+        let eta := vec_get8 m (self + ind_has_eta) idx;
+        let large := ldb m (self + ind_large_elim);
+        let f1 := match is_rec_ with | true -> if_rec | false -> u8 0;
+        let f2 := match impred with | true -> if_impredicative | false -> u8 0;
+        let f3 := match k_target with | true -> if_k | false -> u8 0;
+        let f4 := match projs with | 0 -> u8 0 | _ -> if_projections;
+        let f5 := match eta with | 0 -> u8 0 | _ -> if_eta;
+        let f6 := match large with | true -> if_large_elim | false -> u8 0;
+        let f7 := match reflexive with | true -> if_reflexive | false -> u8 0;
+        st8 m (dc + decl_flags) (f1 | f2 | f3 | f4 | f5 | f6 | f7);
+        let nc := ld32 m (it + it_nc);
+        let ext := arena_alloc m (s + rstore_arena) (4 * u64 (ntypes + nc + 2));
+        st32 m ext ntypes;
+        ind_copy_type_names m d (ext + 4) 0;
+        st32 m (ext + u64 (1 + ntypes) * 4) nc;
+        ind_copy_ctor_names m d it (ext + u64 (2 + ntypes) * 4) 0;
+        st64 m (dc + decl_ext) ext;
+        let env_ := ld64 m (k + rk_env);
+        overlay_add m env_ dc;
+        ind_declare_inductive_types_from m self is_rec_ reflexive (idx + 1)
+      )
+  )
+
+// void Ind::declare_inductive_types()  (ref_ind.cpp:776)
+let {pub} ind_declare_inductive_types : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let r := ind_is_rec m self;
+    let classic := ldb m (self + ind_classic);
+    let reflexive := match classic with
+      | true -> ind_is_reflexive m self
+      | false -> false;
+    ind_declare_inductive_types_from m self r reflexive 0
+  )
+
+// the number of binders of w (ref_ind.cpp:812-815)
+let ind_arity : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m s w arity -> (
+    let tg := rstore_tag m s w;
+    match tg with
+      | 5 -> (   // T_PI
+        let body := rstore_bind_body m s w;
+        ind_arity m s body (arity + 1)
+      )
+      | _ -> arity
+  )
+
+// the loop over cidx (ref_ind.cpp:808-830)
+let ind_declare_constructors_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self it cidx -> (
+    let nc := ld32 m (it + it_nc);
+    match cidx < nc with
+      | false -> ()
+      | true -> (
+        let d := ld64 m (self + ind_d);
+        let s := ld64 m (self + ind_s);
+        let k := ld64 m (self + ind_k);
+        let c0 := ld32 m (it + it_c0);
+        let n := vec_get32 m (d + inddecl_cname) (c0 + cidx);
+        let t := vec_get32 m (d + inddecl_ctype) (c0 + cidx);
+        let arity := ind_arity m s t 0;
+        let nparams := ld32 m (d + inddecl_nparams);
+        (match arity < nparams with
+          | true -> (
+            let msg := lit m "constructor has fewer arguments than parameters";
+            fail (rejected msg)
+          )
+          | false -> ());
+        rk_check_name m k n;
+        let dc := ind_new_decl m self;
+        st32 m (dc + decl_name) n;
+        st8 m (dc + decl_kind) dk_ctor;
+        st32 m (dc + decl_type) t;
+        let nlp := ld32 m (d + inddecl_nlp);
+        st32 m (dc + decl_nlp) nlp;
+        let lps := ld64 m (d + inddecl_lps);
+        st64 m (dc + decl_lps) lps;
+        let name := ld32 m (it + it_name);
+        st32 m (dc + decl_n1) name;
+        st32 m (dc + decl_n2) cidx;
+        st32 m (dc + decl_n3) nparams;
+        st32 m (dc + decl_n4) (arity - nparams);
+        let env_ := ld64 m (k + rk_env);
+        overlay_add m env_ dc;
+        ind_declare_constructors_ctors m self it (cidx + 1)
+      )
+  )
+
+// the loop over idx (ref_ind.cpp:806)
+let ind_declare_constructors_types : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self idx -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match idx < n with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof idx;
+        ind_declare_constructors_ctors m self it 0;
+        ind_declare_constructors_types m self (idx + 1)
+      )
+  )
+
+// void Ind::declare_constructors()  (ref_ind.cpp:804)
+let {pub} ind_declare_constructors : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> ind_declare_constructors_types m self 0
+
+// for (u32 i = from; i < all_args.n; i++) indices.push(all_args[i]);
+let ind_push_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m indices all_args i -> (
+    let n := vec_len m all_args;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let x := vec_get32 m all_args i;
+        vec_push32 m indices x;
+        ind_push_from m indices all_args (i + 1)
+      )
+  )
+
+// u32 Ind::get_I_indices(E t, Vec<unsigned int>* indices)  (ref_ind.cpp:834)
+let {pub} ind_get_i_indices : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t indices -> (
+    let top := stack_top m;
+    let r := ind_is_valid_ind_app m self t;
+    (match decide_bool (r = none_) with
+      | true -> (
+        let msg := lit m "ill-formed inductive datatype";
+        fail (rejected msg)
+      )
+      | false -> ());
+    let s := ld64 m (self + ind_s);
+    let all_args := stack_alloc m vec_sizeof;
+    vec_ctor m all_args;
+    let _ := rstore_get_app_args m s t all_args;
+    let d := ld64 m (self + ind_d);
+    let nparams := ld32 m (d + inddecl_nparams);
+    ind_push_from m indices all_args nparams;
+    vec_dtor m all_args;
+    stack_release m top;
+    r
+  )
+
+// the indices of one type (ref_ind.cpp:851-861)
+let ind_mk_rec_infos_indices : mut ram -> u64 -> u32 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t i indices -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match tg with
+      | 5 -> (   // T_PI
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        let t2 := match i < nparams with
+          | true -> (
+            let body := rstore_bind_body m s t;
+            let p := vec_get32 m (self + ind_params) i;
+            rstore_instantiate1 m s body p
+          )
+          | false -> (
+            let idx := ind_mk_local_decl_for m self t;
+            vec_push32 m indices idx;
+            let body := rstore_bind_body m s t;
+            rstore_instantiate1 m s body idx
+          );
+        let t3 := ind_whnf m self t2;
+        ind_mk_rec_infos_indices m self t3 (i + 1) indices
+      )
+      | _ -> ()
+  )
+
+// motive and major premise of each type (ref_ind.cpp:845-874)
+let ind_mk_rec_infos_motives : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self d_idx -> (
+    let d := ld64 m (self + ind_d);
+    let ntypes := vec_len m (d + inddecl_types);
+    match d_idx < ntypes with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let info := stack_alloc m indrecinfo_sizeof;
+        let ty := vec_at m (d + inddecl_types) it_sizeof d_idx;
+        let t0 := ld32 m (ty + it_type);
+        let indices := stack_alloc m vec_sizeof;
+        vec_ctor m indices;
+        let t := ind_whnf m self t0;
+        ind_mk_rec_infos_indices m self t 0 indices;
+        let tname := ld32 m (gv_wk + wellknown_t);
+        let cnst := vec_get32 m (self + ind_ind_cnsts) d_idx;
+        let ap := ind_mk_app m self cnst (self + ind_params);
+        let major_ty := ind_mk_app m self ap indices;
+        let major := ind_mk_local_decl m self tname major_ty 0;
+        st32 m (info + indrecinfo_major) major;
+        let elim := ld32 m (self + ind_elim_level);
+        let c_ty0 := rstore_mk_sort m s elim;
+        let c_ty1 := ind_mk_pi m self (info + indrecinfo_major) 1 c_ty0;
+        let idata := vec_data m indices;
+        let icount := vec_len m indices;
+        let c_ty := ind_mk_pi m self idata icount c_ty1;
+        let motive := ld32 m (gv_wk + wellknown_motive);
+        let c_name := match 1 < ntypes with
+          | true -> names_append_index_after m (s + rstore_names) motive (u64 (d_idx + 1))
+          | false -> motive;
+        let c := ind_mk_local_decl m self c_name c_ty 0;
+        st32 m (info + indrecinfo_c) c;
+        let i0 := vec_len m (self + ind_idx_flat);
+        st32 m (info + indrecinfo_i0) i0;
+        let ni := vec_len m indices;
+        st32 m (info + indrecinfo_ni) ni;
+        let idata2 := vec_data m indices;
+        vec_append m (self + ind_idx_flat) 4 idata2 (u64 ni);
+        st32 m (info + indrecinfo_nm) 0;
+        st32 m (info + indrecinfo_m0) 0;
+        vec_push m (self + ind_rec_infos) indrecinfo_sizeof info;
+        vec_dtor m indices;
+        stack_release m top;
+        ind_mk_rec_infos_motives m self (d_idx + 1)
+      )
+  )
+
+// The fields of a constructor type: all to b_u, the recursive ones to u as well;
+// the parameters are instantiated. Gives the result type. (ref_ind.cpp:885-896, 964-973)
+let ind_ctor_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t i b_u u -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match tg with
+      | 5 -> (   // T_PI
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        let t2 := match i < nparams with
+          | true -> (
+            let body := rstore_bind_body m s t;
+            let p := vec_get32 m (self + ind_params) i;
+            rstore_instantiate1 m s body p
+          )
+          | false -> (
+            let l := ind_mk_local_decl_for m self t;
+            vec_push32 m b_u l;
+            let dom := rstore_bind_dom m s t;
+            let r := ind_is_rec_argument m self dom;
+            (match decide_bool (r = none_) with
+              | true -> ()
+              | false -> vec_push32 m u l);
+            let body := rstore_bind_body m s t;
+            rstore_instantiate1 m s body l
+          );
+        ind_ctor_fields m self t2 (i + 1) b_u u
+      )
+      | _ -> t
+  )
+
+// while u_i_ty is a Pi: open it (ref_ind.cpp:907-912, 980-985)
+let ind_open_xs : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self u_i_ty xs -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s u_i_ty;
+    match tg with
+      | 5 -> (   // T_PI
+        let x := ind_mk_local_decl_for m self u_i_ty;
+        vec_push32 m xs x;
+        let body := rstore_bind_body m s u_i_ty;
+        let t2 := rstore_instantiate1 m s body x;
+        let t3 := ind_whnf m self t2;
+        ind_open_xs m self t3 xs
+      )
+      | _ -> u_i_ty
+  )
+
+// the induction hypotheses (ref_ind.cpp:902-920)
+let ind_mk_rec_infos_ih : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self u v k -> (
+    let n := vec_len m u;
+    match k < n with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let u_i := vec_get32 m u k;
+        let ity := ind_infer_type m self u_i;
+        let u_i_ty0 := ind_whnf m self ity;
+        let xs := stack_alloc m vec_sizeof;
+        vec_ctor m xs;
+        let u_i_ty := ind_open_xs m self u_i_ty0 xs;
+        let ind2 := stack_alloc m vec_sizeof;
+        vec_ctor m ind2;
+        let idx2 := ind_get_i_indices m self u_i_ty ind2;
+        let info := vec_at m (self + ind_rec_infos) indrecinfo_sizeof idx2;
+        let c2 := ld32 m (info + indrecinfo_c);
+        let c_app2 := ind_mk_app m self c2 ind2;
+        let u_app := ind_mk_app m self u_i xs;
+        let c_app3 := rstore_mk_app m s c_app2 u_app;
+        let xdata := vec_data m xs;
+        let xcount := vec_len m xs;
+        let v_i_ty := ind_mk_pi m self xdata xcount c_app3;
+        let decl_ := rstore_local m s u_i;
+        let ni := ld32 m (decl_ + fvardecl_name_info);
+        let uname := ni & 0x3FFFFFFF;
+        let suffix := lit m "_ih";
+        let ih_name := names_append_after m (s + rstore_names) uname suffix;
+        let v_i := ind_mk_local_decl m self ih_name v_i_ty 0;
+        vec_push32 m v v_i;
+        vec_dtor m ind2;
+        vec_dtor m xs;
+        stack_release m top;
+        ind_mk_rec_infos_ih m self u v (k + 1)
+      )
+  )
+
+// the minor premise of each constructor of type d_idx (ref_ind.cpp:879-925)
+let ind_mk_rec_infos_minors : mut ram -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self it d_idx j -> (
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let d := ld64 m (self + ind_d);
+        let b_u := stack_alloc m vec_sizeof;
+        vec_ctor m b_u;
+        let u := stack_alloc m vec_sizeof;
+        vec_ctor m u;
+        let v := stack_alloc m vec_sizeof;
+        vec_ctor m v;
+        let c0 := ld32 m (it + it_c0);
+        let cnstr_name := vec_get32 m (d + inddecl_cname) (c0 + j);
+        let t0 := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        let t := ind_ctor_fields m self t0 0 b_u u;
+        let it_indices := stack_alloc m vec_sizeof;
+        vec_ctor m it_indices;
+        let it_idx := ind_get_i_indices m self t it_indices;
+        let info := vec_at m (self + ind_rec_infos) indrecinfo_sizeof it_idx;
+        let c := ld32 m (info + indrecinfo_c);
+        let c_app0 := ind_mk_app m self c it_indices;
+        let lvls_data := vec_data m (self + ind_lvls);
+        let lvls_n := vec_len m (self + ind_lvls);
+        let cn := rstore_mk_const m s cnstr_name lvls_data lvls_n;
+        let ap := ind_mk_app m self cn (self + ind_params);
+        let intro_app := ind_mk_app m self ap b_u;
+        let c_app := rstore_mk_app m s c_app0 intro_app;
+        ind_mk_rec_infos_ih m self u v 0;
+        let vdata := vec_data m v;
+        let vcount := vec_len m v;
+        let inner := ind_mk_pi m self vdata vcount c_app;
+        let bdata := vec_data m b_u;
+        let bcount := vec_len m b_u;
+        let minor_ty := ind_mk_pi m self bdata bcount inner;
+        let tname := ld32 m (it + it_name);
+        let minor_name := names_replace_prefix m (s + rstore_names) cnstr_name tname 0;
+        let minor := ind_mk_local_decl m self minor_name minor_ty 0;
+        vec_push32 m (self + ind_minor_flat) minor;
+        vec_dtor m it_indices;
+        vec_dtor m v;
+        vec_dtor m u;
+        vec_dtor m b_u;
+        stack_release m top;
+        ind_mk_rec_infos_minors m self it d_idx (j + 1)
+      )
+  )
+
+// the second loop over d_idx (ref_ind.cpp:875-927)
+let ind_mk_rec_infos_types : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self d_idx -> (
+    let d := ld64 m (self + ind_d);
+    let ntypes := vec_len m (d + inddecl_types);
+    match d_idx < ntypes with
+      | false -> ()
+      | true -> (
+        let it := vec_at m (d + inddecl_types) it_sizeof d_idx;
+        let m0 := vec_len m (self + ind_minor_flat);
+        let info := vec_at m (self + ind_rec_infos) indrecinfo_sizeof d_idx;
+        st32 m (info + indrecinfo_m0) m0;
+        ind_mk_rec_infos_minors m self it d_idx 0;
+        let total := vec_len m (self + ind_minor_flat);
+        let info2 := vec_at m (self + ind_rec_infos) indrecinfo_sizeof d_idx;
+        let start := ld32 m (info2 + indrecinfo_m0);
+        st32 m (info2 + indrecinfo_nm) (total - start);
+        ind_mk_rec_infos_types m self (d_idx + 1)
+      )
+  )
+
+// void Ind::mk_rec_infos()  (ref_ind.cpp:843)
+let {pub} ind_mk_rec_infos : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    ind_mk_rec_infos_motives m self 0;
+    ind_mk_rec_infos_types m self 0
+  )
+
+// bool Ind::elim_is_param()  (ref_ind.cpp:926)
+let {pub} ind_elim_is_param : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let s := ld64 m (self + ind_s);
+    let elim := ld32 m (self + ind_elim_level);
+    let kind := levels_kind m (s + rstore_lv) elim;
+    decide_bool (kind = l_param)
+  )
+
+// void Ind::rec_levels(Vec<unsigned int>* out)  (ref_ind.cpp:928)
+let {pub} ind_rec_levels : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self dst_ -> (
+    let p := ind_elim_is_param m self;
+    (match p with
+      | true -> (
+        let elim := ld32 m (self + ind_elim_level);
+        vec_push32 m dst_ elim
+      )
+      | false -> ());
+    let data := vec_data m (self + ind_lvls);
+    let n := vec_len m (self + ind_lvls);
+    vec_append m dst_ 4 data (u64 n)
+  )
+
+// for (u32 i = 0; i < n; i++) to[i] = from[i];
+let ind_copy_words : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m to from n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := ld32 m (from + u64 i * 4);
+      st32 m (to + u64 i * 4) x;
+      ind_copy_words m to from n (i + 1)
+    )
+
+// const u32* Ind::rec_lparams(u32* n)  (ref_ind.cpp:932)
+let {pub} ind_rec_lparams : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self n -> (
+    let p := ind_elim_is_param m self;
+    let d := ld64 m (self + ind_d);
+    match p with
+      | false -> (
+        let nlp := ld32 m (d + inddecl_nlp);
+        st32 m n nlp;
+        ld64 m (d + inddecl_lps)
+      )
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let nlp := ld32 m (d + inddecl_nlp);
+        let a := arena_alloc m (s + rstore_arena) (4 * u64 (nlp + 1));
+        let elim := ld32 m (self + ind_elim_level);
+        let ent := vec_at m (s + rstore_lv + levels_v) lent_sizeof elim;
+        let name := ld32 m (ent + lent_a);
+        st32 m a name;
+        let lps := ld64 m (d + inddecl_lps);
+        ind_copy_words m (a + 4) lps nlp 0;
+        st32 m n (nlp + 1);
+        a
+      )
+  )
+
+// the recursive calls of the rule of one constructor (ref_ind.cpp:975-989)
+let ind_mk_rec_rules_calls :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self first rl rec_first u v k -> (
+    let n := vec_len m u;
+    match k < n with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let d := ld64 m (self + ind_d);
+        let u_i := vec_get32 m u k;
+        let ity := ind_infer_type m self u_i;
+        let u_i_ty0 := ind_whnf m self ity;
+        let xs := stack_alloc m vec_sizeof;
+        vec_ctor m xs;
+        let u_i_ty := ind_open_xs m self u_i_ty0 xs;
+        let it_indices := stack_alloc m vec_sizeof;
+        vec_ctor m it_indices;
+        let it_idx := ind_get_i_indices m self u_i_ty it_indices;
+        let rec_pre := vec_at m rec_first 4 it_idx;
+        let have_ := ld32 m rec_pre;
+        (match have_ with
+          | 0 -> (
+            let ty := vec_at m (d + inddecl_types) it_sizeof it_idx;
+            let tname := ld32 m (ty + it_name);
+            let rname := ind_mk_rec_name m self tname;
+            let rl_data := vec_data m rl;
+            let rl_n := vec_len m rl;
+            let cn := rstore_mk_const m s rname rl_data rl_n;
+            let made := ind_mk_app m self cn (first + rstorebinders_fv);
+            st32 m rec_pre made
+          )
+          | _ -> ());
+        // the arguments of S.mk_app from right to left, as g++ takes them
+        let u_app := ind_mk_app m self u_i xs;
+        let pre := ld32 m rec_pre;
+        let head := ind_mk_app m self pre it_indices;
+        let rec_app := rstore_mk_app m s head u_app;
+        let lam := ind_mk_lambda m self xs rec_app;
+        vec_push32 m v lam;
+        vec_dtor m it_indices;
+        vec_dtor m xs;
+        stack_release m top;
+        ind_mk_rec_rules_calls m self first rl rec_first u v (k + 1)
+      )
+  )
+
+// the rule of each constructor (ref_ind.cpp:959-993)
+let ind_mk_rec_rules_ctors :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self it first minors minor_idx rules rl rec_first j -> (
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let d := ld64 m (self + ind_d);
+        let b_u := stack_alloc m vec_sizeof;
+        vec_ctor m b_u;
+        let u := stack_alloc m vec_sizeof;
+        vec_ctor m u;
+        let c0 := ld32 m (it + it_c0);
+        let t0 := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        let _ := ind_ctor_fields m self t0 0 b_u u;
+        let v := stack_alloc m vec_sizeof;
+        vec_ctor m v;
+        ind_mk_rec_rules_calls m self first rl rec_first u v 0;
+        let mi := ld32 m minor_idx;
+        let minor := vec_get32 m minors mi;
+        let ap := ind_mk_app m self minor b_u;
+        let e_app := ind_mk_app m self ap v;
+        let bdata := vec_data m b_u;
+        let bcount := vec_len m b_u;
+        let comp_rhs := rstore_mk_binding_5b m s true first bdata bcount e_app;
+        let cname := vec_get32 m (d + inddecl_cname) (c0 + j);
+        vec_push32 m rules cname;
+        let nfields := vec_len m b_u;
+        vec_push32 m rules nfields;
+        vec_push32 m rules comp_rhs;
+        let mi2 := ld32 m minor_idx;
+        st32 m minor_idx (mi2 + 1);
+        vec_dtor m v;
+        vec_dtor m u;
+        vec_dtor m b_u;
+        stack_release m top;
+        ind_mk_rec_rules_ctors m self it first minors minor_idx rules rl rec_first (j + 1)
+      )
+  )
+
+// void Ind::mk_rec_rules(u32 d_idx, RStore::Binders* first, const Vec<unsigned int>* minors, u32* minor_idx, Vec<unsigned int>* rules)  (ref_ind.cpp:947)
+let {pub} ind_mk_rec_rules : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self d_idx first minors minor_idx rules -> (
+    let classic := ldb m (self + ind_classic);
+    let skip := match classic with
+      | true -> false
+      | false -> (
+        let large := ldb m (self + ind_large_elim);
+        match large with
+          | true -> false
+          | false -> true
+      );
+    match skip with
+      | true -> ()
+      | false -> (
+        let top := stack_top m;
+        let d := ld64 m (self + ind_d);
+        let rl := stack_alloc m vec_sizeof;
+        vec_ctor m rl;
+        ind_rec_levels m self rl;
+        let rec_first := stack_alloc m vec_sizeof;     // the recursors of all types with these as arguments
+        vec_ctor m rec_first;
+        let ntypes := vec_len m (d + inddecl_types);
+        vec_resize_zero m rec_first 4 (u64 ntypes);
+        let it := vec_at m (d + inddecl_types) it_sizeof d_idx;
+        ind_mk_rec_rules_ctors m self it first minors minor_idx rules rl rec_first 0;
+        vec_dtor m rec_first;
+        vec_dtor m rl;
+        stack_release m top
+      )
+  )
+
+// for i: Cs.push(rec_infos[i].C) (ref_ind.cpp:996)
+let ind_collect_motives : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self cs i -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let info := vec_at m (self + ind_rec_infos) indrecinfo_sizeof i;
+        let c := ld32 m (info + indrecinfo_c);
+        vec_push32 m cs c;
+        ind_collect_motives m self cs (i + 1)
+      )
+  )
+
+// for i: minors.append(minor_flat.d + rec_infos[i].m0, rec_infos[i].nm) (ref_ind.cpp:997)
+let ind_collect_minors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self minors i -> (
+    let d := ld64 m (self + ind_d);
+    let n := vec_len m (d + inddecl_types);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let info := vec_at m (self + ind_rec_infos) indrecinfo_sizeof i;
+        let m0 := ld32 m (info + indrecinfo_m0);
+        let nm := ld32 m (info + indrecinfo_nm);
+        let data := vec_data m (self + ind_minor_flat);
+        vec_append m minors 4 (data + u64 m0 * 4) (u64 nm);
+        ind_collect_minors m self minors (i + 1)
+      )
+  )
+
+// void Ind::collect(Vec<unsigned int>* Cs, Vec<unsigned int>* minors)  (ref_ind.cpp:995)
+let {pub} ind_collect : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self cs minors -> (
+    ind_collect_motives m self cs 0;
+    ind_collect_minors m self minors 0
+  )
+
+// the recursor of each type (ref_ind.cpp:1012-1041)
+let ind_declare_recursors_from :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self first minors minor_idx nmotives nminors d_idx -> (
+    let d := ld64 m (self + ind_d);
+    let ntypes := vec_len m (d + inddecl_types);
+    match d_idx < ntypes with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let k := ld64 m (self + ind_k);
+        let slot := vec_at m (self + ind_rec_infos) indrecinfo_sizeof d_idx;
+        let info := stack_alloc m indrecinfo_sizeof;     // RecInfo info = rec_infos[d_idx];
+        memcpy m info slot indrecinfo_sizeof;
+        let c := ld32 m (info + indrecinfo_c);
+        let i0 := ld32 m (info + indrecinfo_i0);
+        let ni := ld32 m (info + indrecinfo_ni);
+        let major := ld32 m (info + indrecinfo_major);
+        let flat := vec_data m (self + ind_idx_flat);
+        let head := rstore_mk_app_n m s c (flat + u64 i0 * 4) ni;
+        let c_app := rstore_mk_app m s head major;
+        let last := stack_alloc m vec_sizeof;
+        vec_ctor m last;
+        let flat2 := vec_data m (self + ind_idx_flat);
+        vec_append m last 4 (flat2 + u64 i0 * 4) (u64 ni);
+        vec_push32 m last major;
+        let ldata := vec_data m last;
+        let lcount := vec_len m last;
+        let rec_ty := rstore_mk_binding_5b m s false first ldata lcount c_app;
+        // infer_implicit changes binder annotations only, which no comparison reads.
+        let rules := stack_alloc m vec_sizeof;
+        vec_ctor m rules;
+        ind_mk_rec_rules m self d_idx first minors minor_idx rules;
+        let ty := vec_at m (d + inddecl_types) it_sizeof d_idx;
+        let tname := ld32 m (ty + it_name);
+        let rec_name := ind_mk_rec_name m self tname;
+        rk_check_name m k rec_name;
+        let dc := ind_new_decl m self;
+        st32 m (dc + decl_name) rec_name;
+        st8 m (dc + decl_kind) dk_rec;
+        st32 m (dc + decl_type) rec_ty;
+        let lps := ind_rec_lparams m self (dc + decl_nlp);
+        st64 m (dc + decl_lps) lps;
+        let nparams := ld32 m (d + inddecl_nparams);
+        st32 m (dc + decl_n1) nparams;
+        let nidx := vec_get32 m (self + ind_nindices) d_idx;
+        st32 m (dc + decl_n2) nidx;
+        st32 m (dc + decl_n3) nmotives;
+        st32 m (dc + decl_n4) nminors;
+        let k_target := ldb m (self + ind_k_target);
+        st8 m (dc + decl_flags) (match k_target with | true -> rf_k | false -> u8 0);
+        let rn := vec_len m rules;
+        let ext := arena_alloc m (s + rstore_arena) (4 * u64 (ntypes + rn + 2));
+        st32 m ext ntypes;
+        ind_copy_type_names m d (ext + 4) 0;
+        st32 m (ext + u64 (1 + ntypes) * 4) (div32 rn 3);
+        let rdata := vec_data m rules;
+        ind_copy_words m (ext + u64 (2 + ntypes) * 4) rdata rn 0;
+        st64 m (dc + decl_ext) ext;
+        let env_ := ld64 m (k + rk_env);
+        overlay_add m env_ dc;
+        vec_dtor m rules;
+        vec_dtor m last;
+        stack_release m top;
+        ind_declare_recursors_from m self first minors minor_idx nmotives nminors (d_idx + 1)
+      )
+  )
+
+// void Ind::declare_recursors()  (ref_ind.cpp:1000)
+let {pub} ind_declare_recursors : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let top := stack_top m;
+    let s := ld64 m (self + ind_s);
+    let cs := stack_alloc m vec_sizeof;
+    vec_ctor m cs;
+    let minors := stack_alloc m vec_sizeof;
+    vec_ctor m minors;
+    ind_collect m self cs minors;
+    let nminors := vec_len m minors;
+    let nmotives := vec_len m cs;
+    let minor_idx := stack_alloc m 4;
+    st32 m minor_idx 0;
+    let first := stack_alloc m rstorebinders_sizeof;
+    rstore_binders_ctor m first;
+    let pdata := vec_data m (self + ind_params);
+    let pn := vec_len m (self + ind_params);
+    vec_append m (first + rstorebinders_fv) 4 pdata (u64 pn);
+    let cdata := vec_data m cs;
+    let cn := vec_len m cs;
+    vec_append m (first + rstorebinders_fv) 4 cdata (u64 cn);
+    let mdata := vec_data m minors;
+    let mn := vec_len m minors;
+    vec_append m (first + rstorebinders_fv) 4 mdata (u64 mn);
+    rstore_share_binders m s first;
+    ind_declare_recursors_from m self first minors minor_idx nmotives nminors 0;
+    rstore_binders_dtor m first;
+    vec_dtor m minors;
+    vec_dtor m cs;
+    stack_release m top
+  )
+
+// bool Ind::typed_recursor(u32 name)  (ref_ind.cpp:1044)
+let {pub} ind_typed_recursor : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self name -> (
+    let k := ld64 m (self + ind_k);
+    let typed := ld32 m (k + rk_typed);
+    let st := match typed < 3 with
+      | true -> u64 0
+      | false -> stored_decl m name;
+    match st with
+      | 0 -> false
+      | _ -> (
+        let kind := ld8 m (st + decl_kind);
+        match decide_bool (kind = dk_rec) with
+          | false -> false
+          | true -> (
+            let task := ld32 m (st + decl_task);
+            let cur := ld32 m (k + rk_cur_task);
+            decide_bool (task = cur)
+          )
+      )
+  )
+
+// the fields of a constructor, all to b_u; gives the result type (ref_ind.cpp:1067-1076)
+let ind_check_recursors_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self t i b_u -> (
+    let s := ld64 m (self + ind_s);
+    let tg := rstore_tag m s t;
+    match tg with
+      | 5 -> (   // T_PI
+        let d := ld64 m (self + ind_d);
+        let nparams := ld32 m (d + inddecl_nparams);
+        let t2 := match i < nparams with
+          | true -> (
+            let body := rstore_bind_body m s t;
+            let p := vec_get32 m (self + ind_params) i;
+            rstore_instantiate1 m s body p
+          )
+          | false -> (
+            let l := ind_mk_local_decl_for m self t;
+            vec_push32 m b_u l;
+            let body := rstore_bind_body m s t;
+            rstore_instantiate1 m s body l
+          );
+        ind_check_recursors_fields m self t2 (i + 1) b_u
+      )
+      | _ -> t
+  )
+
+// each computation rule keeps the type (ref_ind.cpp:1064-1095)
+let ind_check_recursors_rules : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self it rec_pre rec_ci j -> (
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        let top := stack_top m;
+        let s := ld64 m (self + ind_s);
+        let d := ld64 m (self + ind_d);
+        let k := ld64 m (self + ind_k);
+        let b_u := stack_alloc m vec_sizeof;
+        vec_ctor m b_u;
+        let c0 := ld32 m (it + it_c0);
+        let t0 := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        let t := ind_check_recursors_fields m self t0 0 b_u;
+        let it_indices := stack_alloc m vec_sizeof;
+        vec_ctor m it_indices;
+        let _ := ind_get_i_indices m self t it_indices;
+        let cname := vec_get32 m (d + inddecl_cname) (c0 + j);
+        let lvls_data := vec_data m (self + ind_lvls);
+        let lvls_n := vec_len m (self + ind_lvls);
+        let cn := rstore_mk_const m s cname lvls_data lvls_n;
+        let ap := ind_mk_app m self cn (self + ind_params);
+        let intro_app := ind_mk_app m self ap b_u;
+        let head := ind_mk_app m self rec_pre it_indices;
+        let lhs := rstore_mk_app m s head intro_app;
+        rk_new_tc m k;
+        let expected := rk_infer m k lhs;
+        let reduct := rk_whnf m k lhs;
+        let actual := rk_infer m k reduct;
+        let same := rk_is_def_eq m k actual expected;
+        (match same with
+          | true -> ()
+          | false -> (
+            let trace := ldb m gv_g_trace;
+            (match trace with
+              | true -> (
+                let l1 := lit m "lhs";
+                dbg_term m s l1 lhs;
+                let l2 := lit m "expected";
+                dbg_term m s l2 expected;
+                let l3 := lit m "reduct";
+                dbg_term m s l3 reduct;
+                let l4 := lit m "actual";
+                dbg_term m s l4 actual;
+                let rt := rk_ci_type m k rec_ci;
+                let l5 := lit m "rec type";
+                dbg_term m s l5 rt
+              )
+              | false -> ());
+            let msg := lit m "generated recursor computation rule is not type-preserving";
+            fail (rejected msg)
+          ));
+        vec_dtor m it_indices;
+        vec_dtor m b_u;
+        stack_release m top;
+        ind_check_recursors_rules m self it rec_pre rec_ci (j + 1)
+      )
+  )
+
+// the loop over d_idx (ref_ind.cpp:1056-1096)
+let ind_check_recursors_types :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self cs minors rl d_idx -> (
+    let d := ld64 m (self + ind_d);
+    let ntypes := vec_len m (d + inddecl_types);
+    match d_idx < ntypes with
+      | false -> ()
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let k := ld64 m (self + ind_k);
+        let ty := vec_at m (d + inddecl_types) it_sizeof d_idx;
+        let tname := ld32 m (ty + it_name);
+        let rec_name := ind_mk_rec_name m self tname;
+        let rec_ci := rk_get m k rec_name;
+        rk_new_tc m k;
+        let nnested := ld32 m (self + ind_nnested);
+        let need := match nnested with
+          | 0 -> (
+            let typed := ind_typed_recursor m self rec_name;
+            match typed with
+              | true -> false
+              | false -> true
+          )
+          | _ -> true;
+        (match need with
+          | true -> (
+            let ct := rk_ci_type m k rec_ci;
+            let lps := ld64 m (rec_ci + decl_lps);
+            let nlp := ld32 m (rec_ci + decl_nlp);
+            let _ := rk_check m k ct lps nlp;
+            ()
+          )
+          | false -> ());
+        let rl_data := vec_data m rl;
+        let rl_n := vec_len m rl;
+        let cn := rstore_mk_const m s rec_name rl_data rl_n;
+        let a1 := ind_mk_app m self cn (self + ind_params);
+        let a2 := ind_mk_app m self a1 cs;
+        let rec_pre := ind_mk_app m self a2 minors;
+        let it := vec_at m (d + inddecl_types) it_sizeof d_idx;
+        ind_check_recursors_rules m self it rec_pre rec_ci 0;
+        ind_check_recursors_types m self cs minors rl (d_idx + 1)
+      )
+  )
+
+// void Ind::check_recursors()  (ref_ind.cpp:1051)
+let {pub} ind_check_recursors : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let top := stack_top m;
+    let cs := stack_alloc m vec_sizeof;
+    vec_ctor m cs;
+    let minors := stack_alloc m vec_sizeof;
+    vec_ctor m minors;
+    ind_collect m self cs minors;
+    let rl := stack_alloc m vec_sizeof;
+    vec_ctor m rl;
+    ind_rec_levels m self rl;
+    ind_check_recursors_types m self cs minors rl 0;
+    vec_dtor m rl;
+    vec_dtor m minors;
+    vec_dtor m cs;
+    stack_release m top
+  )
+
+// the inner loop over j: is D.lps[i] == D.lps[j]? (ref_ind.cpp:1101-1102)
+let ind_check_duplicate_with : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d i j -> (
+    let nlp := ld32 m (d + inddecl_nlp);
+    match j < nlp with
+      | false -> ()
+      | true -> (
+        let lps := ld64 m (d + inddecl_lps);
+        let a := ld32 m (lps + u64 i * 4);
+        let b := ld32 m (lps + u64 j * 4);
+        (match decide_bool (a = b) with
+          | true -> (
+            let msg := lit m "duplicate universe level parameter";
+            fail (rejected msg)
+          )
+          | false -> ());
+        ind_check_duplicate_with m d i (j + 1)
+      )
+  )
+
+// the loop over i (ref_ind.cpp:1100)
+let ind_check_duplicate_from : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d i -> (
+    let nlp := ld32 m (d + inddecl_nlp);
+    match i < nlp with
+      | false -> ()
+      | true -> (
+        ind_check_duplicate_with m d i (i + 1);
+        ind_check_duplicate_from m d (i + 1)
+      )
+  )
+
+// void Ind::add_inductive_fn()  (ref_ind.cpp:1099)
+let {pub} ind_add_inductive_fn : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let d := ld64 m (self + ind_d);
+    ind_check_duplicate_from m d 0;
+    ind_check_inductive_types m self;
+    ind_init_projs_eta m self;
+    let classic := ldb m (self + ind_classic);
+    (match classic with
+      | true -> (
+        // Lean 4.37 works the elimination universe and K out for itself, once
+        // the types and constructors are declared.
+        ind_check_constructors m self;
+        ind_declare_inductive_types m self;
+        ind_declare_constructors m self;
+        let zero_only := ind_elim_only_at_universe_zero m self;
+        stb m (self + ind_large_elim) (match zero_only with | true -> false | false -> true);
+        ind_init_elim_level m self;
+        ind_init_k_target m self
+      )
+      | false -> (
+        ind_init_k_target m self;
+        ind_check_large_elim m self;
+        ind_init_elim_level m self;
+        ind_check_constructors m self;
+        ind_declare_inductive_types m self;
+        ind_declare_constructors m self
+      ));
+    ind_mk_rec_infos m self;
+    ind_declare_recursors m self;
+    ind_check_recursors m self
+  )
+
+// the loop of aux2nested
+let ind_aux2nested_from : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name i -> (
+    let n := vec_len m (self + ind_aux_name);
+    match i < n with
+      | false -> none_
+      | true -> (
+        let x := vec_get32 m (self + ind_aux_name) i;
+        match decide_bool (x = name) with
+          | true -> vec_get32 m (self + ind_aux_expr) i
+          | false -> ind_aux2nested_from m self name (i + 1)
+      )
+  )
+
+// E Ind::aux2nested(u32 name)  (ref_ind.cpp:1131)
+let {pub} ind_aux2nested : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self name -> ind_aux2nested_from m self name 0
+
+// bool Ind::nested_if_aux_constructor(Overlay* aux_env, u32 c, E* nested, u32* auxI)  (ref_ind.cpp:1139)
+let {pub} ind_nested_if_aux_constructor : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self aux_env c nested aux_i -> (
+    let info := overlay_find m aux_env c;
+    match info with
+      | 0 -> false
+      | _ -> (
+        let kind := ld8 m (info + decl_kind);
+        match decide_bool (kind = dk_ctor) with
+          | false -> false
+          | true -> (
+            let n1 := ld32 m (info + decl_n1);
+            let n := ind_aux2nested m self n1;
+            match decide_bool (n = none_) with
+              | true -> false
+              | false -> (
+                st32 m nested n;
+                let n1b := ld32 m (info + decl_n1);
+                st32 m aux_i n1b;
+                true
+              )
+          )
+      )
+  )
+
+// u32 Ind::restore_constructor_name(Overlay* aux_env, u32 cnstr_name)  (ref_ind.cpp:1149)
+let {pub} ind_restore_constructor_name : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self aux_env cnstr_name -> (
+    let top := stack_top m;
+    let nested := stack_alloc m 4;
+    let aux_i := stack_alloc m 4;
+    let found := ind_nested_if_aux_constructor m self aux_env cnstr_name nested aux_i;
+    (match found with
+      | true -> ()
+      | false -> (
+        let msg := lit m "failed to restore nested inductive types: not a constructor of an auxiliary type";
+        fail (rejected msg)
+      ));
+    let s := ld64 m (self + ind_s);
+    let ne := ld32 m nested;
+    let i_ := rstore_get_app_fn m s ne;
+    let tg := rstore_tag m s i_;
+    (match tg with
+      | 2 -> ()   // T_CONST
+      | _ -> (
+        let msg := lit m "failed to restore nested inductive types";
+        fail (rejected msg)
+      ));
+    let aux := ld32 m aux_i;
+    let iname := rstore_const_name m s i_;
+    let r := names_replace_prefix m (s + rstore_names) cnstr_name aux iname;
+    stack_release m top;
+    r
+  )
+
+// the binders of en_params, opened again (ref_ind.cpp:1162-1168); gives the body
+let ind_restore_nested_open : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e ar i -> (
+    let n := vec_len m (self + ind_en_params);
+    match i < n with
+      | false -> e
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let tg := rstore_tag m s e;
+        (match tg with
+          | 5 -> ()   // T_PI
+          | 4 -> ()   // T_LAM
+          | _ -> (
+            let msg := lit m "failed to restore nested inductive types, fewer binders than parameters";
+            fail (rejected msg)
+          ));
+        let ni := rstore_bind_ni m s e;
+        let dom := rstore_bind_dom m s e;
+        let a := rstore_new_local m s ni dom none_;
+        vec_push32 m ar a;
+        let body := rstore_bind_body m s e;
+        let e2 := rstore_instantiate1 m s body a;
+        ind_restore_nested_open m self e2 ar (i + 1)
+      )
+  )
+
+// the renaming of recursors in the lambda (ref_ind.cpp:1171-1178):
+// true when t is one of rec_from, and then *dst_ is the new constant
+let ind_restore_nested_rec : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self t rec_from rec_to dst_ i -> (
+    let n := vec_len m rec_from;
+    match i < n with
+      | false -> false
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let from := vec_get32 m rec_from i;
+        let name := rstore_const_name m s t;
+        match decide_bool (from = name) with
+          | false -> ind_restore_nested_rec m self t rec_from rec_to dst_ (i + 1)
+          | true -> (
+            let to := vec_get32 m rec_to i;
+            let lv := rstore_const_lvls m s t;
+            let count := ld32 m lv;
+            let c := rstore_mk_const m s to (lv + 4) count;
+            st32 m dst_ c;
+            true
+          )
+      )
+  )
+
+// an auxiliary type applied to its arguments (ref_ind.cpp:1184-1191)
+let ind_restore_nested_type : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t nested ar dst_ -> (
+    let top := stack_top m;
+    let s := ld64 m (self + ind_s);
+    let args := stack_alloc m vec_sizeof;
+    vec_ctor m args;
+    let _ := rstore_get_app_args m s t args;
+    let argn := vec_len m args;
+    let np := vec_len m (self + ind_en_params);
+    (match argn < np with
+      | true -> (
+        let msg := lit m "failed to restore nested inductive types, auxiliary type is not applied to all parameters";
+        fail (rejected msg)
+      )
+      | false -> ());
+    let pdata := vec_data m (self + ind_en_params);
+    let ab := rstore_abstract m s nested pdata np;
+    let adata := vec_data m ar;
+    let an := vec_len m ar;
+    let new_t := rstore_instantiate_rev m s ab adata an;
+    let data := vec_data m args;
+    let r := rstore_mk_app_n m s new_t (data + u64 np * 4) (argn - np);
+    st32 m dst_ r;
+    vec_dtor m args;
+    stack_release m top
+  )
+
+// an auxiliary constructor applied to its arguments (ref_ind.cpp:1194-1208)
+let ind_restore_nested_ctor :
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self t fn_ nested aux_i ar dst_ -> (
+    let top := stack_top m;
+    let s := ld64 m (self + ind_s);
+    let args := stack_alloc m vec_sizeof;
+    vec_ctor m args;
+    let _ := rstore_get_app_args m s t args;
+    let argn := vec_len m args;
+    let np := vec_len m (self + ind_en_params);
+    (match argn < np with
+      | true -> (
+        let msg := lit m "failed to restore nested inductive types, auxiliary constructor is not applied to all parameters";
+        fail (rejected msg)
+      )
+      | false -> ());
+    let pdata := vec_data m (self + ind_en_params);
+    let ab := rstore_abstract m s nested pdata np;
+    let adata := vec_data m ar;
+    let an := vec_len m ar;
+    let new_nested := rstore_instantiate_rev m s ab adata an;
+    let i_args := stack_alloc m vec_sizeof;
+    vec_ctor m i_args;
+    let i_ := rstore_get_app_args m s new_nested i_args;
+    let tg := rstore_tag m s i_;
+    (match tg with
+      | 2 -> ()   // T_CONST
+      | _ -> (
+        let msg := lit m "failed to restore nested inductive types";
+        fail (rejected msg)
+      ));
+    let fname := rstore_const_name m s fn_;
+    let iname := rstore_const_name m s i_;
+    let new_fn_name := names_replace_prefix m (s + rstore_names) fname aux_i iname;
+    let lv := rstore_const_lvls m s i_;
+    let count := ld32 m lv;
+    let new_fn := rstore_mk_const m s new_fn_name (lv + 4) count;
+    let head := ind_mk_app m self new_fn i_args;
+    let data := vec_data m args;
+    let r := rstore_mk_app_n m s head (data + u64 np * 4) (argn - np);
+    st32 m dst_ r;
+    vec_dtor m i_args;
+    vec_dtor m args;
+    stack_release m top
+  )
+
+// the lambda of restore_nested (ref_ind.cpp:1169-1210): true when *dst_ replaces t
+let ind_restore_nested_step :
+  mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  | m self t ar aux_env rec_from rec_to dst_ -> (
+    let s := ld64 m (self + ind_s);
+    let ttag := rstore_tag m s t;
+    let renamed := match ttag with
+      | 2 -> (match rec_from with   // T_CONST
+        | 0 -> false
+        | _ -> ind_restore_nested_rec m self t rec_from rec_to dst_ 0)
+      | _ -> false;
+    match renamed with
+      | true -> true
+      | false -> (
+        let fn_ := rstore_get_app_fn m s t;
+        let ftag := rstore_tag m s fn_;
+        match ftag with
+          | 2 -> (   // T_CONST
+            let top := stack_top m;
+            let nested := stack_alloc m 4;
+            let fname := rstore_const_name m s fn_;
+            let ne := ind_aux2nested m self fname;
+            st32 m nested ne;
+            let r := match decide_bool (ne = none_) with
+              | false -> (
+                ind_restore_nested_type m self t ne ar dst_;
+                true
+              )
+              | true -> (
+                let aux_i := stack_alloc m 4;
+                let fname2 := rstore_const_name m s fn_;
+                let found := ind_nested_if_aux_constructor m self aux_env fname2 nested aux_i;
+                match found with
+                  | false -> false
+                  | true -> (
+                    let ne2 := ld32 m nested;
+                    let ai := ld32 m aux_i;
+                    ind_restore_nested_ctor m self t fn_ ne2 ai ar dst_;
+                    true
+                  )
+              );
+            stack_release m top;
+            r
+          )
+          | _ -> false
+      )
+  )
+
+// Ind::replace_rec (ref_ind.cpp:49-92) with the lambda of restore_nested written in
+// (it does not look at the offset)
+let ind_restore_nested_replace_rec :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e offset ar aux_env rec_from rec_to -> (
+    stack_enter m;
+    let k := ld64 m (self + ind_k);
+    let key := (u64 offset << 32) | u64 e;
+    let hit := genmap_find m (k + rk_c_replace) key;
+    match hit with
+      | 0 -> (
+        rk_tick m k;
+        let top := stack_top m;
+        let rp := stack_alloc m 4;
+        let done := ind_restore_nested_step m self e ar aux_env rec_from rec_to rp;
+        let r := match done with
+          | true -> ld32 m rp
+          | false -> ind_restore_nested_children m self e offset ar aux_env rec_from rec_to;
+        stack_release m top;
+        genmap_put m (k + rk_c_replace) key r;
+        stack_leave m;
+        r
+      )
+      | _ -> (
+        let r := ld32 m hit;
+        stack_leave m;
+        r
+      )
+  )
+
+// the switch of replace_rec (ref_ind.cpp:57-88)
+let ind_restore_nested_children :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e offset ar aux_env rec_from rec_to -> (
+    let s := ld64 m (self + ind_s);
+    let x := vec_at m (s + rstore_n) node_sizeof e;
+    let w := ld32 m (x + node_w);
+    let xa := ld32 m (x + node_a);
+    let xb := ld32 m (x + node_b);
+    let xc := ld32 m (x + node_c);
+    let t := w & 15;
+    match t with
+      | 11 -> (   // T_MDATA
+        let a := ind_restore_nested_replace_rec m self xa offset ar aux_env rec_from rec_to;
+        rstore_update m s e a 0 0
+      )
+      | 7 -> (   // T_PROJ
+        let c := ind_restore_nested_replace_rec m self xc offset ar aux_env rec_from rec_to;
+        rstore_update m s e xa xb c
+      )
+      | 3 -> (   // T_APP
+        let a := ind_restore_nested_replace_rec m self xa offset ar aux_env rec_from rec_to;
+        let b := ind_restore_nested_replace_rec m self xb offset ar aux_env rec_from rec_to;
+        rstore_update m s e a b 0
+      )
+      | 4 -> (   // T_LAM
+        let a := ind_restore_nested_replace_rec m self xa offset ar aux_env rec_from rec_to;
+        let b := ind_restore_nested_replace_rec m self xb (offset + 1) ar aux_env rec_from rec_to;
+        rstore_update m s e a b 0
+      )
+      | 5 -> (   // T_PI
+        let a := ind_restore_nested_replace_rec m self xa offset ar aux_env rec_from rec_to;
+        let b := ind_restore_nested_replace_rec m self xb (offset + 1) ar aux_env rec_from rec_to;
+        rstore_update m s e a b 0
+      )
+      | 6 -> (   // T_LET
+        let a := ind_restore_nested_replace_rec m self xa offset ar aux_env rec_from rec_to;
+        let b := ind_restore_nested_replace_rec m self xb offset ar aux_env rec_from rec_to;
+        let c := ind_restore_nested_replace_rec m self xc (offset + 1) ar aux_env rec_from rec_to;
+        rstore_update m s e a b c
+      )
+      | _ -> e
+  )
+
+// E Ind::restore_nested(E e, Overlay* aux_env, const Vec<unsigned int>* rec_from, const Vec<unsigned int>* rec_to)  (ref_ind.cpp:1159)
+let {pub} ind_restore_nested : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e aux_env rec_from rec_to -> (
+    let top := stack_top m;
+    let s := ld64 m (self + ind_s);
+    let ar := stack_alloc m vec_sizeof;
+    vec_ctor m ar;
+    let tg := rstore_tag m s e;
+    let pi := decide_bool (tg = t_pi);
+    let body := ind_restore_nested_open m self e ar 0;
+    let k := ld64 m (self + ind_k);
+    genmap_clear m (k + rk_c_replace);
+    let replaced := ind_restore_nested_replace_rec m self body 0 ar aux_env rec_from rec_to;
+    let r := match pi with
+      | true -> (
+        let data := vec_data m ar;
+        let n := vec_len m ar;
+        ind_mk_pi m self data n replaced
+      )
+      | false -> ind_mk_lambda m self ar replaced;
+    vec_dtor m ar;
+    stack_release m top;
+    r
+  )
+
+// Port of pluplu's ref_ind.cpp (lines 1213 to 1346).
+
+// for i < orig_ntypes: orig_names.push(D.types[i].name) (ref_ind.cpp:1216)
+let ind_run_names : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m d orig_names orig_ntypes i -> match i < orig_ntypes with
+    | false -> ()
+    | true -> (
+      let it := vec_at m (d + inddecl_types) it_sizeof i;
+      let name := ld32 m (it + it_name);
+      vec_push32 m orig_names name;
+      ind_run_names m d orig_names orig_ntypes (i + 1)
+    )
+
+// the checks of the constructor types of one type (ref_ind.cpp:1221-1224)
+let ind_run_check_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self it j -> (
+    let nc := ld32 m (it + it_nc);
+    match j < nc with
+      | false -> ()
+      | true -> (
+        let d := ld64 m (self + ind_d);
+        let c0 := ld32 m (it + it_c0);
+        let t := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        ind_check_no_loose_bvars m self t;
+        let t2 := vec_get32 m (d + inddecl_ctype) (c0 + j);
+        ind_check_no_nested_aux m self t2;
+        ind_run_check_ctors m self it (j + 1)
+      )
+  )
+
+// the loop over the types (ref_ind.cpp:1217-1225)
+let ind_run_check_types : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self orig_ntypes i -> match i < orig_ntypes with
+    | false -> ()
+    | true -> (
+      let d := ld64 m (self + ind_d);
+      let it := vec_at m (d + inddecl_types) it_sizeof i;
+      let type_ := ld32 m (it + it_type);
+      ind_check_no_loose_bvars m self type_;
+      let type2 := ld32 m (it + it_type);
+      ind_check_no_nested_aux m self type2;
+      ind_run_check_ctors m self it 0;
+      ind_run_check_types m self orig_ntypes (i + 1)
+    )
+
+// the names of the recursors of the auxiliary types, and their new ones (ref_ind.cpp:1242-1251)
+let ind_run_rec_names :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self aux_all old_rec_names new_names main_name i next_ -> (
+    let n := ld32 m aux_all;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let s := ld64 m (self + ind_s);
+        let k := ld64 m (self + ind_k);
+        let aux := ld32 m (aux_all + u64 (1 + i) * 4);
+        let old := ind_mk_rec_name m self aux;
+        vec_push32 m old_rec_names old;
+        let base_name := ind_mk_rec_name m self main_name;
+        let nn := names_append_index_after m (s + rstore_names) base_name next_;
+        vec_push32 m new_names nn;
+        // The record that states this recursor is being defined here.
+        let nnames := ld32 m (gv_g + store_nnames);
+        let di := match nn < nnames with
+          | true -> store_decl_at m gv_g nn
+          | false -> none_;
+        (match decide_bool (di = none_) with
+          | true -> ()
+          | false -> (
+            let decls := ld64 m (gv_g + store_decls);
+            let kind := ld8 m (decls + u64 di * decl_sizeof + decl_kind);
+            match decide_bool (kind = dk_rec) with
+              | true -> genmap_put m (k + rk_hidden) (u64 nn) 1
+              | false -> ()
+          ));
+        ind_run_rec_names m self aux_all old_rec_names new_names main_name (i + 1) (next_ + 1)
+      )
+  )
+
+// for i < n: to[i] = v[i]
+let ind_run_copy_vec : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m to v n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := vec_get32 m v i;
+      st32 m (to + u64 i * 4) x;
+      ind_run_copy_vec m to v n (i + 1)
+    )
+
+// for i < n: to[i] = from[i]
+let ind_run_copy_words : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m to from n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := ld32 m (from + u64 i * 4);
+      st32 m (to + u64 i * 4) x;
+      ind_run_copy_words m to from n (i + 1)
+    )
+
+// for i < old_rec_names.n: the new name of rec_name (ref_ind.cpp:1260-1261)
+let ind_run_new_name : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m old_rec_names new_names rec_name new_rec_name i -> (
+    let n := vec_len m old_rec_names;
+    match i < n with
+      | false -> new_rec_name
+      | true -> (
+        let x := vec_get32 m old_rec_names i;
+        match decide_bool (x = rec_name) with
+          | true -> (
+            let y := vec_get32 m new_names i;
+            ind_run_new_name m old_rec_names new_names rec_name y (i + 1)
+          )
+          | false -> ind_run_new_name m old_rec_names new_names rec_name new_rec_name (i + 1)
+      )
+  )
+
+// the restored rules of one recursor (ref_ind.cpp:1270-1278)
+let ind_run_rules :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self aux_env old_rec_names new_names rules ext orig_ntypes rec_name new_rec_name r -> (
+    let nrules := ld32 m rules;
+    match r < nrules with
+      | false -> ()
+      | true -> (
+        let rhs := ld32 m (rules + u64 (1 + 3 * r + 2) * 4);
+        let new_rhs := ind_restore_nested m self rhs aux_env old_rec_names new_names;
+        let cnstr_name := ld32 m (rules + u64 (1 + 3 * r) * 4);
+        let new_cnstr_name := match decide_bool (new_rec_name = rec_name) with
+          | true -> cnstr_name
+          | false -> ind_restore_constructor_name m self aux_env cnstr_name;
+        st32 m (ext + u64 (2 + orig_ntypes + 3 * r) * 4) new_cnstr_name;
+        let nfields := ld32 m (rules + u64 (1 + 3 * r + 1) * 4);
+        st32 m (ext + u64 (2 + orig_ntypes + 3 * r + 1) * 4) nfields;
+        st32 m (ext + u64 (2 + orig_ntypes + 3 * r + 2) * 4) new_rhs;
+        ind_run_rules m self aux_env old_rec_names new_names rules ext orig_ntypes rec_name new_rec_name (r + 1)
+      )
+  )
+
+// the lambda process_rec (ref_ind.cpp:1258-1287)
+let ind_run_process_rec :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes rec_name -> (
+    let s := ld64 m (self + ind_s);
+    let k := ld64 m (self + ind_k);
+    let new_rec_name := ind_run_new_name m old_rec_names new_names rec_name rec_name 0;
+    let rec_info := overlay_find m aux_env rec_name;
+    let bad_ := match rec_info with
+      | 0 -> true
+      | _ -> (
+        let kind := ld8 m (rec_info + decl_kind);
+        match decide_bool (kind = dk_rec) with
+          | true -> false
+          | false -> true
+      );
+    (match bad_ with
+      | true -> (
+        let msg := lit m "failed to restore nested inductive types";
+        fail (rejected msg)
+      )
+      | false -> ());
+    let rtype := ld32 m (rec_info + decl_type);
+    let new_rec_type := ind_restore_nested m self rtype aux_env old_rec_names new_names;
+    let old_ext := ld64 m (rec_info + decl_ext);
+    let skip := ld32 m old_ext;
+    let rules := old_ext + u64 (1 + skip) * 4;
+    let nrules := ld32 m rules;
+    let ext := arena_alloc m (s + rstore_arena) (4 * u64 (orig_ntypes + 3 * nrules + 2));
+    st32 m ext orig_ntypes;
+    ind_run_copy_vec m (ext + 4) orig_names orig_ntypes 0;
+    st32 m (ext + u64 (1 + orig_ntypes) * 4) nrules;
+    ind_run_rules m self aux_env old_rec_names new_names rules ext orig_ntypes rec_name new_rec_name 0;
+    rk_check_name m k new_rec_name;
+    let dc := ind_new_decl m self;
+    memcpy m dc rec_info decl_sizeof;
+    st32 m (dc + decl_name) new_rec_name;
+    st32 m (dc + decl_type) new_rec_type;
+    st64 m (dc + decl_ext) ext;
+    overlay_add m new_env dc;
+    vec_push32 m new_rec_names new_rec_name
+  )
+
+// the inductive types get the `all` of the declaration (ref_ind.cpp:1289-1305)
+let ind_run_types : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self aux_env new_env orig_names orig_ntypes i -> match i < orig_ntypes with
+    | false -> ()
+    | true -> (
+      let s := ld64 m (self + ind_s);
+      let k := ld64 m (self + ind_k);
+      let name := vec_get32 m orig_names i;
+      let ind_info := overlay_find m aux_env name;
+      let iname := ld32 m (ind_info + decl_name);
+      rk_check_name m k iname;
+      let dc := ind_new_decl m self;
+      memcpy m dc ind_info decl_sizeof;
+      // only the `all` field changes
+      let old_ext := ld64 m (ind_info + decl_ext);
+      let skip := ld32 m old_ext;
+      let old_ctors := old_ext + u64 (1 + skip) * 4;
+      let nctors := ld32 m old_ctors;
+      let ext := arena_alloc m (s + rstore_arena) (4 * u64 (orig_ntypes + nctors + 2));
+      st32 m ext orig_ntypes;
+      ind_run_copy_vec m (ext + 4) orig_names orig_ntypes 0;
+      st32 m (ext + u64 (1 + orig_ntypes) * 4) nctors;
+      ind_run_copy_words m (ext + u64 (2 + orig_ntypes) * 4) (old_ctors + 4) nctors 0;
+      st64 m (dc + decl_ext) ext;
+      overlay_add m new_env dc;
+      ind_run_types m self aux_env new_env orig_names orig_ntypes (i + 1)
+    )
+
+// for i < aux_expr.n: K.check(aux_expr[i], D.lps, D.nlp) (ref_ind.cpp:1309)
+let ind_run_check_aux : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let n := vec_len m (self + ind_aux_expr);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let k := ld64 m (self + ind_k);
+        let d := ld64 m (self + ind_d);
+        let x := vec_get32 m (self + ind_aux_expr) i;
+        let lps := ld64 m (d + inddecl_lps);
+        let nlp := ld32 m (d + inddecl_nlp);
+        let _ := rk_check m k x lps nlp;
+        ind_run_check_aux m self (i + 1)
+      )
+  )
+
+// the restored constructors of one type (ref_ind.cpp:1314-1322)
+let ind_run_ctors : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self aux_env new_env ctors c -> (
+    let nctors := ld32 m ctors;
+    match c < nctors with
+      | false -> ()
+      | true -> (
+        let k := ld64 m (self + ind_k);
+        let cname := ld32 m (ctors + u64 (1 + c) * 4);
+        let cnstr_info := overlay_find m aux_env cname;
+        let ctype_ := ld32 m (cnstr_info + decl_type);
+        let new_type := ind_restore_nested m self ctype_ aux_env 0 0;
+        let name := ld32 m (cnstr_info + decl_name);
+        rk_check_name m k name;
+        let dc := ind_new_decl m self;
+        memcpy m dc cnstr_info decl_sizeof;
+        st32 m (dc + decl_type) new_type;
+        overlay_add m new_env dc;
+        ind_run_ctors m self aux_env new_env ctors (c + 1)
+      )
+  )
+
+// the loop over the types: constructors, then the recursor (ref_ind.cpp:1311-1325)
+let ind_run_restore :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes i -> match i < orig_ntypes with
+    | false -> ()
+    | true -> (
+      let name := vec_get32 m orig_names i;
+      let ind_info := overlay_find m aux_env name;
+      let ext := ld64 m (ind_info + decl_ext);
+      let skip := ld32 m ext;
+      let ctors := ext + u64 (1 + skip) * 4;
+      ind_run_ctors m self aux_env new_env ctors 0;
+      let name2 := vec_get32 m orig_names i;
+      let rec_name := ind_mk_rec_name m self name2;
+      ind_run_process_rec m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes rec_name;
+      ind_run_restore m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes (i + 1)
+    )
+
+// for i < old_rec_names.n: process_rec(old_rec_names[i]) (ref_ind.cpp:1326)
+let ind_run_old_recs :
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes i -> (
+    let n := vec_len m old_rec_names;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let rec_name := vec_get32 m old_rec_names i;
+        ind_run_process_rec m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes rec_name;
+        ind_run_old_recs m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes (i + 1)
+      )
+  )
+
+// for c < ctors[0] && K.typed < 2 (ref_ind.cpp:1333)
+let ind_run_recheck_ctors : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self ctors c -> (
+    let nctors := ld32 m ctors;
+    match c < nctors with
+      | false -> ()
+      | true -> (
+        let k := ld64 m (self + ind_k);
+        let typed := ld32 m (k + rk_typed);
+        match typed < 2 with
+          | false -> ()
+          | true -> (
+            let cname := ld32 m (ctors + u64 (1 + c) * 4);
+            let info := rk_get m k cname;
+            let type_ := ld32 m (info + decl_type);
+            let d := ld64 m (self + ind_d);
+            let lps := ld64 m (d + inddecl_lps);
+            let nlp := ld32 m (d + inddecl_nlp);
+            let _ := rk_check m k type_ lps nlp;
+            ind_run_recheck_ctors m self ctors (c + 1)
+          )
+      )
+  )
+
+// the loop over the types (ref_ind.cpp:1330-1334)
+let ind_run_recheck_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self new_env orig_names orig_ntypes i -> match i < orig_ntypes with
+    | false -> ()
+    | true -> (
+      let name := vec_get32 m orig_names i;
+      let ind_info := overlay_find m new_env name;
+      let ext := ld64 m (ind_info + decl_ext);
+      let skip := ld32 m ext;
+      let ctors := ext + u64 (1 + skip) * 4;
+      ind_run_recheck_ctors m self ctors 0;
+      ind_run_recheck_types m self new_env orig_names orig_ntypes (i + 1)
+    )
+
+// check_next for each rule (ref_ind.cpp:1341)
+let ind_run_recheck_rules : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k rec_info rules first r -> (
+    let nrules := ld32 m rules;
+    match r < nrules with
+      | false -> ()
+      | true -> (
+        let rhs := ld32 m (rules + u64 (1 + 3 * r + 2) * 4);
+        let lps := ld64 m (rec_info + decl_lps);
+        let nlp := ld32 m (rec_info + decl_nlp);
+        rk_check_next m k rhs lps nlp first;
+        ind_run_recheck_rules m k rec_info rules first (r + 1)
+      )
+  )
+
+// the loop over the new recursors (ref_ind.cpp:1336-1342)
+let ind_run_recheck_recs : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self new_rec_names first i -> (
+    let n := vec_len m new_rec_names;
+    match i < n with
+      | false -> ()
+      | true -> (
+        let k := ld64 m (self + ind_k);
+        let name := vec_get32 m new_rec_names i;
+        let rec_info := rk_get m k name;
+        let name2 := vec_get32 m new_rec_names i;
+        let typed := ind_typed_recursor m self name2;
+        (match typed with
+          | true -> ()
+          | false -> (
+            let type_ := ld32 m (rec_info + decl_type);
+            let lps := ld64 m (rec_info + decl_lps);
+            let nlp := ld32 m (rec_info + decl_nlp);
+            let _ := rk_check m k type_ lps nlp;
+            ()
+          ));
+        let ext := ld64 m (rec_info + decl_ext);
+        let skip := ld32 m ext;
+        let rules := ext + u64 (1 + skip) * 4;
+        ind_run_recheck_rules m k rec_info rules first 0;
+        ind_run_recheck_recs m self new_rec_names first (i + 1)
+      )
+  )
+
+// Restore nested inductives. (ref_ind.cpp:1233-1343)
+let ind_run_nested : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self orig_names orig_ntypes -> (
+    let top := stack_top m;
+    let s := ld64 m (self + ind_s);
+    let k := ld64 m (self + ind_k);
+    let aux_env := k + rk_ov_main;
+    let new_env := k + rk_ov_new;
+    overlay_clear m new_env;
+    let main_name := vec_get32 m orig_names 0;
+    let main_info := overlay_find m aux_env main_name;
+    let aux_all := ld64 m (main_info + decl_ext);   // every type of the auxiliary block
+    let old_rec_names := stack_alloc m vec_sizeof;
+    vec_ctor m old_rec_names;
+    let new_names := stack_alloc m vec_sizeof;
+    vec_ctor m new_names;
+    ind_run_rec_names m self aux_all old_rec_names new_names main_name orig_ntypes 1;
+    let all_ind := arena_alloc m (s + rstore_arena) (4 * u64 (orig_ntypes + 1));
+    ind_run_copy_vec m all_ind orig_names orig_ntypes 0;
+    let new_rec_names := stack_alloc m vec_sizeof;
+    vec_ctor m new_rec_names;
+
+    st64 m (k + rk_env) new_env;
+
+    ind_run_types m self aux_env new_env orig_names orig_ntypes 0;
+    // The parameters `Ds` of each replaced occurrence `I Ds` appear nowhere in
+    // the auxiliary declaration: check them here, in the final environment.
+    rk_new_tc m k;
+    ind_run_check_aux m self 0;
+
+    ind_run_restore m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes 0;
+    ind_run_old_recs m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes 0;
+
+    // Check again everything that restoring rewrote.
+    rk_new_tc m k;
+    ind_run_recheck_types m self new_env orig_names orig_ntypes 0;
+    let first := stack_alloc m rklambdas_sizeof;   // the rules of all recursors begin with the same binders
+    rk_lambdas_ctor m first;
+    ind_run_recheck_recs m self new_rec_names first 0;
+    rk_lambdas_dtor m first;
+    vec_dtor m new_rec_names;
+    vec_dtor m new_names;
+    vec_dtor m old_rec_names;
+    stack_release m top
+  )
+
+// void Ind::run()  (ref_ind.cpp:1213)
+let {pub} ind_run : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m self -> (
+    let top := stack_top m;
+    let d := ld64 m (self + ind_d);
+    let orig_ntypes := vec_len m (d + inddecl_types);
+    let orig_names := stack_alloc m vec_sizeof;
+    vec_ctor m orig_names;
+    ind_run_names m d orig_names orig_ntypes 0;
+    ind_run_check_types m self orig_ntypes 0;
+    ind_check_uniform_ind_occs m self;
+    ind_elim_nested m self;
+    let nnested := vec_len m (self + ind_aux_name);
+    st32 m (self + ind_nnested) nnested;
+    let k := ld64 m (self + ind_k);
+    st64 m (k + rk_env) (k + rk_ov_main);
+    ind_add_inductive_fn m self;
+    let n := ld32 m (self + ind_nnested);
+    (match n with
+      | 0 -> ()
+      | _ -> ind_run_nested m self orig_names orig_ntypes);
+    vec_dtor m orig_names;
+    stack_release m top
+  )
+
+// void ref_add_inductive(RK* K, IndDecl* D)  (ref_ind.cpp:1346)
+let {pub} ref_add_inductive : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  | m k d -> (
+    let top := stack_top m;
+    let ind := stack_alloc m ind_sizeof;
+    ind_ctor m ind k d;
+    ind_run m ind;
+    ind_dtor m ind;
+    stack_release m top
+  )
+

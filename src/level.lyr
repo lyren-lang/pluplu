@@ -1,0 +1,2631 @@
+// Port of pluplu's level.cpp (lines 11 to 595).
+let env.package.base.(hash_bytes, populate_pages, reserve_pages)
+let env.package.base_h.(
+  arena_alloc, hash2, hash3, vec_append, vec_at, vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32,
+  vec_len, vec_push, vec_push32, vec_resize, vec_resize_zero, vec_set32,
+)
+let env.package.const_base_h.(none_)
+let env.package.const_level.(max_depth)
+let env.package.const_store_h.(l_imax, l_max, l_param, l_succ, l_zero, nk_bignum, nk_num, nk_private, nk_str)
+let env.package.globals.(gv_g)
+let env.package.lay_base_h.(vec_d, vec_n, vec_sizeof)
+let env.package.lay_level.(
+  canon_l, canon_lefts, canon_m, canon_n, canon_sizeof, centry_node, centry_path, centry_sizeof, cnode_cst,
+  cnode_sizeof, cnode_vars, cvar_off, cvar_sizeof, cvar_var,
+)
+let env.package.lay_level_h.(
+  lent_a, lent_b, lent_info, lent_kind, lent_sizeof, levels_answers, levels_gen, levels_imp,
+  levels_imp_touched, levels_mask, levels_names, levels_norm, levels_one, levels_sub_gen, levels_sub_n,
+  levels_sub_names, levels_sub_val, levels_sub_vals, levels_tab, levels_v, levels_zero, levelsanswer_a,
+  levelsanswer_b, levelsanswer_sizeof, names_arena, names_loc, names_mask, names_tab,
+)
+let env.package.lay_store_h.(
+  levelent_a, levelent_b, levelent_kind, levelent_sizeof, nameent_len_kind, nameent_num, nameent_pre,
+  nameent_sizeof, nameent_str, store_levels, store_nlevels, store_nnames,
+)
+let env.package.level_h.(
+  levels_add_offset, levels_base, levels_depth, levels_has_param, levels_kind, levels_offset, levels_succ,
+  names_ent,
+)
+let env.package.machine.(
+  decline, div64, escape, ld32, ld64, ldb, memcmp, memcpy, memmove, memset, ram, st32, st64, stack_alloc,
+  stack_enter, stack_leave, stack_release, stack_top, stb, strlen, text_into, xfree, xmalloc, xrealloc,
+)
+let env.package.reader_2.(find_name_num, find_name_str)
+let env.package.store_h.(name_kind, name_len)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(diverge, fail, state)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u32, u64)
+
+// u64 name_hash(u32 pre, u32 len_kind, const u8* s, u64 v)  (level.cpp:11)
+let {pub} name_hash : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m pre len_kind s v -> match decide_bool ((len_kind >> 30) = nk_num) with
+    | true -> hash3 m (u64 pre) 0x6e756d v
+    | false -> (
+      let h := hash2 m (u64 pre) (u64 (len_kind >> 30));
+      hash_bytes m s (u64 (len_kind & 0x3FFFFFFF)) h
+    )
+
+// void Names::reset()  (level.cpp:16)
+let {pub} names_reset : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_clear m (self + names_loc);
+    let n := ld32 m (self + names_tab + vec_n);
+    match n with
+      | 0 -> ()
+      | _ -> (
+        let d := ld64 m (self + names_tab + vec_d);
+        memset m d 0 (u64 n * 4)
+      )
+  )
+
+// while (tab[j]) j = (j + 1) & mask;
+let names_grow_free : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m d mask j -> (
+    let x := ld32 m (d + u64 j * 4);
+    match x with
+      | 0 -> j
+      | _ -> names_grow_free m d mask ((j + 1) & mask)
+  )
+
+// the loop over loc, level.cpp:26-32
+let names_grow_from : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let n := ld32 m (self + names_loc + vec_n);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let e := vec_at m (self + names_loc) nameent_sizeof i;
+        let k := name_kind m e;
+        (match decide_bool (k = nk_private) with
+          | true -> ()
+          | false -> (
+            let pre := ld32 m (e + nameent_pre);
+            let len_kind := ld32 m (e + nameent_len_kind);
+            let s := ld64 m (e + nameent_str);
+            let v := ld64 m (e + nameent_num);
+            let h := name_hash m pre len_kind s v;
+            let mask := ld32 m (self + names_mask);
+            let d := ld64 m (self + names_tab + vec_d);
+            let j := names_grow_free m d mask (u32 (h & 0xffffffff) & mask);
+            st32 m (d + u64 j * 4) (i + 1)
+          ));
+        names_grow_from m self (i + 1)
+      )
+  )
+
+// void Names::grow()  (level.cpp:21)
+let {pub} names_grow : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let n := ld32 m (self + names_tab + vec_n);
+    let cap := match n with
+      | 0 -> u32 64
+      | _ -> n * 2;
+    vec_resize m (self + names_tab) 4 (u64 cap);
+    let d := ld64 m (self + names_tab + vec_d);
+    memset m d 0 (u64 cap * 4);
+    st32 m (self + names_mask) (cap - 1);
+    names_grow_from m self 0
+  )
+
+// the probe loop of add, level.cpp:39-47: the id found, or NONE with the free slot at `at`
+let names_add_probe : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pre len_kind s v j at -> (
+    let d := ld64 m (self + names_tab + vec_d);
+    let x := ld32 m (d + u64 j * 4);
+    match x with
+      | 0 -> (
+        st32 m at j;
+        0xFFFFFFFF
+      )
+      | _ -> (
+        let e := vec_at m (self + names_loc) nameent_sizeof (x - 1);
+        let epre := ld32 m (e + nameent_pre);
+        let elk := ld32 m (e + nameent_len_kind);
+        let same := match decide_bool (epre = pre) with
+          | false -> false
+          | true -> match decide_bool (elk = len_kind) with
+            | false -> false
+            | true -> match decide_bool ((len_kind >> 30) = nk_num) with
+              | true -> (
+                let en := ld64 m (e + nameent_num);
+                decide_bool (en = v)
+              )
+              | false -> (
+                let es := ld64 m (e + nameent_str);
+                let r := memcmp m es s (u64 (len_kind & 0x3FFFFFFF));
+                decide_bool (r = 0)
+              );
+        match same with
+          | true -> (
+            let nnames := ld32 m (gv_g + store_nnames);
+            nnames + x - 1
+          )
+          | false -> (
+            let mask := ld32 m (self + names_mask);
+            names_add_probe m self pre len_kind s v ((j + 1) & mask) at
+          )
+      )
+  )
+
+// u32 Names::add(u32 pre, u32 len_kind, const u8* s, u64 v, u64 h)  (level.cpp:35)
+let {pub} names_add : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pre len_kind s v h -> (
+    let tn := ld32 m (self + names_tab + vec_n);
+    let ln := ld32 m (self + names_loc + vec_n);
+    let full := match tn with
+      | 0 -> true
+      | _ -> u64 tn < u64 (ln + 1) * 2;
+    (match full with
+      | true -> names_grow m self
+      | false -> ());
+    let kind := len_kind >> 30;
+    let len_ := len_kind & 0x3FFFFFFF;
+    let top := stack_top m;
+    let at := stack_alloc m 4;
+    let mask := ld32 m (self + names_mask);
+    let found := names_add_probe m self pre len_kind s v (u32 (h & 0xffffffff) & mask) at;
+    let r := match decide_bool (found = 0xFFFFFFFF) with
+      | false -> found
+      | true -> (
+        let j := ld32 m at;
+        let e := stack_alloc m nameent_sizeof;
+        st32 m (e + nameent_pre) pre;
+        st32 m (e + nameent_len_kind) len_kind;
+        (match decide_bool (kind = nk_num) with
+          | true -> st64 m (e + nameent_num) v
+          | false -> (
+            let arena := ld64 m (self + names_arena);
+            let k := arena_alloc m arena (u64 (len_ + 1));
+            (match len_ with
+              | 0 -> ()
+              | _ -> memcpy m k s (u64 len_));
+            st64 m (e + nameent_str) k
+          ));
+        let nnames := ld32 m (gv_g + store_nnames);
+        let locn := ld32 m (self + names_loc + vec_n);
+        (match 0x3FFFFFFE ≤ (u64 nnames + u64 locn) with
+          | true -> (
+            let x := decline m "too many names";
+            fail x
+          )
+          | false -> ());
+        vec_push m (self + names_loc) nameent_sizeof e;
+        let newn := ld32 m (self + names_loc + vec_n);
+        let d := ld64 m (self + names_tab + vec_d);
+        st32 m (d + u64 j * 4) newn;
+        nnames + newn - 1
+      );
+    stack_release m top;
+    r
+  )
+
+// u32 Names::str(u32 pre, const u8* s, size_t n)  (level.cpp:64)
+let {pub} names_str_3 : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pre s n -> (
+    (match 0x3FFFFFFF < n with
+      | true -> (
+        let x := decline m "name too long";   // with what append_after puts to it
+        fail x
+      )
+      | false -> ());
+    let nnames := ld32 m (gv_g + store_nnames);
+    let g := match pre < nnames with
+      | true -> find_name_str m pre s n
+      | false -> u32 0xFFFFFFFF;
+    match decide_bool (g = none_) with
+      | false -> g
+      | true -> (
+        let lk := u32 (n & 0xffffffff) | (nk_str << 30);
+        let h := name_hash m pre lk s 0;
+        names_add m self pre lk s 0 h
+      )
+  )
+
+// u32 Names::num(u32 pre, u64 v)  (level.cpp:74)
+let {pub} names_num : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pre v -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    let g := match pre < nnames with
+      | true -> find_name_num m pre v
+      | false -> u32 0xFFFFFFFF;
+    match decide_bool (g = none_) with
+      | false -> g
+      | true -> (
+        let lk := nk_num << 30;
+        let h := name_hash m pre lk 0 v;
+        names_add m self pre lk 0 v h
+      )
+  )
+
+// u32 Names::priv(const char* s)  (level.cpp:83)
+let {pub} names_priv : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self s -> (
+    let nnames := ld32 m (gv_g + store_nnames);
+    let locn := ld32 m (self + names_loc + vec_n);
+    (match 0x3FFFFFFE ≤ (u64 nnames + u64 locn) with
+      | true -> (
+        let x := decline m "too many names";
+        fail x
+      )
+      | false -> ());
+    let top := stack_top m;
+    let e := stack_alloc m nameent_sizeof;
+    st32 m (e + nameent_pre) 0;
+    let sl := strlen m s;
+    st32 m (e + nameent_len_kind) (u32 (sl & 0xffffffff) | (nk_private << 30));
+    st64 m (e + nameent_str) s;
+    vec_push m (self + names_loc) nameent_sizeof e;
+    stack_release m top;
+    let newn := ld32 m (self + names_loc + vec_n);
+    nnames + newn - 1
+  )
+
+// u32 Names::with_prefix(u32 pre, u32 like)  (level.cpp:93)
+let {pub} names_with_prefix : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pre like -> (
+    let at := names_ent m self like;
+    // const NameEnt e = ent(like);  a copy: the table may move
+    let epre := ld32 m (at + nameent_pre);
+    let elk := ld32 m (at + nameent_len_kind);
+    let ew := ld64 m (at + nameent_num);        // the union: num or str
+    let kind := elk >> 30;
+    match decide_bool (kind = nk_num) with
+      | true -> names_num m self pre ew
+      | false -> match decide_bool (kind = nk_str) with
+        | true -> names_str_3 m self pre ew (u64 (elk & 0x3FFFFFFF))
+        | false -> (
+          // a number beyond 64 bits, kept as its digits
+          let nnames := ld32 m (gv_g + store_nnames);
+          match (pre < nnames) ∧ (like < nnames) ∧ (decide_bool (epre = pre)) with
+            | true -> like
+            | false -> (
+              let h := name_hash m pre elk ew 0;
+              names_add m self pre elk ew 0 h
+            )
+        )
+  )
+
+// u32 Names::append_after(u32 n, const char* suffix)  (level.cpp:103)
+let {pub} names_append_after : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self n suffix -> (
+    let sl := strlen m suffix;
+    match n with
+      | 0 -> names_str_3 m self n suffix sl
+      | _ -> (
+        let at := names_ent m self n;
+        let epre := ld32 m (at + nameent_pre);
+        let elk := ld32 m (at + nameent_len_kind);
+        let es := ld64 m (at + nameent_str);
+        match decide_bool ((elk >> 30) = nk_str) with
+          | false -> names_str_3 m self n suffix sl
+          | true -> (
+            let len_ := elk & 0x3FFFFFFF;
+            let top := stack_top m;
+            let buf := stack_alloc m vec_sizeof;
+            vec_ctor m buf;
+            vec_append m buf 1 es (u64 len_);
+            vec_append m buf 1 suffix sl;
+            let bd := vec_data m buf;
+            let bn := vec_len m buf;
+            let r := names_str_3 m self epre bd (u64 bn);
+            vec_dtor m buf;
+            stack_release m top;
+            r
+          )
+      )
+  )
+
+// u32 Names::append_index_after(u32 n, u64 idx)  (level.cpp:118)
+let {pub} names_append_index_after : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self n idx -> (
+    let top := stack_top m;
+    let buf := stack_alloc m 32;
+    text_into m buf 32 0 "_${idx}";
+    let r := names_append_after m self n buf;
+    stack_release m top;
+    r
+  )
+
+// u32 Names::concat(u32 a, u32 b)  (level.cpp:124)
+let {pub} names_concat : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self a b -> match b with
+    | 0 -> a
+    | _ -> match a with
+      | 0 -> b
+      | _ -> (
+        stack_enter m;
+        let e := names_ent m self b;
+        let bpre := ld32 m (e + nameent_pre);
+        let pre := match bpre with
+          | 0 -> a
+          | _ -> names_concat m self a bpre;
+        let r := names_with_prefix m self pre b;
+        stack_leave m;
+        r
+      )
+
+// u32 Names::replace_prefix(u32 n, u32 prefix, u32 new_prefix)  (level.cpp:132)
+let {pub} names_replace_prefix : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self n prefix new_prefix -> match decide_bool (n = prefix) with
+    | true -> new_prefix
+    | false -> match n with
+      | 0 -> n
+      | _ -> (
+        stack_enter m;
+        let e := names_ent m self n;
+        let npre := ld32 m (e + nameent_pre);
+        let p := names_replace_prefix m self npre prefix new_prefix;
+        let r := names_with_prefix m self p n;
+        stack_leave m;
+        r
+      )
+
+// bool Names::is_prefix_of(u32 a, u32 b)  (level.cpp:140)
+let {pub} names_is_prefix_of : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b -> match decide_bool (a = b) with
+    | true -> true
+    | false -> match b with
+      | 0 -> false
+      | _ -> (
+        let e := names_ent m self b;
+        let bpre := ld32 m (e + nameent_pre);
+        names_is_prefix_of m self a bpre
+      )
+
+// the rest of cmp for two names that are not private, level.cpp:157-179
+let names_cmp_public : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m self x y -> (
+    let xk := name_kind m x;
+    let yk := name_kind m y;
+    let xnum := match decide_bool (xk = nk_str) with
+      | true -> false
+      | false -> true;
+    let ynum := match decide_bool (yk = nk_str) with
+      | true -> false
+      | false -> true;
+    let differ := match xnum with
+      | true -> (match ynum with
+        | true -> false
+        | false -> true)
+      | false -> ynum;
+    match differ with
+      | true -> (match xnum with
+        | true -> 0 - 1
+        | false -> 1)
+      | false -> (
+        stack_enter m;
+        let xpre := ld32 m (x + nameent_pre);
+        let ypre := ld32 m (y + nameent_pre);
+        let c := names_cmp m self xpre ypre;
+        let res := match c with
+          | 0 -> (match xnum with
+            | false -> (
+              let lx := name_len m x;
+              let ly := name_len m y;
+              let xs := ld64 m (x + nameent_str);
+              let ys := ld64 m (y + nameent_str);
+              let least := match lx < ly with
+                | true -> lx
+                | false -> ly;
+              let r := memcmp m xs ys (u64 least);
+              match r with
+                | 0 -> names_cmp_len m lx ly
+                | _ -> match r < 0 with
+                  | true -> 0 - 1
+                  | false -> 1
+            )
+            | true -> names_cmp_numbers m x y)
+          | _ -> c;
+        stack_leave m;
+        res
+      )
+  )
+
+// lx < ly ? -1 : lx > ly ? 1 : 0
+let names_cmp_len : mut ram -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
+  | _ lx ly -> match lx < ly with
+    | true -> 0 - 1
+    | false -> match ly < lx with
+      | true -> 1
+      | false -> 0
+
+// numbers; one beyond 64 bits is kept as its digits (level.cpp:172-179)
+let names_cmp_numbers : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m x y -> (
+    let xk := name_kind m x;
+    let yk := name_kind m y;
+    let xb := decide_bool (xk = nk_bignum);
+    let yb := decide_bool (yk = nk_bignum);
+    match xb with
+      | false -> (match yb with
+        | false -> (
+          let xn := ld64 m (x + nameent_num);
+          let yn := ld64 m (y + nameent_num);
+          match xn < yn with
+            | true -> 0 - 1
+            | false -> match yn < xn with
+              | true -> 1
+              | false -> 0
+        )
+        | true -> 0 - 1)
+      | true -> match yb with
+        | false -> 1
+        | true -> (
+          let lx := name_len m x;
+          let ly := name_len m y;
+          match decide_bool (lx = ly) with
+            | false -> (match lx < ly with
+              | true -> 0 - 1
+              | false -> 1)
+            | true -> (
+              let xs := ld64 m (x + nameent_str);
+              let ys := ld64 m (y + nameent_str);
+              let r := memcmp m xs ys (u64 lx);
+              match r < 0 with
+                | true -> 0 - 1
+                | false -> match 0 < r with
+                  | true -> 1
+                  | false -> 0
+            )
+        )
+  )
+
+// int Names::cmp(u32 a, u32 b)  (level.cpp:148)
+let {pub} names_cmp : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
+  | m self a b -> match decide_bool (a = b) with
+    | true -> 0
+    | false -> match a with
+      | 0 -> 0 - 1
+      | _ -> match b with
+        | 0 -> 1
+        | _ -> (
+          let x := names_ent m self a;
+          let y := names_ent m self b;
+          // private names come first, in the order they were made
+          let xk := name_kind m x;
+          let yk := name_kind m y;
+          let xp := decide_bool (xk = nk_private);
+          let yp := decide_bool (yk = nk_private);
+          match xp with
+            | true -> (match yp with
+              | true -> (match a < b with
+                | true -> 0 - 1
+                | false -> 1)
+              | false -> 0 - 1)
+            | false -> match yp with
+              | true -> 1
+              | false -> names_cmp_public m self x y
+        )
+
+// void Levels::init(Names* nm)  (level.cpp:183)
+let {pub} levels_init : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self nm -> (
+    st64 m (self + levels_names) nm;
+    let nlevels := ld32 m (gv_g + store_nlevels);
+    let imp := reserve_pages m (u64 (nlevels + 1) * 4) true;
+    st64 m (self + levels_imp) imp;
+    // While the file is read nobody knows how many there will be.
+    let most := u32 0x40000;
+    let some_ := match nlevels < most with
+      | true -> nlevels
+      | false -> most;
+    populate_pages m imp (u64 (some_ + 1) * 4);
+    levels_reset m self
+  )
+
+// for (u32 i = 0; i < imp_touched.n; i++) imp[imp_touched[i]] = 0;
+let levels_reset_imports : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let n := ld32 m (self + levels_imp_touched + vec_n);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let gid := vec_get32 m (self + levels_imp_touched) i;
+        let imp := ld64 m (self + levels_imp);
+        st32 m (imp + u64 gid * 4) 0;
+        levels_reset_imports m self (i + 1)
+      )
+  )
+
+// void Levels::reset()  (level.cpp:192)
+let {pub} levels_reset : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    vec_clear m (self + levels_v);
+    vec_clear m (self + levels_norm);
+    vec_clear m (self + levels_sub_gen);
+    vec_clear m (self + levels_sub_val);
+    st32 m (self + levels_gen) 0;
+    let tn := ld32 m (self + levels_tab + vec_n);
+    (match tn with
+      | 0 -> (
+        vec_resize m (self + levels_tab) 4 1024;
+        let d := ld64 m (self + levels_tab + vec_d);
+        memset m d 0 (1024 * 4);
+        st32 m (self + levels_mask) 1023
+      )
+      | _ -> (
+        let d := ld64 m (self + levels_tab + vec_d);
+        memset m d 0 (u64 tn * 4)
+      ));
+    // Forget the imports: clear only what was touched.
+    levels_reset_imports m self 0;
+    vec_clear m (self + levels_imp_touched);
+    memset m (self + levels_answers) 0 2048;
+    let zero_ := levels_mk m self l_zero 0 0;
+    st32 m (self + levels_zero) zero_;
+    let one_ := levels_mk m self l_succ zero_ 0;
+    st32 m (self + levels_one) one_
+  )
+
+// the loop over v, level.cpp:217-222
+let levels_grow_from : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let n := ld32 m (self + levels_v + vec_n);
+    match i < n with
+      | false -> ()
+      | true -> (
+        let e := vec_at m (self + levels_v) lent_sizeof i;
+        let kind := ld32 m (e + lent_kind);
+        let a := ld32 m (e + lent_a);
+        let b := ld32 m (e + lent_b);
+        let h := hash3 m (u64 kind) (u64 a) (u64 b);
+        let mask := ld32 m (self + levels_mask);
+        let d := ld64 m (self + levels_tab + vec_d);
+        let j := names_grow_free m d mask (u32 (h & 0xffffffff) & mask);
+        st32 m (d + u64 j * 4) (i + 1);
+        levels_grow_from m self (i + 1)
+      )
+  )
+
+// void Levels::grow()  (level.cpp:212)
+let {pub} levels_grow : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let tn := ld32 m (self + levels_tab + vec_n);
+    let cap := tn * 2;
+    vec_resize m (self + levels_tab) 4 (u64 cap);
+    let d := ld64 m (self + levels_tab + vec_d);
+    memset m d 0 (u64 cap * 4);
+    st32 m (self + levels_mask) (cap - 1);
+    levels_grow_from m self 0
+  )
+
+// the probe loop of mk, level.cpp:227-233: the level found, or NONE with the free slot at `at`
+let levels_mk_probe : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self kind a b j at -> (
+    let d := ld64 m (self + levels_tab + vec_d);
+    let x := ld32 m (d + u64 j * 4);
+    match x with
+      | 0 -> (
+        st32 m at j;
+        0xFFFFFFFF
+      )
+      | _ -> (
+        let e := vec_at m (self + levels_v) lent_sizeof (x - 1);
+        let ek := ld32 m (e + lent_kind);
+        let ea := ld32 m (e + lent_a);
+        let eb := ld32 m (e + lent_b);
+        match (decide_bool (ek = kind)) ∧ (decide_bool (ea = a)) ∧ (decide_bool (eb = b)) with
+          | true -> x - 1
+          | false -> (
+            let mask := ld32 m (self + levels_mask);
+            levels_mk_probe m self kind a b ((j + 1) & mask) at
+          )
+      )
+  )
+
+// v[l].info
+let levels_info : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    ld32 m (e + lent_info)
+  )
+
+// the rest of mk when the level is new, level.cpp:234-257
+let levels_mk_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self kind a b j e -> (
+    st32 m (e + lent_kind) kind;
+    st32 m (e + lent_a) a;
+    st32 m (e + lent_b) b;
+    let d := mut (u32 0);
+    let p := mut (u32 0);
+    (match kind with
+      | 1 -> (                                  // L_SUCC
+        let da := levels_depth m self a;
+        d := da + 1;
+        let ia := levels_info m self a;
+        p := ia & 1;
+      )
+      | 2 -> (                                  // L_MAX
+        let da := levels_depth m self a;
+        let db := levels_depth m self b;
+        d := (match db < da with
+          | true -> da
+          | false -> db) + 1;
+        let ia := levels_info m self a;
+        let ib := levels_info m self b;
+        p := (ia | ib) & 1;
+      )
+      | 3 -> (                                  // L_IMAX
+        let da := levels_depth m self a;
+        let db := levels_depth m self b;
+        d := (match db < da with
+          | true -> da
+          | false -> db) + 1;
+        let ia := levels_info m self a;
+        let ib := levels_info m self b;
+        p := (ia | ib) & 1;
+      )
+      | 4 -> (p := 1;)                          // L_PARAM
+      | _ -> ());
+    (match max_depth < d with
+      | true -> (
+        let x := decline m "universe level too deep";
+        fail x
+      )
+      | false -> ());
+    st32 m (e + lent_info) (p | (d << 8));
+    // The table has twice as many places at least, and counts them in 32 bits.
+    let vn := ld32 m (self + levels_v + vec_n);
+    (match 0x3FFFFFF0 ≤ vn with
+      | true -> (
+        let x := decline m "too many universe levels";
+        fail x
+      )
+      | false -> ());
+    vec_push m (self + levels_v) lent_sizeof e;
+    let newn := ld32 m (self + levels_v + vec_n);
+    let tab := ld64 m (self + levels_tab + vec_d);
+    st32 m (tab + u64 j * 4) newn;
+    let tn := ld32 m (self + levels_tab + vec_n);
+    (match u64 tn < u64 newn * 2 with
+      | true -> levels_grow m self
+      | false -> ());
+    let last := ld32 m (self + levels_v + vec_n);
+    last - 1
+  )
+
+// Lv Levels::mk(u32 kind, u32 a, u32 b)  (level.cpp:225)
+let {pub} levels_mk : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self kind a b -> (
+    let h := hash3 m (u64 kind) (u64 a) (u64 b);
+    let mask := ld32 m (self + levels_mask);
+    let top := stack_top m;
+    let at := stack_alloc m 4;
+    let found := levels_mk_probe m self kind a b (u32 (h & 0xffffffff) & mask) at;
+    let r := match decide_bool (found = 0xFFFFFFFF) with
+      | false -> found
+      | true -> (
+        let j := ld32 m at;
+        let e := stack_alloc m lent_sizeof;
+        levels_mk_new m self kind a b j e
+      );
+    stack_release m top;
+    r
+  )
+
+// Lv Levels::import(u32 gid)  (level.cpp:262)
+let {pub} levels_import : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self gid -> (
+    let imp := ld64 m (self + levels_imp);
+    let was := ld32 m (imp + u64 gid * 4);
+    match was with
+      | 0 -> (
+        stack_enter m;
+        let levels := ld64 m (gv_g + store_levels);
+        let g := levels + u64 gid * levelent_sizeof;
+        let gkind := ld32 m (g + levelent_kind);
+        let ga := ld32 m (g + levelent_a);
+        let gb := ld32 m (g + levelent_b);
+        let r := match gkind with
+          | 0 -> ld32 m (self + levels_zero)        // L_ZERO
+          | 1 -> (                                  // L_SUCC
+            let a := levels_import m self ga;
+            levels_mk m self l_succ a 0
+          )
+          | 2 -> (                                  // L_MAX
+            let a := levels_import m self ga;
+            let b := levels_import m self gb;
+            levels_mk m self gkind a b
+          )
+          | 3 -> (                                  // L_IMAX
+            let a := levels_import m self ga;
+            let b := levels_import m self gb;
+            levels_mk m self gkind a b
+          )
+          | _ -> levels_mk m self l_param ga 0;
+        let imp2 := ld64 m (self + levels_imp);
+        st32 m (imp2 + u64 gid * 4) (r + 1);
+        vec_push32 m (self + levels_imp_touched) gid;
+        stack_leave m;
+        r
+      )
+      | _ -> was - 1
+  )
+
+// bool Levels::is_explicit(Lv l)  (level.cpp:284)
+let {pub} levels_is_explicit : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let b := levels_base m self l;
+    let k := levels_kind m self b;
+    decide_bool (k = l_zero)
+  )
+
+// bool Levels::is_not_zero(Lv l)  (level.cpp:286)
+let {pub} levels_is_not_zero : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    let a := ld32 m (e + lent_a);
+    let b := ld32 m (e + lent_b);
+    match kind with
+      | 1 -> true                                 // L_SUCC
+      | 2 -> (                                    // L_MAX
+        stack_enter m;
+        let x := levels_is_not_zero m self a;
+        let r := match x with
+          | true -> true
+          | false -> levels_is_not_zero m self b;
+        stack_leave m;
+        r
+      )
+      | 3 -> levels_is_not_zero m self b          // L_IMAX
+      | _ -> false
+  )
+
+// bool Levels::normalizes_to_zero(Lv l)  (level.cpp:296)
+let {pub} levels_normalizes_to_zero : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    let a := ld32 m (e + lent_a);
+    let b := ld32 m (e + lent_b);
+    match kind with
+      | 0 -> true                                 // L_ZERO
+      | 2 -> (                                    // L_MAX
+        stack_enter m;
+        let x := levels_normalizes_to_zero m self a;
+        let r := match x with
+          | false -> false
+          | true -> levels_normalizes_to_zero m self b;
+        stack_leave m;
+        r
+      )
+      | 3 -> levels_normalizes_to_zero m self b   // L_IMAX
+      | _ -> false
+  )
+
+// v[l].kind == L_MAX && (v[l].a == x || v[l].b == x)
+let levels_max_has : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self l x -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    let a := ld32 m (e + lent_a);
+    let b := ld32 m (e + lent_b);
+    (decide_bool (kind = l_max)) ∧ ((decide_bool (a = x)) ∨ (decide_bool (b = x)))
+  )
+
+// level.cpp:308-315
+let levels_mk_max_rest : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l1 l2 -> match decide_bool (l1 = l2) with
+    | true -> l1
+    | false -> (
+      let zero_ := ld32 m (self + levels_zero);
+      match decide_bool (l1 = zero_) with
+        | true -> l2
+        | false -> match decide_bool (l2 = zero_) with
+          | true -> l1
+          | false -> (
+            let in2 := levels_max_has m self l2 l1;
+            match in2 with
+              | true -> l2
+              | false -> (
+                let in1 := levels_max_has m self l1 l2;
+                match in1 with
+                  | true -> l1
+                  | false -> (
+                    let b1 := levels_base m self l1;
+                    let b2 := levels_base m self l2;
+                    match decide_bool (b1 = b2) with
+                      | true -> (
+                        let o1 := levels_offset m self l1;
+                        let o2 := levels_offset m self l2;
+                        match o2 < o1 with
+                          | true -> l1
+                          | false -> l2
+                      )
+                      | false -> levels_mk m self l_max l1 l2
+                  )
+              )
+          )
+    )
+
+// Lv Levels::mk_max(Lv l1, Lv l2)  (level.cpp:306)
+let {pub} levels_mk_max : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l1 l2 -> (
+    let x1 := levels_is_explicit m self l1;
+    let both := match x1 with
+      | false -> false
+      | true -> levels_is_explicit m self l2;
+    match both with
+      | true -> (
+        let d1 := levels_depth m self l1;
+        let d2 := levels_depth m self l2;
+        match d2 ≤ d1 with
+          | true -> l1
+          | false -> l2
+      )
+      | false -> levels_mk_max_rest m self l1 l2
+  )
+
+// Lv Levels::mk_imax(Lv l1, Lv l2)  (level.cpp:318)
+let {pub} levels_mk_imax : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l1 l2 -> (
+    let nz := levels_is_not_zero m self l2;
+    match nz with
+      | true -> levels_mk_max m self l1 l2
+      | false -> (
+        let zero_ := ld32 m (self + levels_zero);
+        let one_ := ld32 m (self + levels_one);
+        match decide_bool (l2 = zero_) with
+          | true -> l2
+          | false -> match (decide_bool (l1 = zero_)) ∨ (decide_bool (l1 = one_)) with
+            | true -> l2
+            | false -> match decide_bool (l1 = l2) with
+              | true -> l1
+              | false -> levels_mk m self l_imax l1 l2
+      )
+  )
+
+// void Levels::begin_subst(const u32* names_, const Lv* vals, u32 n)  (level.cpp:329)
+let {pub} levels_begin_subst : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self names_ vals n -> (
+    st64 m (self + levels_sub_names) names_;
+    st64 m (self + levels_sub_vals) vals;
+    st32 m (self + levels_sub_n) n;
+    let gen := ld32 m (self + levels_gen);
+    st32 m (self + levels_gen) (gen + 1);
+    match gen + 1 with
+      | 0 -> (
+        let d := ld64 m (self + levels_sub_gen + vec_d);
+        let sn := ld32 m (self + levels_sub_gen + vec_n);
+        memset m d 0 (u64 sn * 4);
+        st32 m (self + levels_gen) 1
+      )
+      | _ -> ()
+  )
+
+// the loop of case L_PARAM, level.cpp:350-352
+let levels_subst_param : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l name i -> (
+    let n := ld32 m (self + levels_sub_n);
+    match i < n with
+      | false -> l
+      | true -> (
+        let names := ld64 m (self + levels_sub_names);
+        let x := ld32 m (names + u64 i * 4);
+        match decide_bool (x = name) with
+          | true -> (
+            let vals := ld64 m (self + levels_sub_vals);
+            ld32 m (vals + u64 i * 4)
+          )
+          | false -> levels_subst_param m self l name (i + 1)
+      )
+  )
+
+// Lv Levels::subst(Lv l)  (level.cpp:340)
+let {pub} levels_subst : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let hp := levels_has_param m self l;
+    match hp with
+      | false -> l
+      | true -> (
+        let sn := ld32 m (self + levels_sub_gen + vec_n);
+        let known := match l < sn with
+          | false -> false
+          | true -> (
+            let g := vec_get32 m (self + levels_sub_gen) l;
+            let gen := ld32 m (self + levels_gen);
+            decide_bool (g = gen)
+          );
+        match known with
+          | true -> vec_get32 m (self + levels_sub_val) l
+          | false -> (
+            stack_enter m;
+            let e := vec_at m (self + levels_v) lent_sizeof l;
+            let ekind := ld32 m (e + lent_kind);
+            let ea := ld32 m (e + lent_a);
+            let eb := ld32 m (e + lent_b);
+            let r := match ekind with
+              | 4 -> levels_subst_param m self l ea 0       // L_PARAM
+              | 1 -> (                                      // L_SUCC
+                let a := levels_subst m self ea;
+                match decide_bool (a = ea) with
+                  | true -> l
+                  | false -> levels_succ m self a
+              )
+              | _ -> (
+                let a := levels_subst m self ea;
+                let b := levels_subst m self eb;
+                match (decide_bool (a = ea)) ∧ (decide_bool (b = eb)) with
+                  | true -> l
+                  | false -> match decide_bool (ekind = l_max) with
+                    | true -> levels_mk_max m self a b
+                    | false -> levels_mk_imax m self a b
+              );
+            let have := ld32 m (self + levels_sub_gen + vec_n);
+            (match have ≤ l with
+              | true -> (
+                let vn := ld32 m (self + levels_v + vec_n);
+                let want := match (l + 1) < vn with
+                  | true -> vn
+                  | false -> l + 1;
+                vec_resize_zero m (self + levels_sub_gen) 4 (u64 want);
+                vec_resize m (self + levels_sub_val) 4 (u64 want)
+              )
+              | false -> ());
+            let gen := ld32 m (self + levels_gen);
+            vec_set32 m (self + levels_sub_gen) l gen;
+            vec_set32 m (self + levels_sub_val) l r;
+            stack_leave m;
+            r
+          )
+      )
+  )
+
+// while (v[l].kind == L_SUCC) l = v[l].a;
+let levels_undef_strip : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let e := vec_at m (self + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    match decide_bool (kind = l_succ) with
+      | true -> (
+        let a := ld32 m (e + lent_a);
+        levels_undef_strip m self a
+      )
+      | false -> l
+  )
+
+// for (u32 i = 0; i < n; i++) if (ps[i] == a) return NONE;  return a;
+let levels_undef_find : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m ps n a i -> match i < n with
+    | false -> a
+    | true -> (
+      let x := ld32 m (ps + u64 i * 4);
+      match decide_bool (x = a) with
+        | true -> none_
+        | false -> levels_undef_find m ps n a (i + 1)
+    )
+
+// u32 Levels::undef_param(Lv l, const u32* ps, u32 n)  (level.cpp:378)
+let {pub} levels_undef_param : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l ps n -> (
+    let hp := levels_has_param m self l;
+    match hp with
+      | false -> none_
+      | true -> (
+        let l2 := levels_undef_strip m self l;
+        let e := vec_at m (self + levels_v) lent_sizeof l2;
+        let kind := ld32 m (e + lent_kind);
+        let a := ld32 m (e + lent_a);
+        let b := ld32 m (e + lent_b);
+        match kind with
+          | 4 -> levels_undef_find m ps n a 0          // L_PARAM
+          | _ -> (
+            stack_enter m;
+            let r := levels_undef_param m self a ps n;
+            let res := match decide_bool (r = none_) with
+              | false -> r
+              | true -> levels_undef_param m self b ps n;
+            stack_leave m;
+            res
+          )
+      )
+  )
+
+// u32 ctor_rank(u32 kind)  (level.cpp:397)
+let {pub} ctor_rank : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  // zero 0, param 1, (mvar 2,) succ 3, max 4, imax 5
+  | _ kind -> match kind with
+    | 0 -> 0          // L_ZERO
+    | 4 -> 1          // L_PARAM
+    | 1 -> 3          // L_SUCC
+    | 2 -> 4          // L_MAX
+    | _ -> 5
+
+// bool Levels::norm_lt(Lv l1, u64 k1, Lv l2, u64 k2)  (level.cpp:408)
+let {pub} levels_norm_lt : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  // the for (;;) of C++: a `continue` is a call of itself
+  | m self l1 k1 l2 k2 -> (
+    let a := vec_at m (self + levels_v) lent_sizeof l1;
+    let akind := ld32 m (a + lent_kind);
+    let aa := ld32 m (a + lent_a);
+    let ab := ld32 m (a + lent_b);
+    match decide_bool (akind = l_succ) with
+      | true -> levels_norm_lt m self aa (k1 + 1) l2 k2
+      | false -> (
+        let b := vec_at m (self + levels_v) lent_sizeof l2;
+        let bkind := ld32 m (b + lent_kind);
+        let ba := ld32 m (b + lent_a);
+        let bb := ld32 m (b + lent_b);
+        match decide_bool (bkind = l_succ) with
+          | true -> levels_norm_lt m self l1 k1 ba (k2 + 1)
+          | false -> match ((decide_bool (akind = l_max)) ∧ (decide_bool (bkind = l_max)))
+              ∨ ((decide_bool (akind = l_imax)) ∧ (decide_bool (bkind = l_imax))) with
+            | true -> (match decide_bool (l1 = l2) with
+              | true -> k1 < k2
+              | false -> match decide_bool (aa = ba) with
+                | false -> levels_norm_lt m self aa 0 ba 0
+                | true -> levels_norm_lt m self ab 0 bb 0)
+            | false -> match (decide_bool (akind = l_param)) ∧ (decide_bool (bkind = l_param)) with
+              | true -> (match decide_bool (aa = ba) with
+                | true -> k1 < k2
+                | false -> (
+                  let names := ld64 m (self + levels_names);
+                  let c := names_cmp m names aa ba;
+                  c < 0
+                ))
+              | false -> match decide_bool (l1 = l2) with
+                | true -> k1 < k2
+                | false -> (
+                  let ra := ctor_rank m akind;
+                  let rb := ctor_rank m bkind;
+                  ra < rb
+                )
+      )
+  )
+
+// void Levels::max_args(Lv l, bool normalized, Vec<unsigned int>* out)  (level.cpp:430)
+let {pub} levels_max_args : mut ram -> u64 -> u32 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self l normalized out_ -> (
+    stack_enter m;
+    let k := levels_kind m self l;
+    (match decide_bool (k = l_max) with
+      | true -> (
+        let e := vec_at m (self + levels_v) lent_sizeof l;
+        let a := ld32 m (e + lent_a);
+        let b := ld32 m (e + lent_b);
+        levels_max_args m self a normalized out_;
+        levels_max_args m self b normalized out_
+      )
+      | false -> match normalized with
+        | false -> (
+          let n := levels_normalize m self l;
+          levels_max_args m self n true out_
+        )
+        | true -> vec_push32 m out_ l);
+    stack_leave m
+  )
+
+// Lv Levels::normalize(Lv l)  (level.cpp:443)
+let {pub} levels_normalize : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let nn := ld32 m (self + levels_norm + vec_n);
+    let known := match l < nn with
+      | true -> vec_get32 m (self + levels_norm) l
+      | false -> u32 0;
+    match known with
+      | 0 -> (
+        stack_enter m;
+        let r := levels_normalize_core m self l;
+        let have := ld32 m (self + levels_norm + vec_n);
+        (match have ≤ l with
+          | true -> (
+            let vn := ld32 m (self + levels_v + vec_n);
+            let want := match (l + 1) < vn with
+              | true -> vn
+              | false -> l + 1;
+            vec_resize_zero m (self + levels_norm) 4 (u64 want)
+          )
+          | false -> ());
+        vec_set32 m (self + levels_norm) l (r + 1);
+        stack_leave m;
+        r
+      )
+      | _ -> known - 1
+  )
+
+// std::sort(lvls.begin(), lvls.end(), [&](Lv x, Lv y) { return norm_lt(x, 0, y, 0); })  (level.cpp:466)
+// Insertion sort below 16 elements, else heap sort.
+let levels_sort_insert : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  // puts x at its place among d[0 .. j), moving the larger ones up
+  | m self d j x -> match j with
+    | 0 -> st32 m d x
+    | _ -> (
+      let y := ld32 m (d + u64 (j - 1) * 4);
+      let less := levels_norm_lt m self x 0 y 0;
+      match less with
+        | true -> (
+          st32 m (d + u64 j * 4) y;
+          levels_sort_insert m self d (j - 1) x
+        )
+        | false -> st32 m (d + u64 j * 4) x
+    )
+
+let levels_sort_insertion : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := ld32 m (d + u64 i * 4);
+      levels_sort_insert m self d i x;
+      levels_sort_insertion m self d n (i + 1)
+    )
+
+let levels_sort_sift : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d n i -> (
+    let c := i * 2 + 1;
+    match c < n with
+      | false -> ()
+      | true -> (
+        let x := ld32 m (d + u64 c * 4);
+        let right := match (c + 1) < n with
+          | false -> false
+          | true -> (
+            let y := ld32 m (d + u64 (c + 1) * 4);
+            levels_norm_lt m self x 0 y 0
+          );
+        let larger := match right with
+          | true -> c + 1
+          | false -> c;
+        let top_ := ld32 m (d + u64 i * 4);
+        let child := ld32 m (d + u64 larger * 4);
+        let less := levels_norm_lt m self top_ 0 child 0;
+        match less with
+          | false -> ()
+          | true -> (
+            st32 m (d + u64 i * 4) child;
+            st32 m (d + u64 larger * 4) top_;
+            levels_sort_sift m self d n larger
+          )
+      )
+  )
+
+let levels_sort_build : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d n i -> match i with
+    | 0 -> ()
+    | _ -> (
+      levels_sort_sift m self d n (i - 1);
+      levels_sort_build m self d n (i - 1)
+    )
+
+let levels_sort_drain : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d n -> match 1 < n with
+    | false -> ()
+    | true -> (
+      let first := ld32 m d;
+      let last := ld32 m (d + u64 (n - 1) * 4);
+      st32 m d last;
+      st32 m (d + u64 (n - 1) * 4) first;
+      levels_sort_sift m self d (n - 1) 0;
+      levels_sort_drain m self d (n - 1)
+    )
+
+let levels_sort : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self d n -> match n < 16 with
+    | true -> levels_sort_insertion m self d n 1
+    | false -> (
+      levels_sort_build m self d n (n >> 1);
+      levels_sort_drain m self d n
+    )
+
+// v[base(lvls[i])].kind == L_ZERO: the loop that finds the first level that is not an explicit numeral
+let levels_first_nonzero : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self lvls first -> (
+    let n := vec_len m lvls;
+    match first < n with
+      | false -> first
+      | true -> (
+        let x := vec_get32 m lvls first;
+        let b := levels_base m self x;
+        let k := levels_kind m self b;
+        match decide_bool (k = l_zero) with
+          | true -> levels_first_nonzero m self lvls (first + 1)
+          | false -> first
+      )
+  )
+
+// for (i = first; i < lvls.n; i++) if (offset(lvls[i]) >= mx) subsumed
+let levels_subsumed : mut ram -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self lvls mx i -> (
+    let n := vec_len m lvls;
+    match i < n with
+      | false -> false
+      | true -> (
+        let x := vec_get32 m lvls i;
+        let o := levels_offset m self x;
+        match mx ≤ o with
+          | true -> true
+          | false -> levels_subsumed m self lvls mx (i + 1)
+      )
+  )
+
+// the lambda acc (level.cpp:483-486); the new result is returned
+let levels_normalize_acc : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self result p off -> (
+    let t := levels_add_offset m self p off;
+    let zero_ := ld32 m (self + levels_zero);
+    match decide_bool (result = zero_) with
+      | true -> t
+      | false -> levels_mk m self l_max result t
+  )
+
+// the last loop of case L_MAX and the acc behind it (level.cpp:487-495)
+let levels_normalize_join : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self lvls k i prev prev_k result -> (
+    let n := vec_len m lvls;
+    match i < n with
+      | false -> levels_normalize_acc m self result prev (k + prev_k)
+      | true -> (
+        let x := vec_get32 m lvls i;
+        let curr := levels_base m self x;
+        let curr_k := levels_offset m self x;
+        let r := match decide_bool (curr = prev) with
+          | true -> result
+          | false -> levels_normalize_acc m self result prev (k + prev_k);
+        levels_normalize_join m self lvls k (i + 1) curr curr_k r
+      )
+  )
+
+// case L_MAX of normalize_core (level.cpp:459-497)
+let levels_normalize_max : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self u k -> (
+    let top := stack_top m;
+    let lvls := stack_alloc m vec_sizeof;
+    vec_ctor m lvls;
+    let e := vec_at m (self + levels_v) lent_sizeof u;
+    let a := ld32 m (e + lent_a);
+    let b := ld32 m (e + lent_b);
+    levels_max_args m self a false lvls;
+    levels_max_args m self b false lvls;
+    let d := vec_data m lvls;
+    let n := vec_len m lvls;
+    levels_sort m self d n;
+    // the first level that is not an explicit numeral
+    let first := levels_first_nonzero m self lvls 0;
+    let subsumed := match first with
+      | 0 -> false
+      | _ -> (
+        let x := vec_get32 m lvls (first - 1);
+        let mx := levels_offset m self x;
+        levels_subsumed m self lvls mx first
+      );
+    let i := match subsumed with
+      | true -> first
+      | false -> match first with
+        | 0 -> u32 0
+        | _ -> first - 1;
+    let y := vec_get32 m lvls i;
+    let prev := levels_base m self y;
+    let prev_k := levels_offset m self y;
+    let zero_ := ld32 m (self + levels_zero);
+    let result := levels_normalize_join m self lvls k (i + 1) prev prev_k zero_;
+    vec_dtor m lvls;
+    stack_release m top;
+    result
+  )
+
+// the imax part of normalize_core (level.cpp:498-509)
+let levels_normalize_imax : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self u k -> (
+    let e := vec_at m (self + levels_v) lent_sizeof u;
+    let l1 := ld32 m (e + lent_a);
+    let l2 := ld32 m (e + lent_b);
+    let nz := levels_is_not_zero m self l2;
+    match nz with
+      | true -> (
+        let mx := levels_mk m self l_max l1 l2;
+        let n := levels_normalize m self mx;
+        levels_add_offset m self n k
+      )
+      | false -> (
+        let n1 := levels_normalize m self l1;
+        let n2 := levels_normalize m self l2;
+        let zero_ := ld32 m (self + levels_zero);
+        let one_ := ld32 m (self + levels_one);
+        let r := match decide_bool (n2 = zero_) with
+          | true -> zero_
+          | false -> match decide_bool (n1 = zero_) with
+            | true -> n2
+            | false -> match decide_bool (n1 = one_) with
+              | true -> n2
+              | false -> match decide_bool (n1 = n2) with
+                | true -> n1
+                | false -> levels_mk m self l_imax n1 n2;
+        levels_add_offset m self r k
+      )
+  )
+
+// Lv Levels::normalize_core(Lv l)  (level.cpp:452)
+let {pub} levels_normalize_core : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let u := levels_base m self l;
+    let uk := levels_kind m self u;
+    match (decide_bool (uk = l_zero)) ∨ (decide_bool (uk = l_param)) with
+      | true -> l                                 // already normalized
+      | false -> (
+        let k := levels_offset m self l;
+        match decide_bool (uk = l_max) with
+          | true -> levels_normalize_max m self u k
+          | false -> levels_normalize_imax m self u k
+      )
+  )
+
+// ---- std::vector<T>
+//
+// The 24 bytes of libstdc++: begin (+0), end (+8), end of the storage (+16).
+// An empty one is all zeros. esize is sizeof(T). The elements are moved as
+// bytes, which is right for u32, CVar and CEntry (they only point away from
+// themselves).
+
+let stdvec_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v -> (
+    st64 m v 0;
+    st64 m (v + 8) 0;
+    st64 m (v + 16) 0
+  )
+
+// The destructor, for elements that have none.
+let stdvec_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let d := ld64 m v;
+    xfree m d
+  )
+
+let stdvec_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v esize -> (
+    let b := ld64 m v;
+    let e := ld64 m (v + 8);
+    div64 (e - b) esize
+  )
+
+// &v[i]
+let stdvec_at : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v esize i -> (
+    let b := ld64 m v;
+    b + i * esize
+  )
+
+// v.clear(), for elements without a destructor
+let stdvec_clear : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let b := ld64 m v;
+    st64 m (v + 8) b
+  )
+
+// room for `want` elements in all
+let stdvec_reserve : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v esize want -> (
+    let b := ld64 m v;
+    let e := ld64 m (v + 8);
+    let c := ld64 m (v + 16);
+    let cap := div64 (c - b) esize;
+    match cap < want with
+      | false -> ()
+      | true -> (
+        let twice := cap * 2;
+        let newcap := match twice < want with
+          | true -> want
+          | false -> twice;
+        let nb := xrealloc m b (c - b) (newcap * esize);
+        st64 m v nb;
+        st64 m (v + 8) (nb + (e - b));
+        st64 m (v + 16) (nb + newcap * esize)
+      )
+  )
+
+// v.push_back of the esize bytes at p, which is not in v
+let stdvec_push : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v esize p -> (
+    let n := stdvec_size m v esize;
+    stdvec_reserve m v esize (n + 1);
+    let e := ld64 m (v + 8);
+    memcpy m e p esize;
+    st64 m (v + 8) (e + esize)
+  )
+
+// v.insert(v.begin() + i, *p); p is not in v
+let stdvec_insert : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v esize i p -> (
+    let n := stdvec_size m v esize;
+    stdvec_reserve m v esize (n + 1);
+    let b := ld64 m v;
+    let at := b + i * esize;
+    memmove m (at + esize) at ((n - i) * esize);
+    memcpy m at p esize;
+    st64 m (v + 8) (b + (n + 1) * esize)
+  )
+
+// dst = src, for elements that are plain bytes
+let stdvec_assign : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m dst src esize -> match decide_bool (dst = src) with
+    | true -> ()
+    | false -> (
+      let n := stdvec_size m src esize;
+      stdvec_clear m dst;
+      stdvec_reserve m dst esize n;
+      let s := ld64 m src;
+      let d := ld64 m dst;
+      (match n with
+        | 0 -> ()
+        | _ -> memcpy m d s (n * esize));
+      st64 m (dst + 8) (d + n * esize)
+    )
+
+// std::vector<CEntry>: m.insert(m.begin() + i, *e). A copy of e goes in; e stays the caller's.
+let centry_vec_insert : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v i e -> (
+    let top := stack_top m;
+    let copy := stack_alloc m centry_sizeof;
+    centry_ctor m copy;
+    let _ := centry_assign m copy e;
+    stdvec_insert m v centry_sizeof i copy;
+    stack_release m top
+  )
+
+// the destructor of a std::vector<CEntry>
+let centry_vec_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let n := stdvec_size m v centry_sizeof;
+    centry_vec_dtor_from m v n 0;
+    stdvec_dtor m v
+  )
+
+let centry_vec_dtor_from : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let at := stdvec_at m v centry_sizeof i;
+      centry_dtor m at;
+      centry_vec_dtor_from m v n (i + 1)
+    )
+
+// void CNode::CNode()  (level.cpp:514)
+let {pub} cnode_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    st64 m (self + cnode_cst) 0;
+    stdvec_ctor m (self + cnode_vars)
+  )
+
+// void CNode::~CNode()  (level.cpp:514)
+let {pub} cnode_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> stdvec_dtor m (self + cnode_vars)
+
+// bool CNode::empty()  (level.cpp:517)
+let {pub} cnode_empty : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let cst := ld64 m (self + cnode_cst);
+    match cst with
+      | 0 -> (
+        let b := ld64 m (self + cnode_vars);
+        let e := ld64 m (self + cnode_vars + 8);
+        decide_bool (b = e)
+      )
+      | _ -> false
+  )
+
+// void CEntry::CEntry()  (level.cpp:519)
+let {pub} centry_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    stdvec_ctor m (self + centry_path);
+    cnode_ctor m (self + centry_node)
+  )
+
+// CEntry* CEntry::operator=(CEntry*)  (level.cpp:519)
+let {pub} centry_assign : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self other -> (
+    stdvec_assign m (self + centry_path) (other + centry_path) 4;
+    let cst := ld64 m (other + centry_node + cnode_cst);
+    st64 m (self + centry_node + cnode_cst) cst;
+    stdvec_assign m (self + centry_node + cnode_vars) (other + centry_node + cnode_vars) cvar_sizeof;
+    self
+  )
+
+// void CEntry::~CEntry()  (level.cpp:519)
+let {pub} centry_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    cnode_dtor m (self + centry_node);
+    stdvec_dtor m (self + centry_path)
+  )
+
+// void Canon::~Canon()  (level.cpp:524)
+let {pub} canon_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    stdvec_dtor m (self + canon_lefts);
+    centry_vec_dtor m (self + canon_m)
+  )
+
+// void Canon::Canon(const Levels* l)  (level.cpp:529)
+let {pub} canon_ctor : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    st64 m (self + canon_l) l;
+    let names := ld64 m (l + levels_names);
+    st64 m (self + canon_n) names;
+    stdvec_ctor m (self + canon_m);
+    stdvec_ctor m (self + canon_lefts)
+  )
+
+// the loop of cmp_path, level.cpp:533-536
+let canon_cmp_path_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m self a b n i -> match i < n with
+    | false -> 0
+    | true -> (
+      let ad := ld64 m a;
+      let bd := ld64 m b;
+      let x := ld32 m (ad + i * 4);
+      let y := ld32 m (bd + i * 4);
+      let names := ld64 m (self + canon_n);
+      let c := names_cmp m names x y;
+      match c with
+        | 0 -> canon_cmp_path_from m self a b n (i + 1)
+        | _ -> c
+    )
+
+// int Canon::cmp_path(const std::vector<unsigned int, std::allocator<unsigned int> >* a, const std::vector<unsigned int, std::allocator<unsigned int> >* b)  (level.cpp:531)
+let {pub} canon_cmp_path : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m self a b -> (
+    let an := stdvec_size m a 4;
+    let bn := stdvec_size m b 4;
+    let n := match an < bn with
+      | true -> an
+      | false -> bn;
+    let c := canon_cmp_path_from m self a b n 0;
+    match c with
+      | 0 -> (match an < bn with
+        | true -> 0 - 1
+        | false -> match bn < an with
+          | true -> 1
+          | false -> 0)
+      | _ -> c
+  )
+
+// the loop of find, level.cpp:543-549
+let canon_find_in : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self path found lo hi -> match lo < hi with
+    | false -> (
+      stb m found false;
+      lo
+    )
+    | true -> (
+      let mid := (lo + hi) >> 1;
+      let e := stdvec_at m (self + canon_m) centry_sizeof mid;
+      let c := canon_cmp_path m self (e + centry_path) path;
+      match c with
+        | 0 -> (
+          stb m found true;
+          mid
+        )
+        | _ -> match c < 0 with
+          | true -> canon_find_in m self path found (mid + 1) hi
+          | false -> canon_find_in m self path found lo mid
+    )
+
+// size_t Canon::find(const std::vector<unsigned int, std::allocator<unsigned int> >* path, bool* found)  (level.cpp:540)
+let {pub} canon_find : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self path found -> (
+    let hi := stdvec_size m (self + canon_m) centry_sizeof;
+    canon_find_in m self path found 0 hi
+  )
+
+// the loop of subset, level.cpp:555-561
+let canon_subset_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self xs ys i j -> (
+    let xn := stdvec_size m xs 4;
+    match i < xn with
+      | false -> true
+      | true -> (
+        let yn := stdvec_size m ys 4;
+        match decide_bool (j = yn) with
+          | true -> false
+          | false -> (
+            let xd := ld64 m xs;
+            let yd := ld64 m ys;
+            let x := ld32 m (xd + i * 4);
+            let y := ld32 m (yd + j * 4);
+            let names := ld64 m (self + canon_n);
+            let c := names_cmp m names x y;
+            match c < 0 with
+              | true -> false
+              | false -> match c with
+                | 0 -> canon_subset_from m self xs ys (i + 1) (j + 1)
+                | _ -> canon_subset_from m self xs ys i (j + 1)
+          )
+      )
+  )
+
+// bool Canon::subset(const std::vector<unsigned int, std::allocator<unsigned int> >* xs, const std::vector<unsigned int, std::allocator<unsigned int> >* ys)  (level.cpp:553)
+let {pub} canon_subset : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self xs ys -> canon_subset_from m self xs ys 0 0
+
+// the first loop of ordered_insert (level.cpp:569-574): where it stops, or NONE (all ones) when var is there
+let canon_ordered_below : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self var path out_ i -> (
+    let pn := stdvec_size m path 4;
+    match i < pn with
+      | false -> i
+      | true -> (
+        let at := stdvec_at m path 4 i;
+        let x := ld32 m at;
+        let names := ld64 m (self + canon_n);
+        let c := names_cmp m names var x;
+        match c with
+          | 0 -> 0xffffffffffffffff
+          | _ -> match c < 0 with
+            | true -> i
+            | false -> (
+              stdvec_push m out_ 4 at;
+              canon_ordered_below m self var path out_ (i + 1)
+            )
+      )
+  )
+
+// for (; i < path.size(); i++) out.push_back(path[i]);
+let canon_ordered_rest : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m path out_ i -> (
+    let pn := stdvec_size m path 4;
+    match i < pn with
+      | false -> ()
+      | true -> (
+        let at := stdvec_at m path 4 i;
+        stdvec_push m out_ 4 at;
+        canon_ordered_rest m path out_ (i + 1)
+      )
+  )
+
+// bool Canon::ordered_insert(u32 var, const std::vector<unsigned int, std::allocator<unsigned int> >* path, std::vector<unsigned int, std::allocator<unsigned int> >* out)  (level.cpp:565)
+let {pub} canon_ordered_insert : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self var path out_ -> (
+    stdvec_clear m out_;
+    let i := canon_ordered_below m self var path out_ 0;
+    match decide_bool (i = 0xffffffffffffffff) with
+      | true -> false
+      | false -> (
+        let top := stack_top m;
+        let x := stack_alloc m 4;
+        st32 m x var;
+        stdvec_push m out_ 4 x;
+        stack_release m top;
+        canon_ordered_rest m path out_ i;
+        true
+      )
+  )
+
+// l.insert(l.begin() + i, CVar{var, k})  (level.cpp:588)
+let canon_add_var_insert : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m l i var k -> (
+    let top := stack_top m;
+    let cv := stack_alloc m cvar_sizeof;
+    st32 m (cv + cvar_var) var;
+    st64 m (cv + cvar_off) k;
+    stdvec_insert m l cvar_sizeof i cv;
+    stack_release m top
+  )
+
+// the loop of add_var_list, level.cpp:580-587
+let canon_add_var_from : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m l names var k i -> (
+    let n := stdvec_size m l cvar_sizeof;
+    match i < n with
+      | false -> canon_add_var_insert m l i var k
+      | true -> (
+        let at := stdvec_at m l cvar_sizeof i;
+        let x := ld32 m (at + cvar_var);
+        let c := names_cmp m names var x;
+        match c < 0 with
+          | true -> canon_add_var_insert m l i var k
+          | false -> match c with
+            | 0 -> (
+              let off := ld64 m (at + cvar_off);
+              match off < k with
+                | true -> st64 m (at + cvar_off) k
+                | false -> ()
+            )
+            | _ -> canon_add_var_from m l names var k (i + 1)
+      )
+  )
+
+// void Canon::add_var_list(std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >* l, const Names* N, u32 var, u64 k)  (level.cpp:578)
+let {pub} canon_add_var_list : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m l names var k -> canon_add_var_from m l names var k 0
+
+// void Canon::add_var(u32 var, u64 k, const std::vector<unsigned int, std::allocator<unsigned int> >* path)  (level.cpp:590)
+let {pub} canon_add_var : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self var k path -> (                        // modify: only if present
+    let top := stack_top m;
+    let f := stack_alloc m 1;
+    let i := canon_find m self path f;
+    let found := ldb m f;
+    (match found with
+      | true -> (
+        let e := stdvec_at m (self + canon_m) centry_sizeof i;
+        let names := ld64 m (self + canon_n);
+        canon_add_var_list m (e + centry_node + cnode_vars) names var k
+      )
+      | false -> ());
+    stack_release m top
+  )
+
+// void Canon::add_node(u32 var, u64 k, const std::vector<unsigned int, std::allocator<unsigned int> >* path)  (level.cpp:595)
+let {pub} canon_add_node : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self var k path -> (
+    let top := stack_top m;
+    let f := stack_alloc m 1;
+    let i := canon_find m self path f;
+    let found := ldb m f;
+    (match found with
+      | false -> (
+        let e := stack_alloc m centry_sizeof;
+        centry_ctor m e;
+        stdvec_assign m (e + centry_path) path 4;
+        let cv := stack_alloc m cvar_sizeof;
+        st32 m (cv + cvar_var) var;
+        st64 m (cv + cvar_off) k;
+        stdvec_push m (e + centry_node + cnode_vars) cvar_sizeof cv;
+        centry_vec_insert m (self + canon_m) i e;
+        centry_dtor m e
+      )
+      | true -> (
+        let at := stdvec_at m (self + canon_m) centry_sizeof i;
+        let names := ld64 m (self + canon_n);
+        canon_add_var_list m (at + centry_node + cnode_vars) names var k
+      ));
+    stack_release m top
+  )
+
+// Port of pluplu's level.cpp (lines 607 to 821).
+
+// ---- std::vector, as libstdc++ lays it out: begin, end, end of storage (24 bytes).
+// The elements used here (u32, CVar, CEntry) may all be moved byte by byte.
+
+let stdvec_begin : u64 := 0
+let stdvec_end : u64 := 8
+let stdvec_cap : u64 := 16
+let stdvec_sizeof : u64 := 24
+
+let stdvec_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let b := ld64 m (v + stdvec_begin);
+    let e := ld64 m (v + stdvec_end);
+    e - b
+  )
+
+// v.size() of a std::vector<u32>
+let stdvec_size32 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let bytes := stdvec_bytes m v;
+    bytes >> 2
+  )
+
+// v.size() of a std::vector<CVar>
+let stdvec_size_cvar : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let bytes := stdvec_bytes m v;
+    bytes >> 4
+  )
+
+// v.size() of a std::vector<CEntry>
+let stdvec_size_centry : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let bytes := stdvec_bytes m v;
+    div64 bytes centry_sizeof
+  )
+
+// Room for one more element of esize bytes at the end; its address.
+let stdvec_new : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m v esize -> (
+    let e := ld64 m (v + stdvec_end);
+    let cap := ld64 m (v + stdvec_cap);
+    (match decide_bool (e = cap) with
+      | true -> stdvec_grow m v esize
+      | false -> ());
+    let at := ld64 m (v + stdvec_end);
+    st64 m (v + stdvec_end) (at + esize);
+    at
+  )
+
+// twice the elements, at least one
+let stdvec_grow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v esize -> (
+    let bytes := stdvec_bytes m v;
+    let more := match bytes with
+      | 0 -> esize
+      | _ -> bytes;
+    let nb := xmalloc m (bytes + more);
+    let b := ld64 m (v + stdvec_begin);
+    memcpy m nb b bytes;
+    xfree m b;
+    st64 m (v + stdvec_begin) nb;
+    st64 m (v + stdvec_end) (nb + bytes);
+    st64 m (v + stdvec_cap) (nb + bytes + more)
+  )
+
+// dst = src, for elements that are plain bytes
+let stdvec_assign_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m dst src -> (
+    let bytes := stdvec_bytes m src;
+    let db := ld64 m (dst + stdvec_begin);
+    let dc := ld64 m (dst + stdvec_cap);
+    (match (dc - db) < bytes with
+      | true -> (
+        let nb := xmalloc m bytes;
+        xfree m db;
+        st64 m (dst + stdvec_begin) nb;
+        st64 m (dst + stdvec_cap) (nb + bytes)
+      )
+      | false -> ());
+    let b := ld64 m (dst + stdvec_begin);
+    let sb := ld64 m (src + stdvec_begin);
+    memcpy m b sb bytes;
+    st64 m (dst + stdvec_end) (b + bytes)
+  )
+
+// CNode(const CNode&)
+let cnode_copy_ctor : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    cnode_ctor m self;
+    let cst := ld64 m (o + cnode_cst);
+    st64 m (self + cnode_cst) cst;
+    stdvec_assign_bytes m (self + cnode_vars) (o + cnode_vars)
+  )
+
+// CNode::operator=(const CNode&)
+let cnode_assign : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    let cst := ld64 m (o + cnode_cst);
+    st64 m (self + cnode_cst) cst;
+    stdvec_assign_bytes m (self + cnode_vars) (o + cnode_vars)
+  )
+
+// CNode(CNode&&): o is left with no vars.
+let cnode_move_ctor : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    memcpy m self o cnode_sizeof;
+    stdvec_ctor m (o + cnode_vars)
+  )
+
+// CEntry(const CEntry&)
+let centry_copy_ctor : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    centry_ctor m self;
+    stdvec_assign_bytes m (self + centry_path) (o + centry_path);
+    cnode_assign m (self + centry_node) (o + centry_node)
+  )
+
+// canon.m.insert(canon.m.begin() + i, e)
+let centries_insert : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v i e -> (
+    let _ := stdvec_new m v centry_sizeof;
+    let b := ld64 m (v + stdvec_begin);
+    let fin := ld64 m (v + stdvec_end);
+    let at := b + i * centry_sizeof;
+    memmove m (at + centry_sizeof) at (fin - centry_sizeof - at);
+    centry_copy_ctor m at e
+  )
+
+// canon.m.erase(canon.m.begin() + i)
+let centries_erase : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v i -> (
+    let b := ld64 m (v + stdvec_begin);
+    let fin := ld64 m (v + stdvec_end);
+    let at := b + i * centry_sizeof;
+    centry_dtor m at;
+    memmove m at (at + centry_sizeof) (fin - centry_sizeof - at);
+    st64 m (v + stdvec_end) (fin - centry_sizeof)
+  )
+
+// std::vector<CEntry> orig = m;  into dst, which is constructed here
+let centries_copy_ctor : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m dst src -> (
+    stdvec_ctor m dst;
+    let n := stdvec_size_centry m src;
+    match n with
+      | 0 -> ()
+      | _ -> (
+        let nb := xmalloc m (n * centry_sizeof);
+        st64 m (dst + stdvec_begin) nb;
+        st64 m (dst + stdvec_end) (nb + n * centry_sizeof);
+        st64 m (dst + stdvec_cap) (nb + n * centry_sizeof);
+        let sb := ld64 m (src + stdvec_begin);
+        centries_copy_from m nb sb n 0
+      )
+  )
+
+let centries_copy_from : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n i -> match i < n with
+    | false -> ()
+    | true -> (
+      centry_copy_ctor m (d + i * centry_sizeof) (s + i * centry_sizeof);
+      centries_copy_from m d s n (i + 1)
+    )
+
+// the destructor of a std::vector<CEntry>
+let centries_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v -> (
+    let b := ld64 m (v + stdvec_begin);
+    let fin := ld64 m (v + stdvec_end);
+    centries_dtor_from m b fin;
+    stdvec_dtor m v
+  )
+
+let centries_dtor_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p fin -> match p < fin with
+    | false -> ()
+    | true -> (
+      centry_dtor m p;
+      centries_dtor_from m (p + centry_sizeof) fin
+    )
+
+// &canon.m[i]
+let canon_entry : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self i -> (
+    let b := ld64 m (self + canon_m + stdvec_begin);
+    b + i * centry_sizeof
+  )
+
+// void Canon::add_const(u64 k, const std::vector<unsigned int, std::allocator<unsigned int> >* path)  (level.cpp:607)
+let {pub} canon_add_const : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self k path -> (
+    let skip := match k with
+      | 0 -> true
+      | 1 -> (
+        let len := stdvec_size32 m path;
+        match len with
+          | 0 -> false
+          | _ -> true
+      )
+      | _ -> false;
+    match skip with
+      | true -> ()
+      | false -> (
+        let top := stack_top m;
+        let f := stack_alloc m 1;
+        let i := canon_find m self path f;
+        let found := ldb m f;
+        (match found with
+          | false -> (
+            let e := stack_alloc m centry_sizeof;
+            centry_ctor m e;
+            stdvec_assign_bytes m (e + centry_path) path;
+            st64 m (e + centry_node + cnode_cst) k;
+            centries_insert m (self + canon_m) i e;
+            centry_dtor m e
+          )
+          | true -> (
+            let at := canon_entry m self i;
+            let cst := ld64 m (at + centry_node + cnode_cst);
+            match cst < k with
+              | true -> st64 m (at + centry_node + cnode_cst) k
+              | false -> ()
+          ));
+        stack_release m top
+      )
+  )
+
+// the loop of aux_lefts (level.cpp:626); lefts may move while aux runs
+let canon_aux_lefts_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self i fin path k -> match i < fin with
+    | false -> ()
+    | true -> (
+      let d := ld64 m (self + canon_lefts + stdvec_begin);
+      let l := ld32 m (d + i * 4);
+      canon_aux m self l path k;
+      canon_aux_lefts_from m self (i + 1) fin path k
+    )
+
+// void Canon::aux_lefts(size_t from, const std::vector<unsigned int, std::allocator<unsigned int> >* path, u64 k)  (level.cpp:626)
+let {pub} canon_aux_lefts : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self from path k -> (
+    let fin := stdvec_size32 m (self + canon_lefts);
+    canon_aux_lefts_from m self from fin path k
+  )
+
+// the default case of aux_imax (level.cpp:645)
+let canon_aux_imax_param : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self from var_ path k -> (
+    let top := stack_top m;
+    let p2 := stack_alloc m stdvec_sizeof;
+    stdvec_ctor m p2;
+    let inserted := canon_ordered_insert m self var_ path p2;
+    (match inserted with
+      | true -> (
+        canon_add_const m self k path;
+        canon_add_node m self var_ k p2;
+        canon_aux_lefts m self from p2 k
+      )
+      | false -> (
+        (match k with
+          | 0 -> ()
+          | _ -> canon_add_var m self var_ k path);
+        canon_aux_lefts m self from path k
+      ));
+    stdvec_dtor m p2;
+    stack_release m top
+  )
+
+// void Canon::aux_imax(size_t from, Lv r, const std::vector<unsigned int, std::allocator<unsigned int> >* path, u64 k)  (level.cpp:630)
+let {pub} canon_aux_imax : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self from r path k -> (
+    stack_enter m;
+    let levels := ld64 m (self + canon_l);
+    let e := vec_at m (levels + levels_v) lent_sizeof r;
+    let kind := ld32 m (e + lent_kind);
+    let a := ld32 m (e + lent_a);
+    let b := ld32 m (e + lent_b);
+    (match kind with
+      | 0 -> canon_add_const m self k path                  // L_ZERO
+      | 1 -> (                                              // L_SUCC
+        canon_aux_lefts m self from path k;
+        canon_aux m self a path (k + 1)
+      )
+      | 2 -> (                                              // L_MAX
+        canon_aux_imax m self from a path k;
+        canon_aux_imax m self from b path k
+      )
+      | 3 -> (                                              // L_IMAX
+        let at := stdvec_new m (self + canon_lefts) 4;
+        st32 m at a;
+        canon_aux_imax m self from b path k;
+        let fin := ld64 m (self + canon_lefts + stdvec_end);
+        st64 m (self + canon_lefts + stdvec_end) (fin - 4)
+      )
+      | _ -> canon_aux_imax_param m self from a path k);
+    stack_leave m
+  )
+
+// the body of aux (level.cpp:663) after CHECK_STACK; the loop over succ is the first arm
+let canon_aux_go : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self l path k -> (
+    let levels := ld64 m (self + canon_l);
+    let e := vec_at m (levels + levels_v) lent_sizeof l;
+    let kind := ld32 m (e + lent_kind);
+    let a := ld32 m (e + lent_a);
+    let b := ld32 m (e + lent_b);
+    match kind with
+      | 1 -> canon_aux_go m self a path (k + 1)             // L_SUCC
+      | 0 -> canon_add_const m self k path                  // L_ZERO
+      | 2 -> (                                              // L_MAX
+        canon_aux m self a path k;
+        canon_aux m self b path k
+      )
+      | 3 -> (                                              // L_IMAX
+        let at := stdvec_new m (self + canon_lefts) 4;
+        st32 m at a;
+        let size := stdvec_size32 m (self + canon_lefts);
+        canon_aux_imax m self (size - 1) b path k;
+        let fin := ld64 m (self + canon_lefts + stdvec_end);
+        st64 m (self + canon_lefts + stdvec_end) (fin - 4)
+      )
+      | _ -> canon_aux_param m self a path k
+  )
+
+// the default case of aux (level.cpp:681)
+let canon_aux_param : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self var_ path k -> (
+    let top := stack_top m;
+    let p2 := stack_alloc m stdvec_sizeof;
+    stdvec_ctor m p2;
+    let inserted := canon_ordered_insert m self var_ path p2;
+    (match inserted with
+      | true -> (
+        canon_add_const m self k path;
+        canon_add_node m self var_ k p2
+      )
+      | false -> (
+        match k with
+          | 0 -> ()
+          | _ -> canon_add_var m self var_ k path
+      ));
+    stdvec_dtor m p2;
+    stack_release m top
+  )
+
+// void Canon::aux(Lv l, const std::vector<unsigned int, std::allocator<unsigned int> >* path, u64 k)  (level.cpp:663)
+let {pub} canon_aux : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self l path k -> (
+    stack_enter m;
+    canon_aux_go m self l path k;
+    stack_leave m
+  )
+
+// out.push_back(x) for a CVar
+let cvars_push : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m v x -> (
+    let at := stdvec_new m v cvar_sizeof;
+    memcpy m at x cvar_sizeof
+  )
+
+// for (; i < xs.size(); i++) out.push_back(xs[i]);
+let cvars_push_rest : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m xs out_ i -> (
+    let size := stdvec_size_cvar m xs;
+    match i < size with
+      | false -> ()
+      | true -> (
+        let b := ld64 m (xs + stdvec_begin);
+        cvars_push m out_ (b + i * cvar_sizeof);
+        cvars_push_rest m xs out_ (i + 1)
+      )
+  )
+
+// the merge loop of subsume_vars (level.cpp:698)
+let canon_subsume_vars_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m names xs ys out_ i j -> (
+    let nx := stdvec_size_cvar m xs;
+    match i < nx with
+      | false -> ()
+      | true -> (
+        let ny := stdvec_size_cvar m ys;
+        match decide_bool (j = ny) with
+          | true -> cvars_push_rest m xs out_ i
+          | false -> (
+            let xb := ld64 m (xs + stdvec_begin);
+            let yb := ld64 m (ys + stdvec_begin);
+            let x := xb + i * cvar_sizeof;
+            let y := yb + j * cvar_sizeof;
+            let xv := ld32 m (x + cvar_var);
+            let yv := ld32 m (y + cvar_var);
+            let c := names_cmp m names xv yv;
+            match c < 0 with
+              | true -> (
+                cvars_push m out_ x;
+                canon_subsume_vars_from m names xs ys out_ (i + 1) j
+              )
+              | false -> match c with
+                | 0 -> (
+                  let xo := ld64 m (x + cvar_off);
+                  let yo := ld64 m (y + cvar_off);
+                  (match xo ≤ yo with
+                    | true -> ()
+                    | false -> cvars_push m out_ x);
+                  canon_subsume_vars_from m names xs ys out_ (i + 1) (j + 1)
+                )
+                | _ -> canon_subsume_vars_from m names xs ys out_ i (j + 1)
+          )
+      )
+  )
+
+// std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> > Canon::subsume_vars(const Names* N, const std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >* xs, const std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >* ys)  (level.cpp:694)
+// ret is where the result goes, a std::vector<(anonymous namespace)::CVar, std::allocator<(anonymous namespace)::CVar> >
+let {pub} canon_subsume_vars : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m names xs ys ret -> (
+    stdvec_ctor m ret;
+    canon_subsume_vars_from m names xs ys ret 0 0
+  )
+
+// for (const CVar& x : n2.vars) if (x.off > mx) mx = x.off;
+let canon_subsume_by_max : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m p fin mx -> match p < fin with
+    | false -> mx
+    | true -> (
+      let off := ld64 m (p + cvar_off);
+      let next_mx := match mx < off with
+        | true -> off
+        | false -> mx;
+      canon_subsume_by_max m (p + cvar_sizeof) fin next_mx
+    )
+
+// CNode Canon::subsume_by(const Names* N, bool same, CNode n1, const CNode* n2)  (level.cpp:717)
+// n1 is the address of a CNode (passed by value in C++)
+// ret is where the result goes, a CNode
+let {pub} canon_subsume_by : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m names same n1 n2 ret -> (
+    let xs := ld64 m (n2 + cnode_vars + stdvec_begin);
+    let fin := ld64 m (n2 + cnode_vars + stdvec_end);
+    let mx := canon_subsume_by_max m xs fin 0;
+    let cst1 := ld64 m (n1 + cnode_cst);
+    let cst2 := ld64 m (n2 + cnode_cst);
+    let empty2 := decide_bool (xs = fin);
+    let keep := match cst1 with
+      | 0 -> true
+      | _ -> (
+        let above := match same with
+          | true -> true
+          | false -> cst2 < cst1;
+        match above with
+          | false -> false
+          | true -> match empty2 with
+            | true -> true
+            | false -> (mx + 1) < cst1
+      );
+    (match keep with
+      | true -> ()
+      | false -> st64 m (n1 + cnode_cst) 0);
+    let done := match same with
+      | true -> true
+      | false -> empty2;
+    match done with
+      | true -> cnode_move_ctor m ret n1
+      | false -> (
+        let top := stack_top m;
+        let vars := stack_alloc m stdvec_sizeof;
+        canon_subsume_vars m names (n1 + cnode_vars) (n2 + cnode_vars) vars;
+        // move assignment
+        stdvec_dtor m (n1 + cnode_vars);
+        memcpy m (n1 + cnode_vars) vars stdvec_sizeof;
+        stack_release m top;
+        cnode_move_ctor m ret n1
+      )
+  )
+
+// n = subsume_by(N, same, n, n2);  the argument is a copy of n, the result is moved into n
+let cnode_subsume_step : mut ram -> u64 -> bool -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m names same n n2 -> (
+    let top := stack_top m;
+    let arg := stack_alloc m cnode_sizeof;
+    cnode_copy_ctor m arg n;
+    let got := stack_alloc m cnode_sizeof;
+    canon_subsume_by m names same arg n2 got;
+    cnode_dtor m arg;
+    // move assignment
+    cnode_dtor m n;
+    memcpy m n got cnode_sizeof;
+    stack_release m top
+  )
+
+// the loop of minimize (level.cpp:728)
+let canon_minimize_from : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self p1 n1 e fin -> match e < fin with
+    | false -> ()
+    | true -> (
+      let is_sub := canon_subset m self (e + centry_path) p1;
+      (match is_sub with
+        | true -> (
+          let size1 := stdvec_size32 m p1;
+          let size2 := stdvec_size32 m (e + centry_path);
+          let names := ld64 m (self + canon_n);
+          cnode_subsume_step m names (decide_bool (size1 = size2)) n1 (e + centry_node)
+        )
+        | false -> ());
+      canon_minimize_from m self p1 n1 (e + centry_sizeof) fin
+    )
+
+// CNode Canon::minimize(const std::vector<unsigned int, std::allocator<unsigned int> >* p1, CNode n1)  (level.cpp:727)
+// n1 is the address of a CNode (passed by value in C++)
+// ret is where the result goes, a CNode
+let {pub} canon_minimize : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self p1 n1 ret -> (
+    let b := ld64 m (self + canon_m + stdvec_begin);
+    let fin := ld64 m (self + canon_m + stdvec_end);
+    canon_minimize_from m self p1 n1 b fin;
+    cnode_move_ctor m ret n1
+  )
+
+// the body of the loop of subsumption (level.cpp:735), for one entry e of orig
+let canon_subsumption_one : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self e -> (
+    let top := stack_top m;
+    let arg := stack_alloc m cnode_sizeof;
+    cnode_copy_ctor m arg (e + centry_node);
+    let n := stack_alloc m cnode_sizeof;
+    canon_minimize m self (e + centry_path) arg n;
+    cnode_dtor m arg;
+    let f := stack_alloc m 1;
+    let i := canon_find m self (e + centry_path) f;
+    let empty := cnode_empty m n;
+    let found := ldb m f;
+    (match empty with
+      | true -> (
+        match found with
+          | true -> centries_erase m (self + canon_m) i
+          | false -> ()
+      )
+      | false -> match found with
+        | true -> (
+          let at := canon_entry m self i;
+          cnode_assign m (at + centry_node) n
+        )
+        | false -> (
+          let ne := stack_alloc m centry_sizeof;
+          centry_ctor m ne;
+          stdvec_assign_bytes m (ne + centry_path) (e + centry_path);
+          cnode_assign m (ne + centry_node) n;
+          centries_insert m (self + canon_m) i ne;
+          centry_dtor m ne
+        ));
+    cnode_dtor m n;
+    stack_release m top
+  )
+
+let canon_subsumption_from : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self e fin -> match e < fin with
+    | false -> ()
+    | true -> (
+      canon_subsumption_one m self e;
+      canon_subsumption_from m self (e + centry_sizeof) fin
+    )
+
+// void Canon::subsumption()  (level.cpp:733)
+let {pub} canon_subsumption : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let top := stack_top m;
+    let orig := stack_alloc m stdvec_sizeof;
+    centries_copy_ctor m orig (self + canon_m);
+    let b := ld64 m (orig + stdvec_begin);
+    let fin := ld64 m (orig + stdvec_end);
+    canon_subsumption_from m self b fin;
+    centries_dtor m orig;
+    stack_release m top
+  )
+
+// void Canon::normalize(Lv l)  (level.cpp:751)
+let {pub} canon_normalize : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self l -> (
+    let top := stack_top m;
+    let path := stack_alloc m stdvec_sizeof;
+    stdvec_ctor m path;
+    canon_aux m self l path 0;
+    canon_subsumption m self;
+    stdvec_dtor m path;
+    stack_release m top
+  )
+
+// a.path != b.path, turned around: the same size and the same elements
+let canon_equals_path : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a b -> (
+    let na := stdvec_size32 m a;
+    let nb := stdvec_size32 m b;
+    match decide_bool (na = nb) with
+      | false -> false
+      | true -> (
+        let da := ld64 m (a + stdvec_begin);
+        let db := ld64 m (b + stdvec_begin);
+        let c := memcmp m da db (na * 4);
+        decide_bool (c = 0)
+      )
+  )
+
+// the loop over the vars of equals (level.cpp:764)
+let canon_equals_vars : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a b n j -> match j < n with
+    | false -> true
+    | true -> (
+      let x := a + j * cvar_sizeof;
+      let y := b + j * cvar_sizeof;
+      let xv := ld32 m (x + cvar_var);
+      let yv := ld32 m (y + cvar_var);
+      match decide_bool (xv = yv) with
+        | false -> false
+        | true -> (
+          let xo := ld64 m (x + cvar_off);
+          let yo := ld64 m (y + cvar_off);
+          match decide_bool (xo = yo) with
+            | false -> false
+            | true -> canon_equals_vars m a b n (j + 1)
+        )
+    )
+
+// the loop of equals (level.cpp:758)
+let canon_equals_from : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self o n i -> match i < n with
+    | false -> true
+    | true -> (
+      let a := canon_entry m self i;
+      let b := canon_entry m o i;
+      let same_path := canon_equals_path m (a + centry_path) (b + centry_path);
+      match same_path with
+        | false -> false
+        | true -> (
+          let ac := ld64 m (a + centry_node + cnode_cst);
+          let bc := ld64 m (b + centry_node + cnode_cst);
+          let av := stdvec_size_cvar m (a + centry_node + cnode_vars);
+          let bv := stdvec_size_cvar m (b + centry_node + cnode_vars);
+          match decide_bool ((ac = bc) ∧ (av = bv)) with
+            | false -> false
+            | true -> (
+              let ad := ld64 m (a + centry_node + cnode_vars + stdvec_begin);
+              let bd := ld64 m (b + centry_node + cnode_vars + stdvec_begin);
+              let vars := canon_equals_vars m ad bd av 0;
+              match vars with
+                | false -> false
+                | true -> canon_equals_from m self o n (i + 1)
+            )
+        )
+    )
+
+// bool Canon::equals(const Canon* o)  (level.cpp:756)
+let {pub} canon_equals : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    let n := stdvec_size_centry m (self + canon_m);
+    let on := stdvec_size_centry m (o + canon_m);
+    match decide_bool (n = on) with
+      | false -> false
+      | true -> canon_equals_from m self o n 0
+  )
+
+// the inner loop of le (level.cpp:776): true when n became empty
+let canon_le_inner : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self e n f fin -> match f < fin with
+    | false -> false
+    | true -> (
+      let is_sub := canon_subset m self (f + centry_path) (e + centry_path);
+      let empty := match is_sub with
+        | false -> false
+        | true -> (
+          let names := ld64 m (self + canon_n);
+          cnode_subsume_step m names false n (f + centry_node);
+          cnode_empty m n
+        );
+      match empty with
+        | true -> true
+        | false -> canon_le_inner m self e n (f + centry_sizeof) fin
+    )
+
+// the outer loop of le (level.cpp:773)
+let canon_le_from : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self o e fin -> match e < fin with
+    | false -> true
+    | true -> (
+      let top := stack_top m;
+      let n := stack_alloc m cnode_sizeof;
+      cnode_copy_ctor m n (e + centry_node);
+      let fb := ld64 m (o + canon_m + stdvec_begin);
+      let fe := ld64 m (o + canon_m + stdvec_end);
+      let done := canon_le_inner m self e n fb fe;
+      cnode_dtor m n;
+      stack_release m top;
+      match done with
+        | false -> false
+        | true -> canon_le_from m self o (e + centry_sizeof) fin
+    )
+
+// bool Canon::le(const Canon* o)  (level.cpp:771)
+let {pub} canon_le : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self o -> (
+    let b := ld64 m (self + canon_m + stdvec_begin);
+    let fin := ld64 m (self + canon_m + stdvec_end);
+    canon_le_from m self o b fin
+  )
+
+// is_equiv when the answer is not at hand (level.cpp:796)
+let levels_is_equiv_canon : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self an bn known -> (
+    let top := stack_top m;
+    let ca := stack_alloc m canon_sizeof;
+    canon_ctor m ca self;
+    let cb := stack_alloc m canon_sizeof;
+    canon_ctor m cb self;
+    canon_normalize m ca an;
+    canon_normalize m cb bn;
+    let same := canon_equals m ca cb;
+    let bit := match same with
+      | true -> u32 1
+      | false -> u32 0;
+    st32 m (known + levelsanswer_a) an;
+    st32 m (known + levelsanswer_b) ((bn << 1) | bit);
+    canon_dtor m cb;
+    canon_dtor m ca;
+    stack_release m top;
+    same
+  )
+
+// bool Levels::is_equiv(Lv a, Lv b)  (level.cpp:789)
+let {pub} levels_is_equiv : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b -> match decide_bool (a = b) with
+    | true -> true
+    | false -> (
+      let an := levels_normalize m self a;
+      let bn := levels_normalize m self b;
+      match decide_bool (an = bn) with
+        | true -> true
+        | false -> (
+          let h := ((u64 an << 32) | u64 bn) * 0x9E3779B97F4A7C15;
+          let known := self + levels_answers + (h >> 56) * levelsanswer_sizeof;
+          let ka := ld32 m (known + levelsanswer_a);
+          let kb := ld32 m (known + levelsanswer_b);
+          let hit := match decide_bool (ka = an) with
+            | false -> false
+            | true -> decide_bool ((kb >> 1) = bn);
+          match hit with
+            | true -> decide_bool ((kb & 1) = 1)
+            | false -> levels_is_equiv_canon m self an bn known
+        )
+    )
+
+// geq_go(u, a) && geq_go(u, b)
+let levels_geq_go_both : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self u a b -> (
+    let first := levels_geq_go m self u a;
+    match first with
+      | false -> false
+      | true -> levels_geq_go m self u b
+  )
+
+// the lambda k of geq_go (level.cpp:809)
+let levels_geq_go_k : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self u w ew_kind ew_a ew_b -> match decide_bool (ew_kind = l_imax) with
+    | true -> levels_geq_go_both m self u ew_a ew_b
+    | false -> (
+      let wb := levels_base m self w;
+      let ub := levels_base m self u;
+      let zero := ld32 m (self + levels_zero);
+      match decide_bool ((ub = wb) ∨ (wb = zero)) with
+        | false -> false
+        | true -> (
+          let ou := levels_offset m self u;
+          let ow := levels_offset m self w;
+          ow ≤ ou
+        )
+    )
+
+// geq_go (level.cpp:813) after CHECK_STACK
+let levels_geq_go_cases : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self u w -> (
+    let eu := vec_at m (self + levels_v) lent_sizeof u;
+    let eu_kind := ld32 m (eu + lent_kind);
+    let eu_a := ld32 m (eu + lent_a);
+    let eu_b := ld32 m (eu + lent_b);
+    let ew := vec_at m (self + levels_v) lent_sizeof w;
+    let ew_kind := ld32 m (ew + lent_kind);
+    let ew_a := ld32 m (ew + lent_a);
+    let ew_b := ld32 m (ew + lent_b);
+    match ew_kind with
+      | 0 -> true                                                   // L_ZERO
+      | 2 -> levels_geq_go_both m self u ew_a ew_b                  // L_MAX
+      | _ -> match eu_kind with
+        | 2 -> (                                                    // L_MAX
+          let x := levels_geq_go m self eu_a w;
+          match x with
+            | true -> true
+            | false -> (
+              let y := levels_geq_go m self eu_b w;
+              match y with
+                | true -> true
+                | false -> levels_geq_go_k m self u w ew_kind ew_a ew_b
+            )
+        )
+        | 3 -> levels_geq_go m self eu_b w                          // L_IMAX
+        | _ -> levels_geq_go_k m self u w ew_kind ew_a ew_b
+  )
+
+// bool Levels::geq_go(Lv u, Lv w)  (level.cpp:804)
+let {pub} levels_geq_go : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self u w -> match decide_bool (u = w) with
+    | true -> true
+    | false -> (
+      let ku := levels_kind m self u;
+      let kw := levels_kind m self w;
+      let both := match decide_bool (ku = l_succ) with
+        | false -> false
+        | true -> decide_bool (kw = l_succ);
+      match both with
+        | true -> (
+          let eu := vec_at m (self + levels_v) lent_sizeof u;
+          let u2 := ld32 m (eu + lent_a);
+          let ew := vec_at m (self + levels_v) lent_sizeof w;
+          let w2 := ld32 m (ew + lent_a);
+          levels_geq_go m self u2 w2
+        )
+        | false -> (
+          stack_enter m;
+          let r := levels_geq_go_cases m self u w;
+          stack_leave m;
+          r
+        )
+    )
+
+// bool Levels::geq(Lv a, Lv b)  (level.cpp:821)
+let {pub} levels_geq : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b -> match decide_bool (a = b) with
+    | true -> true
+    | false -> (
+      // g++ evaluates the arguments of geq_go from the right
+      let nb := levels_normalize m self b;
+      let na := levels_normalize m self a;
+      let go := levels_geq_go m self na nb;
+      match go with
+        | true -> true
+        | false -> (
+          let top := stack_top m;
+          let ca := stack_alloc m canon_sizeof;
+          canon_ctor m ca self;
+          let cb := stack_alloc m canon_sizeof;
+          canon_ctor m cb self;
+          canon_normalize m ca a;
+          canon_normalize m cb b;
+          let r := canon_le m cb ca;
+          canon_dtor m cb;
+          canon_dtor m ca;
+          stack_release m top;
+          r
+        )
+    )

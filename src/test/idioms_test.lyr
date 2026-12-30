@@ -1,0 +1,145 @@
+// The idioms of notes/port-guide.md, each one run.
+let env.package.const_closed.(big)
+let env.package.machine.(
+  bswap32, bswap64, clz32, clz64, ctz32, ctz64, escape, i32_of_u32, i64_of_u64, ld32, lit, memchr,
+  popcount64, ram, ram_new, st32, stack_alloc, stack_release, stack_top, strchr, strcmp, strncmp,
+  u32_of_i32, u64_of_i64,
+)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(println)
+let env.core.mem.(alloc, mut)
+let env.core.num.(i32, u32, u64)
+let env.core.result.(err, ok)
+let env.std.host.(exit, failure, success)
+
+// for (u32 i = 0; i < n; i++) s += a[i];   with the loop of Lyren
+let sum_loop : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m a n -> (
+    let i := mut (u32 0);
+    let s := mut (u64 0);
+    loop () with
+      | () when i < n -> (
+        let x := ld32 m (a + u64 i * 4);
+        s := s + u64 x;
+        i := i + 1;
+        next ()
+      )
+      | _ -> s
+  )
+
+// the same with a function that calls itself
+let sum_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m a n i s -> match i < n with
+    | false -> s
+    | true -> (
+      let x := ld32 m (a + u64 i * 4);
+      sum_from m a n (i + 1) (s + u64 x)
+    )
+
+// for (...) { if (a[i] == key) return i; }  return NONE;      break and continue
+let find_loop : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m a n key -> (
+    let i := mut (u32 0);
+    loop () with
+      | () when i < n -> (
+        let x := ld32 m (a + u64 i * 4);
+        match decide_bool (x = key) with
+          | true -> i
+          | false -> (
+            i := i + 1;
+            next ()
+          )
+      )
+      | _ -> 0xFFFFFFFF
+  )
+
+// two results
+let min_max : mut ram -> u64 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m a n -> (
+    let lo := mut (u32 0xFFFFFFFF);
+    let hi := mut (u32 0);
+    let i := mut (u32 0);
+    loop () with
+      | () when i < n -> (
+        let x := ld32 m (a + u64 i * 4);
+        (match x < lo with
+          | true -> (lo := x;)
+          | false -> ());
+        (match hi < x with
+          | true -> (hi := x;)
+          | false -> ());
+        i := i + 1;
+        next ()
+      )
+      | _ -> (lo, hi)
+  )
+
+// a && f(x) || g(y): the second is only called if the first does not decide
+let both : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m a -> (
+    let x := ld32 m a;
+    match 5 < x with
+      | false -> false
+      | true -> (
+        let y := ld32 m (a + 4);
+        y < 100
+      )
+  )
+
+// signed numbers, and a switch
+let kind : mut ram -> i32 -> u32 / alloc, state, diverge, fail escape :=
+  | _ x -> match x with
+    | 0 -> 10
+    | 1 -> 11
+    | _ -> match x < 0 with
+      | true -> 99
+      | false -> 12
+
+let run : mut ram -> u32 / alloc, state, diverge, log, fail escape :=
+  | m -> (
+    let top := stack_top m;
+    let a := stack_alloc m 40;
+    st32 m a 7;
+    st32 m (a + 4) 3;
+    st32 m (a + 8) 90;
+    st32 m (a + 12) 15;
+    let s1 := sum_loop m a 4;
+    let s2 := sum_from m a 4 0 0;
+    let at := find_loop m a 4 90;
+    let no := find_loop m a 4 91;
+    let (lo, hi) := min_max m a 4;
+    let b := both m a;
+    let k1 := kind m 1;
+    let k2 := kind m (0 - 5);
+    println "${s1} ${s2} ${at} ${no} ${lo} ${hi} ${b} ${k1} ${k2}";
+    let abc := lit m "abc";
+    let abd := lit m "abd";
+    let c1 := strcmp m abc abd;
+    let c2 := strcmp m abc abc;
+    let c3 := strncmp m abc abd 2;
+    let at_c := memchr m abc 99 3;
+    let at_b := strchr m abc 98;
+    let no_z := strchr m abc 122;
+    println "${c1} ${c2} ${c3} ${at_c - abc} ${at_b - abc} ${no_z}";
+    println "${ctz64 0x100} ${clz64 1} ${popcount64 0xff00ff} ${ctz32 8} ${clz32 1}";
+    println "${bswap32 0x11223344} ${bswap64 0x1122334455667788}";
+    let minus := 0 - 5;
+    let u := u32_of_i32 minus;
+    let back := i32_of_u32 u;
+    let big := u64_of_i64 (0 - 1);
+    let small := i64_of_u64 0xFFFFFFFFFFFFFFFE;
+    println "${u} ${back} ${u32_of_i32 7} ${i32_of_u32 0x7fffffff} ${big} ${small} ${i64_of_u64 9}";
+    stack_release m top;
+    0
+  )
+
+let main : () -> exit / alloc, io, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      match with attempt (run m) with
+        | ok _ -> success
+        | err _ -> failure 1
+    )
+    | err _ -> failure 2

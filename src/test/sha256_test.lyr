@@ -1,0 +1,136 @@
+// The operations of tests/ref/sha256_ref.cpp on the port of sha256. The two print the same lines.
+let env.package.lay_sha256_h.(sha256_sizeof)
+let env.package.machine.(
+  bug, escape, ld8, lit, ram, ram_new, st8, stack_alloc, stack_release, stack_top, tell, tell_bytes,
+)
+let env.package.sha256.(sha256_add, sha256_finish, sha256_init, sha256_reset)
+let env.package.sha256_h.(sha256_add_u32, sha256_add_u64, sha256_add_u8, sha256_ctor)
+let env.core.arith.(mod)
+let env.core.array.(vec)
+let env.core.bool.(false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(print, println)
+let env.core.mem.(alloc, mut)
+let env.core.num.(u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(str, string)
+let env.std.host.(exit, failure, success)
+
+let hex_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p i -> match i < 32 with
+    | false -> ()
+    | true -> (
+      let b := ld8 m (p + i);
+      let hi := b >> 4;
+      let lo := b & 15;
+      let two := stack_alloc m 2;
+      (match hi < 10 with
+        | true -> st8 m two (hi + 48)
+        | false -> st8 m two (hi + 87));
+      (match lo < 10 with
+        | true -> st8 m (two + 1) (lo + 48)
+        | false -> st8 m (two + 1) (lo + 87));
+      tell_bytes m two 2;
+      hex_from m p (i + 1)
+    )
+
+let show : mut ram -> string -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m name s -> (
+    let top := stack_top m;
+    let out_ := stack_alloc m 32;
+    sha256_finish m s out_;
+    tell m name;
+    tell m " ";
+    hex_from m out_ 0;
+    tell m "\n";
+    stack_release m top
+  )
+
+let fill : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m buf i -> match i < 1000 with
+    | false -> ()
+    | true -> (
+      st8 m (buf + u64 i) (u8 ((i * 7 + 3) & 0xff));
+      fill m buf (i + 1)
+    )
+
+let pieces : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s buf at k -> match at < 1000 with
+    | false -> ()
+    | true -> (
+      let want := u64 (mod k 150);
+      let n := match (1000 - at) < want with
+        | true -> 1000 - at
+        | false -> want;
+      sha256_add m s (buf + at) n;
+      pieces m s buf (at + n) (k * 3 + 1)
+    )
+
+let bytes : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s i n -> match i < n with
+    | false -> ()
+    | true -> (
+      sha256_add_u8 m s (u8 (i & 0xff));
+      bytes m s (i + 1) n
+    )
+
+let words : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m s i -> match i < 100 with
+    | false -> ()
+    | true -> (
+      sha256_add_u64 m s (u64 i * 0x9e3779b97f4a7c15);
+      words m s (i + 1)
+    )
+
+let run : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    sha256_init m;
+    let s := stack_alloc m sha256_sizeof;
+    sha256_ctor m s;
+    show m "empty" s;
+    sha256_ctor m s;
+    let abc := lit m "abc";
+    sha256_add m s abc 3;
+    show m "abc" s;
+    sha256_ctor m s;
+    let buf := stack_alloc m 1000;
+    fill m buf 0;
+    sha256_add m s buf 1000;
+    show m "thousand" s;
+    sha256_reset m s;
+    pieces m s buf 0 1;
+    show m "pieces" s;
+    sha256_ctor m s;
+    bytes m s 0 55;
+    show m "55" s;
+    sha256_reset m s;
+    bytes m s 0 56;
+    show m "56" s;
+    sha256_reset m s;
+    bytes m s 0 64;
+    show m "64" s;
+    sha256_ctor m s;
+    sha256_add_u32 m s 0xdeadbeef;
+    sha256_add_u64 m s 0x0123456789abcdef;
+    sha256_add_u8 m s 7;
+    words m s 0;
+    show m "numbers" s
+  )
+
+let main : () -> exit / alloc, io, state, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      let r := with attempt (run m);
+      (match str.from_utf8 (vec.view m.o) with
+        | ok t -> print t
+        | err _ -> println "bad output");
+      match r with
+        | ok _ -> success
+        | err (bug s) -> (
+          println "internal error: ${s}";
+          failure 134
+        )
+        | err _ -> failure 1
+    )
+    | err _ -> failure 2
