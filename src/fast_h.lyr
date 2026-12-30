@@ -502,22 +502,14 @@ let {pub} fk_mk_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state
       )
       | false -> ());
     // Of a constructor's application the field itself. Proofs can wait.
-    let of_ctor := fk_mk_proj_of_ctor m self s;
-    let top := stack_top m;
-    let out_ := stack_alloc m 4;
-    let found := match of_ctor with
-      | false -> false
-      | true -> fk_reduce_proj_core m self s sname idx out_;
+    let found := match fk_mk_proj_of_ctor m self s with
+      | false -> u32 0
+      | true -> fk_reduce_proj_core m self s sname idx;
     match found with
-      | true -> (
+      | 0 -> fk_intern1 m self (v_proj | vf_core | (idx << (vsub_shift & 31))) sname s s
+      | _ -> (
         m.fk_lout_v := m.fk_lout_v + 1;
-        let r := ld32 m out_;
-        stack_release m top;
-        r
-      )
-      | false -> (
-        stack_release m top;
-        fk_intern1 m self (v_proj | vf_core | (idx << (vsub_shift & 31))) sname s s
+        found
       )
   )
 
@@ -975,6 +967,24 @@ let {pub} fk_reduce_nat : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, d
     match w & vf_nat with
       | 0 -> false
       | _ -> fk_reduce_nat_op m self v out_
+  )
+
+// Zero-stack_alloc fast path: returns 0 if not a nat op or did not reduce, else reduced V.
+let {pub} fk_reduce_nat_v : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let w := val_get_u32 m v 0;
+    match w & vf_nat with
+      | 0 -> 0
+      | _ -> (
+        let top := stack_top m;
+        let out_ := stack_alloc m 4;
+        let ok_ := fk_reduce_nat_op m self v out_;
+        let r := match ok_ with
+          | true -> ld32 m out_
+          | false -> u32 0;
+        stack_release m top;
+        r
+      )
   )
 
 // bool FK::is_nat_lit_ext(V v)  (fast.h:773)

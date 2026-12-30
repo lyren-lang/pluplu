@@ -3031,13 +3031,8 @@ let {pub} fk_step : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail e
     match decide_bool (tg = v_proj) with
       | true -> fk_whnf_core m self v false
       | false -> (
-        let mark := stack_top m;
-        let u_p := stack_alloc m 4;   // V u;
-        let _ := fk_unfold m self v u_p;
-        let u := ld32 m u_p;
-        let r := fk_whnf_core m self u true;
-        stack_release m mark;
-        r
+        let u := fk_unfold m self v;
+        fk_whnf_core m self u true
       )
   )
 
@@ -3046,8 +3041,10 @@ let fk_step_on_budget_go : mut ram -> u64 -> u32 -> u64 -> u64 -> bool -> bool -
   | m self v u_p out_ field_ far -> (
     (match field_ with
       | true -> (
-        let _ := fk_unfold m self v u_p;
-        ()
+        let u0 := fk_unfold m self v;
+        match u0 with
+          | 0 -> ()
+          | _ -> st32 m u_p u0
       )
       | false -> ());
     let u := ld32 m u_p;
@@ -3101,7 +3098,8 @@ let fk_step_on_budget_run : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool -
 // the branch !far && !field (fast_tc.cpp:1131-1141): true if it returned 1
 let fk_step_on_budget_first : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self v u_p out_ -> (
-    let _ := fk_unfold m self v u_p;
+    let u0 := fk_unfold m self v;
+    (match u0 with | 0 -> () | _ -> st32 m u_p u0);
     let u := ld32 m u_p;
     let tg := fk_tag m self u;
     match decide_bool ((tg = v_app) ∨ (tg = v_proj)) with
@@ -4455,30 +4453,29 @@ let fk_lazy_delta_proj_loop :
 // lines 1382 to 1389
 let fk_lazy_delta_proj_done :
   mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self t_n s_n sname idx t s -> (
-    let got := match decide_bool (idx = 0xFFFFFFFF) with
-      | true -> false
+  | m self t_n s_n sname idx _ _ -> (
+    let (xt, xs) := match decide_bool (idx = 0xFFFFFFFF) with
+      | true -> (u32 0, u32 0)
       | false -> (
         let a := ld32 m t_n;
-        let got_t := fk_reduce_proj_core m self a sname idx t;
-        match got_t with
-          | false -> false
-          | true -> (
+        let rt := fk_reduce_proj_core m self a sname idx;
+        match rt with
+          | 0 -> (u32 0, u32 0)
+          | _ -> (
             let b := ld32 m s_n;
-            fk_reduce_proj_core m self b sname idx s
+            let rs := fk_reduce_proj_core m self b sname idx;
+            match rs with
+              | 0 -> (u32 0, u32 0)
+              | _ -> (rt, rs)
           )
       );
-    match got with
-      | true -> (
-        let x := ld32 m t;
-        let y := ld32 m s;
-        fk_def_eq_core m self x y
-      )
-      | false -> (
+    match xt with
+      | 0 -> (
         let x := ld32 m t_n;
         let y := ld32 m s_n;
         fk_def_eq_core m self x y
       )
+      | _ -> fk_def_eq_core m self xt xs
   )
 
 // A recursor short of its major premise, on a type with eta or K: give it
@@ -4565,23 +4562,18 @@ let fk_try_eta_rec_apply : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> bool / 
       | true -> (
         let d := vec_data m (self + fk_stk);
         let app := fk_mk_app_fwd m self s (d + u64 base * 4) (u32 (n_exps & 0xffffffff));
-        let top := stack_top m;
-        let r := stack_alloc m 4;
-        let reduced := fk_ind_reduce m self app false r;
-        let done_ := match reduced with
-          | false -> false
-          | true -> (
+        let rv := fk_ind_reduce m self app false;
+        match rv with
+          | 0 -> false
+          | _ -> (
             let d2 := vec_data m (self + fk_stk);
             let tx := fk_mk_app_fwd m self t (d2 + u64 base * 4) (u32 (n_exps & 0xffffffff));
-            let rv := ld32 m r;
             let eq := fk_def_eq m self tx rv;
             (match eq with
               | true -> st32 m res 1
               | false -> st32 m res 0);
             true
-          );
-        stack_release m top;
-        done_
+          )
       );
     st32 m (self + fk_stk + vec_n) base;
     fk_close_locals m self open0;
