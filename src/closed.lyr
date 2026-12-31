@@ -1721,8 +1721,44 @@ let cm_force_loop : mut ram -> mut cmach -> u64 -> u32 -> u64 / alloc, state, di
 //   3 = T_BVAR hit thunk id = rx (1 turn accounted for; outer forces thunk)
 //   4 = T_CONST hit cached non-def slot (name = rx, idx = rce; 1 turn accounted for)
 //   5 = ctor value (cell_of ctor rx rce) ready at sp == base (2 turns accounted for)
+let cm_env_step : mut (slice u64) -> u32 -> u32 -> u32 / state, diverge :=
+  | h0 e i -> match true with
+    | _ when e < slice.len h0 -> (
+      let c := h0[e];
+      match c >> 60 with
+        | 6 -> (match i with
+          | 0 -> u32 (c & 0xffffffff)
+          | _ -> cm_env_step h0 (u32 ((c >> 32) & 0xfffffff)) (i - 1))
+        | _ -> 0
+    )
+    | _ -> 0
+
+let cm_proj_cell : ref (slice u32) -> mut (slice u64) -> ref (slice u64) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | nodes h0 decls ce a b r -> (
+    let ri := r << 1;
+    let obj := match true with
+      | _ when (ri < 0xffffffff) ∧ (ri + 1 < slice.len nodes) -> (
+        match nodes[ri] & 15 with
+          | 0 -> cm_env_step h0 ce nodes[ri + 1]
+          | _ -> 0
+      )
+      | _ -> 0;
+    let oc := match true with | _ when (0 < obj) ∧ (obj < slice.len h0) -> h0[obj] | _ -> 0;
+    let cx := u32 (oc & 0xffffffff);
+    let di := (cx & 255) << 3;
+    match true with
+      | _ when (oc >> 60 = 3) ∧ (di < 0xfffffff0) ∧ (di + 3 < slice.len decls) -> (
+        let hd := decls[di];
+        match true with
+          | _ when (u32 (hd & 0xffffffff) = cx) ∧ ((u32 (hd >> 32) & 255) = 7) ∧ (u32 (decls[di + 2] & 0xffffffff) = a) ∧ (b < u32 (decls[di + 3] >> 32)) ->
+            cm_env_step h0 (u32 ((oc >> 32) & 0xfffffff)) b
+          | _ -> 0
+      )
+      | _ -> 0
+  )
+
 let cm_force_row_fast :
-  ref (slice u32) -> mut (slice u64) -> mut (slice u32) -> mut (vec u64) -> ref (vec u64)
+  ref (slice u32) -> mut (slice u64) -> mut (slice u32) -> mut (slice u64) -> ref (slice u64)
   -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32, u32) / state, diverge :=
   | _ _ _ _ _ x ce _ c0 sp 0 -> (2, x, ce, c0, sp, 0)
   | nodes h0 stk cl decls x ce base c0 sp budget -> (
@@ -1731,11 +1767,10 @@ let cm_force_row_fast :
       | _ when (ni < 0xfffffffd) ∧ (ni + 3 < slice.len nodes) -> (
         let w := nodes[ni];
         let a := nodes[ni + 1];
-        let b := nodes[ni + 2];
-        let r := nodes[ni + 3];
         let b1 := budget - 1;
         match w & 15 with
           | 3 -> (
+            let b := nodes[ni + 2];
             let bi := b << 1;
             match true with
               | _ when (bi < 0xffffffff) ∧ (bi + 1 < slice.len nodes) -> (
@@ -1743,23 +1778,9 @@ let cm_force_row_fast :
                 let ba := nodes[bi + 1];
                 match bw & 15 with
                   | 0 -> (
-                    let c0_ := match true with | _ when ce < slice.len h0 -> h0[ce] | _ -> 0;
-                    let ok0 := c0_ >> 60;
                     let id := match ba with
-                      | 0 -> (match ok0 with | 6 -> u32 (c0_ & 0xffffffff) | _ -> 0)
-                      | 1 -> (
-                        let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
-                        let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
-                        match c1_ >> 60 with | 6 -> u32 (c1_ & 0xffffffff) | _ -> 0
-                      )
-                      | 2 -> (
-                        let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
-                        let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
-                        let e2 := match c1_ >> 60 with | 6 -> u32 ((c1_ >> 32) & 0xfffffff) | _ -> 0;
-                        let c2_ := match true with | _ when e2 < slice.len h0 -> h0[e2] | _ -> 0;
-                        match c2_ >> 60 with | 6 -> u32 (c2_ & 0xffffffff) | _ -> 0
-                      )
-                      | _ -> 0;
+                      | 0 -> (match true with | _ when ce < slice.len h0 -> (let c0_ := h0[ce]; match c0_ >> 60 with | 6 -> u32 (c0_ & 0xffffffff) | _ -> 0) | _ -> 0)
+                      | _ -> cm_env_step h0 ce ba;
                     match true with
                       | _ when (0 < id) ∧ (sp < slice.len stk) -> (
                         stk[sp] := id;
@@ -1772,7 +1793,7 @@ let cm_force_row_fast :
                       | 0 -> (
                         let s := b & 127;
                         match true with
-                          | _ when s < vec.len cl -> (
+                          | _ when s < slice.len cl -> (
                             let entry := cl[s];
                             let had := u32 (entry & 0xffffffff);
                             let id := u32 (entry >> 32);
@@ -1782,7 +1803,7 @@ let cm_force_row_fast :
                                 cm_force_row_fast nodes h0 stk cl decls a ce base c0 (sp + 1) b1
                               )
                               | _ when (had = b) ∧ (0 < id) -> (2, x, ce, c0, sp, budget)
-                              | _ when (c0 < slice.len h0) ∧ (sp < slice.len stk) ∧ (s < vec.len cl) -> (
+                              | _ when (c0 < slice.len h0) ∧ (sp < slice.len stk) ∧ (s < slice.len cl) -> (
                                 cl[s] := u64 b | (u64 c0 << 32);
                                 h0[c0] := u64 b;
                                 stk[sp] := c0;
@@ -1809,35 +1830,40 @@ let cm_force_row_fast :
               )
               | _ -> (2, x, ce, c0, sp, budget)
           )
-          | 4 -> (match base < sp with
-            | true -> (
-              let sp1 := sp - 1;
-              match true with
-                | _ when sp1 < slice.len stk -> (
-                  let arg := stk[sp1];
-                  let bi := b << 1;
-                  let bw := match true with | _ when bi < slice.len nodes -> nodes[bi] | _ -> 0;
-                  match bw < 512 with
-                    | true -> cm_force_row_fast nodes h0 stk cl decls b 0 base c0 sp1 b1
-                    | false -> match true with
-                      | _ when c0 < slice.len h0 -> (
-                        let ex := match bw & 512 with | 0 -> u32 0 | _ -> arg;
-                        let ee := match 1024 ≤ bw with | true -> ce | false -> u32 0;
-                        h0[c0] := 0x6000000000000000 | (u64 ee << 32) | u64 ex;
-                        cm_force_row_fast nodes h0 stk cl decls b c0 base (c0 + 1) sp1 b1
-                      )
-                      | _ -> (2, x, ce, c0, sp, budget)
-                )
-                | _ -> (2, x, ce, c0, sp, budget)
-            )
-            | false -> match 0 < b1 with
-              | true -> (0, b, ce, c0, sp, b1 - 1)
-              | false -> (2, x, ce, c0, sp, budget))
+          | 4 -> (
+            let b := nodes[ni + 2];
+            match base < sp with
+              | true -> (
+                let sp1 := sp - 1;
+                match true with
+                  | _ when sp1 < slice.len stk -> (
+                    let arg := stk[sp1];
+                    let bi := b << 1;
+                    let bw := match true with | _ when bi < slice.len nodes -> nodes[bi] | _ -> 0;
+                    match bw < 512 with
+                      | true -> cm_force_row_fast nodes h0 stk cl decls b 0 base c0 sp1 b1
+                      | false -> match true with
+                        | _ when c0 < slice.len h0 -> (
+                          let ex := match bw & 512 with | 0 -> u32 0 | _ -> arg;
+                          let ee := match 1024 ≤ bw with | true -> ce | false -> u32 0;
+                          h0[c0] := 0x6000000000000000 | (u64 ee << 32) | u64 ex;
+                          cm_force_row_fast nodes h0 stk cl decls b c0 base (c0 + 1) sp1 b1
+                        )
+                        | _ -> (2, x, ce, c0, sp, budget)
+                  )
+                  | _ -> (2, x, ce, c0, sp, budget)
+              )
+              | false -> match 0 < b1 with
+                | true -> (0, b, ce, c0, sp, b1 - 1)
+                | false -> (2, x, ce, c0, sp, budget)
+          )
           | 2 -> (
+            let b := nodes[ni + 2];
+            let r := nodes[ni + 3];
             let lv := u64 b | (u64 r << 32);
             let idx := (a & 255) << 3;
             match true with
-              | _ when (idx < 0xfffffff0) ∧ (idx + 3 < vec.len decls) -> (
+              | _ when (idx < 0xfffffff0) ∧ (idx + 3 < slice.len decls) -> (
                 let hd := decls[idx];
                 let seen := decls[idx + 1];
                 match true with
@@ -1870,23 +1896,9 @@ let cm_force_row_fast :
               | _ -> (2, x, ce, c0, sp, budget)
           )
           | 0 -> (
-            let c0_ := match true with | _ when ce < slice.len h0 -> h0[ce] | _ -> 0;
-            let ok0 := c0_ >> 60;
             let id := match a with
-              | 0 -> (match ok0 with | 6 -> u32 (c0_ & 0xffffffff) | _ -> 0)
-              | 1 -> (
-                let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
-                let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
-                match c1_ >> 60 with | 6 -> u32 (c1_ & 0xffffffff) | _ -> 0
-              )
-              | 2 -> (
-                let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
-                let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
-                let e2 := match c1_ >> 60 with | 6 -> u32 ((c1_ >> 32) & 0xfffffff) | _ -> 0;
-                let c2_ := match true with | _ when e2 < slice.len h0 -> h0[e2] | _ -> 0;
-                match c2_ >> 60 with | 6 -> u32 (c2_ & 0xffffffff) | _ -> 0
-              )
-              | _ -> 0;
+              | 0 -> (match true with | _ when ce < slice.len h0 -> (let c0_ := h0[ce]; match c0_ >> 60 with | 6 -> u32 (c0_ & 0xffffffff) | _ -> 0) | _ -> 0)
+              | _ -> cm_env_step h0 ce a;
             match true with
               | _ when (0 < id) ∧ (id < slice.len h0) -> (
                 let vc := h0[id];
@@ -1920,6 +1932,19 @@ let cm_force_row_fast :
               )
               | _ -> (2, x, ce, c0, sp, budget)
           )
+          | 7 -> (
+            let b := nodes[ni + 2];
+            let r := nodes[ni + 3];
+            let j := cm_proj_cell nodes h0 decls ce a b r;
+            let vc := match true with | _ when (0 < j) ∧ (j < slice.len h0) -> h0[j] | _ -> 0;
+            let vk := u32 (vc >> 60);
+            match true with
+              | _ when (0 < j) ∧ (vk = 0) ->
+                cm_force_row_fast nodes h0 stk cl decls (u32 (vc & 0xffffffff)) (u32 ((vc >> 32) & 0xfffffff)) base c0 sp b1
+              | _ when (0 < j) ∧ ((vk - 2 < 4) ∨ (vk = 7)) ∧ (sp = base) ∧ (0 < b1) ->
+                (1, j, 0, c0, sp, b1 - 1)
+              | _ -> (2, x, ce, c0, sp, budget)
+          )
           | 11 -> cm_force_row_fast nodes h0 stk cl decls a ce base c0 sp b1
           | _ -> (2, x, ce, c0, sp, budget)
       )
@@ -1933,10 +1958,14 @@ let cm_force_row_vecs :
     let nl := vec.len nodes;
     let hl := vec.len h0;
     let sl := vec.len stk;
+    let cll := vec.len cl;
+    let dl := vec.len decls;
     let ns := ref nodes[0..nl];
     let hs := mut h0[0..hl];
     let ss := mut stk[0..sl];
-    cm_force_row_fast ns hs ss cl decls x ce base c0 sp budget
+    let cs := mut cl[0..cll];
+    let ds := ref decls[0..dl];
+    cm_force_row_fast ns hs ss cs ds x ce base c0 sp budget
   )
 
 let cm_force_row_step : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
