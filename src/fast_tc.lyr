@@ -28,7 +28,7 @@ let env.package.const_store_h.(
 let env.package.const_vec_h.(vec_at_once)
 let env.package.const_wk_h.(wki_bytearray, wki_count, wki_nat, wki_string)
 let env.package.fast_eval.(
-  fast_fail, fk_eval_miss, fk_forget_reads, fk_grow_frame, fk_inst, fk_intern, fk_intern_1, fk_intern_2,
+  fast_fail, fk_dom_miss, fk_eval_miss, fk_forget_reads, fk_grow_frame, fk_inst, fk_intern, fk_intern_1, fk_intern_2,
   fk_lvl, fk_mk_app_fwd, fk_mk_closure, fk_mk_levels, fk_mk_nat_bn, fk_mk_sub, fk_open_frame,
   fk_reset_open, fk_reset_session, fk_sub_of, fk_value, fk_words,
 )
@@ -98,11 +98,13 @@ let env.package.store_h.(
   row_get_wab, row_get_wabc,
 )
 let env.core.arith.(div)
+let env.core.array.(slice)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u32, u64)
 let env.core.result.(err, ok)
+let env.std.(vec)
 
 // u64 nat_size_in_bytes(const BN* b)  (fast_tc.cpp:20)
 let {pub} fast_tc_nat_size_in_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
@@ -200,22 +202,46 @@ let fast_tc1_is_prop_slow : mut ram -> u64 -> u32 -> bool / alloc, state, diverg
   )
 
 // Ensure t is a Pi/PiLam and return (t1, w1, cod1) in one val_get_w_done on the fast path.
-let fast_tc1_ensure_pi_wd : mut ram -> u64 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+let fast_tc1_ensure_pi_wda : mut ram -> u64 -> u32 -> (u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m self t -> (
-    let (w, cod, _) := val_get_w_done m t;
+    let (w, cod, row_t) := match t < open_ with
+      | true -> (
+        let i0 := t << 1;
+        match true with
+          | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 4], m.fk_c[i0 + 6])
+          | _ -> (u32 0, u32 0, u32 0)
+      )
+      | false -> (
+        let i0 := (t & (open_ - 1)) << 1;
+        match true with
+          | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 4], m.fk_o[i0 + 6])
+          | _ -> (u32 0, u32 0, u32 0)
+      );
     let tg := w & 15;
     match decide_bool ((tg = v_pi) ∨ (tg = v_pilam)) with
-      | true -> (t, w, cod)
+      | true -> (t, w, cod, row_t)
       | false -> (
         let n := fk_whnf m self t;
-        let (wn, codn, _) := val_get_w_done m n;
+        let (wn, codn, rown) := match n < open_ with
+          | true -> (
+            let i0 := n << 1;
+            match true with
+              | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 4], m.fk_c[i0 + 6])
+              | _ -> (u32 0, u32 0, u32 0)
+          )
+          | false -> (
+            let i0 := (n & (open_ - 1)) << 1;
+            match true with
+              | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 4], m.fk_o[i0 + 6])
+              | _ -> (u32 0, u32 0, u32 0)
+          );
         let tgn := wn & 15;
         match decide_bool ((tgn = v_pi) ∨ (tgn = v_pilam)) with
-          | true -> (n, wn, codn)
+          | true -> (n, wn, codn, rown)
           | false -> (
             let why := lit m "function expected";
             fast_fail m why;
-            (u32 0, u32 0, u32 0)
+            (u32 0, u32 0, u32 0, u32 0)
           )
       )
   )
@@ -245,15 +271,32 @@ let fast_tc1_is_prop_pi : mut ram -> u64 -> u32 -> bool / alloc, state, diverge,
 
 let {pub} fk_is_prop : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self type_ -> (
-    let (w, marks) := val_get_w_ty m type_;
+    let (w, marks) := match type_ < open_ with
+      | true -> (
+        let i0 := type_ << 1;
+        match true with
+          | _ when (i0 < 0xfffffff0) ∧ (i0 + 1 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 1])
+          | _ -> (u32 0, u32 0)
+      )
+      | false -> (
+        let i0 := (type_ & (open_ - 1)) << 1;
+        match true with
+          | _ when (i0 < 0xfffffff0) ∧ (i0 + 1 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 1])
+          | _ -> (u32 0, u32 0)
+      );
     match marks & (ty_prop | ty_type) with
       | 0 -> (match w & 15 with
         | 2 -> false   // V_SORT
         | 3 -> fast_tc1_is_prop_const m self type_ type_   // V_CONST
         | 7 -> fast_tc1_is_prop_pi m self type_            // V_PI
         | 4 -> (                                           // V_APP
-          let h := val_get_u32 m type_ 6;
-          match val_get_u32 m h 0 & 15 with
+          let h := match type_ < open_ with
+            | true -> (let i := (type_ << 1) + 6; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+            | false -> (let i := ((type_ ^ open_) << 1) + 6; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
+          let ht := match h < open_ with
+            | true -> (let i := h << 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] & 15 | _ -> u32 0)
+            | false -> (let i := (h ^ open_) << 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] & 15 | _ -> u32 0);
+          match ht with
             | 2 -> false
             | 3 -> fast_tc1_is_prop_const m self type_ h
             | _ -> fast_tc1_is_prop_slow m self type_
@@ -262,40 +305,82 @@ let {pub} fk_is_prop : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fa
       | _ -> match marks & ty_prop with | 0 -> false | _ -> true
   )
 
-// case V_CONST: h = v, already V_CONST  (fast_tc.cpp:84-89)
-let fast_tc1_known_proof_const : mut ram -> u32 -> i32 :=
-  | m h -> (
-    let ci := val_get_u64 m h 8;
-    match ci & ci_data with
-      | 0 -> (match ci & ci_proof with | 0 -> 2 | _ -> 1)
-      | _ -> 0
-  )
+// case V_CONST: h is in closed or open tier; check tag == V_CONST and read ci in one lookup
+let known_proof_head_s : ref (slice u32) -> u32 -> i32 :=
+  | xs i0 -> match true with
+    | _ when (i0 < 0xfffffff0) ∧ (i0 + 9 < slice.len xs) -> (
+      match xs[i0] & 15 with
+        | 3 -> (
+          let ci := u64 xs[i0 + 8] | (u64 xs[i0 + 9] << 32);
+          match ci & ci_data with
+            | 0 -> (match ci & ci_proof with | 0 -> 2 | _ -> 1)
+            | _ -> 0
+        )
+        | _ -> 2
+    )
+    | _ -> 2
 
-// case V_APP: head is val_get_u32 m v 6  (fast_tc.cpp:84-89)
-let fast_tc1_known_proof_app : mut ram -> u32 -> i32 :=
-  | m v -> (
-    let h := val_get_u32 m v 6;
-    match val_get_u32 m h 0 & 15 with
-      | 3 -> fast_tc1_known_proof_const m h
-      | _ -> 2
-  )
+let known_proof_const_s : ref (slice u32) -> u32 -> i32 :=
+  | xs i0 -> match true with
+    | _ when (i0 < 0xfffffff0) ∧ (i0 + 9 < slice.len xs) -> (
+      let ci := u64 xs[i0 + 8] | (u64 xs[i0 + 9] << 32);
+      match ci & ci_data with
+        | 0 -> (match ci & ci_proof with | 0 -> 2 | _ -> 1)
+        | _ -> 0
+    )
+    | _ -> 2
 
 // int FK::known_proof(V v)  (fast_tc.cpp:79)
 let {pub} fk_known_proof : mut ram -> u64 -> u32 -> i32 / alloc, state, diverge, fail escape :=
-  | m _ v -> (
-    let (w, marks) := val_get_w_ty m v;
-    match marks & ty_data with
-      | 0 -> (match marks & ty_proof with
-        | 0 -> (match w & 15 with
-          | 4 -> fast_tc1_known_proof_app m v      // V_APP
-          | 3 -> fast_tc1_known_proof_const m v    // V_CONST
-          | 6 -> 2                                 // V_LAM
-          | 12 -> 2                                // V_LOCAL
-          | 5 -> 2                                 // V_PROJ
-          | _ -> 0)                                // types and literals
-        | _ -> 1)
-      | _ -> 0
-  )
+  | m _ v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_c) -> (
+          let marks := m.fk_c[i0 + 1];
+          match marks & ty_data with
+            | 0 -> (match marks & ty_proof with
+              | 0 -> (match m.fk_c[i0] & 15 with
+                | 4 -> (
+                  let h := m.fk_c[i0 + 6];
+                  match h < open_ with
+                    | true -> known_proof_head_s (vec.view m.fk_c) (h << 1)
+                    | false -> known_proof_head_s (vec.view m.fk_o) ((h & (open_ - 1)) << 1)
+                )
+                | 3 -> known_proof_const_s (vec.view m.fk_c) i0
+                | 6 -> 2
+                | 12 -> 2
+                | 5 -> 2
+                | _ -> 0)
+              | _ -> 1)
+            | _ -> 0
+        )
+        | _ -> 0
+    )
+    | false -> (
+      let i0 := (v & (open_ - 1)) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_o) -> (
+          let marks := m.fk_o[i0 + 1];
+          match marks & ty_data with
+            | 0 -> (match marks & ty_proof with
+              | 0 -> (match m.fk_o[i0] & 15 with
+                | 4 -> (
+                  let h := m.fk_o[i0 + 6];
+                  match h < open_ with
+                    | true -> known_proof_head_s (vec.view m.fk_c) (h << 1)
+                    | false -> known_proof_head_s (vec.view m.fk_o) ((h & (open_ - 1)) << 1)
+                )
+                | 3 -> known_proof_const_s (vec.view m.fk_o) i0
+                | 6 -> 2
+                | 12 -> 2
+                | 5 -> 2
+                | _ -> 0)
+              | _ -> 1)
+            | _ -> 0
+        )
+        | _ -> 0
+    )
 
 // bool FK::is_proof(V v)  (fast_tc.cpp:95)
 let {pub} fk_is_proof : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
@@ -458,14 +543,13 @@ let fast_tc1_app_type_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 /
   | m self as_ save t i -> match i with
     | 0 -> t
     | _ -> (
-      let (t1, w1, c) := fast_tc1_ensure_pi_wd m self t;
+      let (t1, w1, c, row0) := fast_tc1_ensure_pi_wda m self t;
       match c with
         | 0 -> (
           let lam := decide_bool ((w1 & 15) = v_pilam);
           let want := match lam with
             | true -> t_lam
             | false -> t_pi;
-          let row0 := val_get_u32 m t1 6;
           let (w0, _, b0) := row_get_wab m row0;
           let (row, k) := fast_tc1_count_binders_from m b0 1 i want;
           let i2 := i - k;
@@ -845,15 +929,13 @@ let fast_tc1_miss_pi : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fai
 let fast_tc1_miss_pilam : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
     let open0 := fkm_open_len m;
-    let d := fk_dom m self v;
+    let d0 := val_get_u32 m v 2;
+    let d := match d0 with | 0 -> fk_dom_miss m self v | _ -> d0;
     let td := fk_type_of m self d;
     let s1 := fk_ensure_sort m self td;
     let used := fk_body_reads0 m self v;
     let x := match used with
-      | true -> (
-        let d2 := fk_dom m self v;
-        fk_open_local m self d2
-      )
+      | true -> fk_open_local m self d
       | false -> ph;
     let body := fk_inst m self v x;
     let tb := fk_type_of m self body;
@@ -1166,10 +1248,17 @@ let fast_tc1_check_arg_row :
           let x1 := fk_eval_more m self w row top cx;
           let after := m.fk_lout_v;
           let all1 := decide_bool (after = before);
-          let ty1 := val_get_u32 m x1 1;
+          let ty1 := match x1 < open_ with
+            | true -> (let i := (x1 << 1) + 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+            | false -> (let i := ((x1 ^ open_) << 1) + 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
           (x1, all1, ty1)
         ))
-      | _ -> (known, true, val_get_u32 m known 1);
+      | _ -> (
+        let tyk := match known < open_ with
+          | true -> (let i := (known << 1) + 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+          | false -> (let i := ((known ^ open_) << 1) + 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
+        (known, true, tyk)
+      );
     let had := match ty & ty_checked with
       | 0 -> false
       | _ -> all;
@@ -1313,13 +1402,20 @@ let {pub} fk_type_twice : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / al
   )
 
 // while (row_tag(fn) == T_APP) { n++; fn = G.nodes[fn].a; }
-let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
-  | m n fn -> (
-    let (w, fa) := row_get_wa m fn;
-    match decide_bool ((w & 15) = t_app) with
-      | false -> (n, fn)
-      | true -> fast_tc1_spine_count m (n + 1) fa
+let fast_tc1_spine_count_s : ref (slice u32) -> u32 -> u32 -> (u32, u32) / diverge :=
+  | ns n fn -> (
+    let i := fn << 1;
+    match true with
+      | _ when (i < 0xffffffff) ∧ (i + 1 < slice.len ns) -> (
+        match decide_bool ((ns[i] & 15) = t_app) with
+          | false -> (n, fn)
+          | true -> fast_tc1_spine_count_s ns (n + 1) ns[i + 1]
+      )
+      | _ -> (n, fn)
   )
+
+let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m n fn -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
 
 // for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
 let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -1442,12 +1538,11 @@ let fast_tc1_app_from :
   | m self chk top cx ar mine vals t i -> match i with
     | 0 -> t
     | _ -> (
-      let (t1, w1, cod) := fast_tc1_ensure_pi_wd m self t;
+      let (t1, w1, cod, row_t) := fast_tc1_ensure_pi_wda m self t;
       let lam := decide_bool ((w1 & 15) = v_pilam);
       let want := match lam with
         | true -> t_lam
         | false -> t_pi;
-      let row_t := val_get_u32 m t1 6;
       match chk with
         | true -> (
           // Open consecutive binders in the export. Every argument is checked
@@ -1483,7 +1578,12 @@ let fast_tc1_app_args :
     let need := match (wb >> (sup_shift & 31)) & 1 with | 0 -> false | _ -> true;
     let known := match vals with
       | 0 -> u32 0
-      | _ -> val_get_u32 m vals (6 + i);
+      | _ -> (
+        let off := 6 + i;
+        match vals < open_ with
+          | true -> (let idx := (vals << 1) + off; match true with | _ when idx < vec.len m.fk_c -> m.fk_c[idx] | _ -> u32 0)
+          | false -> (let idx := ((vals ^ open_) << 1) + off; match true with | _ when idx < vec.len m.fk_o -> m.fk_o[idx] | _ -> u32 0)
+      );
     let x := fk_check_arg m self arg_row top cx ba f tcx need known;
     let f2 := fkf_push m f x;
     let tcx2 := tcx + fk_cell;

@@ -24,6 +24,7 @@ let env.package.fast_tc.(
 )
 let env.package.fast_whnf.(
   fk_apply, fk_find_field_fn, fk_find_field_row, fk_reduce_nat_op, fk_reduce_proj_core, fk_whnf_core_miss,
+  fk_whnf_core_miss_w,
 )
 let env.package.fk_cache.(
   fkc_cvc_get, fkc_llc_get, fkc_loose_lookup, fkc_loose_put_typ, fkc_loose_wait,
@@ -70,6 +71,7 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
+let env.std.(vec)
 
 // FK::Loose { u32 key[14], val, typ; }, 64 bytes  (fast.h:278)
 let fkloose_val : u64 := 56
@@ -302,7 +304,9 @@ let {pub} fk_is_id : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail
 
 // u32 FK::tag(V v)  (fast.h:383)
 let {pub} fk_tag : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m _ v -> val_get_u32 m v 0 & 15
+  | m _ v -> match v < open_ with
+    | true -> (let i := v << 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] & 15 | _ -> u32 0)
+    | false -> (let i := (v ^ open_) << 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] & 15 | _ -> u32 0)
 
 // bool FK::is_open(V v)  (fast.h:384)
 let {pub} fk_is_open : mut ram -> u32 -> bool :=
@@ -310,40 +314,91 @@ let {pub} fk_is_open : mut ram -> u32 -> bool :=
 
 // bool FK::is_const(V v, u32 name)  (fast.h:385)
 let {pub} fk_is_const : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m _ v name -> (
-    let (w, a) := val_get_wa m v;
-    decide_bool (((w & 15) = v_const) ∧ (a = name))
-  )
+  | m _ v name -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_c) -> (
+          let w := m.fk_c[i0];
+          let a := m.fk_c[i0 + 6];
+          decide_bool (((w & 15) = v_const) ∧ (a = name))
+        )
+        | _ -> false
+    )
+    | false -> (
+      let i0 := (v & (open_ - 1)) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_o) -> (
+          let w := m.fk_o[i0];
+          let a := m.fk_o[i0 + 6];
+          decide_bool (((w & 15) = v_const) ∧ (a = name))
+        )
+        | _ -> false
+    )
 
 // bool FK::is_const0(V v, u32 name)  (fast.h:386)
 let {pub} fk_is_const0 : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m _ v name -> (
-    let w := val_get_u32 m v 0;
-    match decide_bool ((w & 15) = v_const) with
-      | false -> false
-      | true -> decide_bool (val_get_u64 m v 6 = u64 name)
-  )
+  | m _ v name -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_c) -> (
+          let w := m.fk_c[i0];
+          let a := m.fk_c[i0 + 6];
+          let b := m.fk_c[i0 + 7];
+          decide_bool (((w & 15) = v_const) ∧ (a = name) ∧ (b = 0))
+        )
+        | _ -> false
+    )
+    | false -> (
+      let i0 := (v & (open_ - 1)) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_o) -> (
+          let w := m.fk_o[i0];
+          let a := m.fk_o[i0 + 6];
+          let b := m.fk_o[i0 + 7];
+          decide_bool (((w & 15) = v_const) ∧ (a = name) ∧ (b = 0))
+        )
+        | _ -> false
+    )
 
 // bool FK::is_pi(V v)  (fast.h:389)
 let {pub} fk_is_pi : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m _ v -> (
-    let t := val_get_u32 m v 0 & 15;
+    let t := match v < open_ with
+      | true -> (let i := v << 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] & 15 | _ -> u32 0)
+      | false -> (let i := (v ^ open_) << 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] & 15 | _ -> u32 0);
     decide_bool ((t = v_pi) ∨ (t = v_pilam))
   )
 
 // V FK::head(V v)  (fast.h:390)
 let {pub} fk_head : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m _ v -> (
-    let (w, a) := val_get_wa m v;
-    match decide_bool ((w & 15) = v_app) with
-      | true -> a
-      | false -> v
-  )
+  | m _ v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_c) -> (
+          let w := m.fk_c[i0];
+          match decide_bool ((w & 15) = v_app) with | true -> m.fk_c[i0 + 6] | false -> v
+        )
+        | _ -> v
+    )
+    | false -> (
+      let i0 := (v & (open_ - 1)) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_o) -> (
+          let w := m.fk_o[i0];
+          match decide_bool ((w & 15) = v_app) with | true -> m.fk_o[i0 + 6] | false -> v
+        )
+        | _ -> v
+    )
 
 // u32 FK::nargs(V v)  (fast.h:391)
 let {pub} fk_nargs : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m _ v -> (
-    let w := val_get_u32 m v 0;
+    let w := match v < open_ with
+      | true -> (let i := v << 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+      | false -> (let i := (v ^ open_) << 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
     match decide_bool ((w & 15) = v_app) with
       | true -> w >> (vsub_shift & 31)
       | false -> 0
@@ -351,10 +406,25 @@ let {pub} fk_nargs : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail 
 
 // V FK::arg(V v, u32 i)  (fast.h:395)
 let {pub} fk_arg : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m _ v i -> (
-    let w := val_get_u32 m v 0;
-    val_get_u32 m v (7 + (w >> (vsub_shift & 31)) - 1 - i)
-  )
+  | m _ v i -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when i0 < vec.len m.fk_c -> (
+          let j := i0 + 7 + (m.fk_c[i0] >> (vsub_shift & 31)) - 1 - i;
+          match true with | _ when j < vec.len m.fk_c -> m.fk_c[j] | _ -> u32 0
+        )
+        | _ -> u32 0
+    )
+    | false -> (
+      let i0 := (v & (open_ - 1)) << 1;
+      match true with
+        | _ when i0 < vec.len m.fk_o -> (
+          let j := i0 + 7 + (m.fk_o[i0] >> (vsub_shift & 31)) - 1 - i;
+          match true with | _ when j < vec.len m.fk_o -> m.fk_o[j] | _ -> u32 0
+        )
+        | _ -> u32 0
+    )
 
 // const u32* FK::lvls(V c)  (fast.h:400)
 let {pub} fk_lvls : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
@@ -371,7 +441,9 @@ let {pub} fk_info : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail e
 // const Decl* FK::decl_of(V c)  (fast.h:408)
 let {pub} fk_decl_of : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m _ c -> (
-    let di := val_get_u32 m c 2;
+    let di := match c < open_ with
+      | true -> (let i := (c << 1) + 2; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+      | false -> (let i := ((c ^ open_) << 1) + 2; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
     match di with
       | 0 -> 0
       | _ -> m.fk_decls_p + u64 (di - 1) * decl_sizeof
@@ -414,14 +486,18 @@ let {pub} fk_mk_const : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, dive
     let key := (u64 name << 32) | u64 list;
     let v := fkc_cvc_get m key;
     match v with
-      | 0 -> fk_mk_const_miss m self name list
+      | 0 -> (match list with
+        | 0 -> fk_mk_const_miss m self name 0
+        | _ -> fk_mk_const_miss m self name list)
       | _ -> v
   )
 
 // V FK::mk_app1(V h, V a)  (fast.h:462)
 let {pub} fk_mk_app1 : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self h a -> (
-    let hw := val_get_u32 m h 0;
+    let hw := match h < open_ with
+      | true -> (let i := h << 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+      | false -> (let i := (h ^ open_) << 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
     let th := hw & 15;
     match decide_bool (th = v_lam) with
       | true -> (
@@ -449,7 +525,9 @@ let {pub} fk_mk_app1 : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diver
 // V FK::mk_app2(V h, V a, V b)  (fast.h:467)
 let {pub} fk_mk_app2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self h a b -> (
-    let hw := val_get_u32 m h 0;
+    let hw := match h < open_ with
+      | true -> (let i := h << 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+      | false -> (let i := (h ^ open_) << 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
     let th := hw & 15;
     match decide_bool (th = v_lam) with
       | true -> (
@@ -675,7 +753,12 @@ let {pub} fk_eval : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, d
   | m self row top cx -> (
     let (w, a) := row_get_wa m row;
     match w & 15 with
-      | 0 -> fkf_get m top a                      // T_BVAR
+      | 0 -> (match a < top with
+        | false -> u32 0
+        | true -> (
+          let i := top - 1 - a;
+          match true with | _ when i < vec.len m.fk_frame -> m.fk_frame[i] | _ -> u32 0
+        ))
       | _ -> fk_eval_more m self w row top cx
   )
 
@@ -687,7 +770,10 @@ let {pub} fk_eval_more : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
       match w & 15 with
         | 2 -> (
           let r := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
-          fk_eval_const_at m self r sub  // T_CONST
+          let (_, v) := fkc_named_get m ((u64 r << 32) | u64 sub);
+          match v with
+            | 0 -> fk_eval_const_miss m self r sub
+            | _ -> v
         )
         | _ -> fk_eval_closed m self row sub
     )
@@ -708,7 +794,10 @@ let {pub} fk_eval_const : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, st
   | m self row _ cx -> (
     let (w, _, r) := row_get_wa_copy m row;
     let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
-    fk_eval_const_at m self r sub
+    let (_, v) := fkc_named_get m ((u64 r << 32) | u64 sub);
+    match v with
+      | 0 -> fk_eval_const_miss m self r sub
+      | _ -> v
   )
 
 let fk_eval_const_at : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -784,7 +873,9 @@ let {pub} fk_cached_value :
           | _ -> fk_value_miss m self row top cx slot)      // T_PROJ, T_LET, ..
         | _ -> fk_known m self had
     )
-    | false -> fk_cached_value_wide m self w r row top cx
+    | false -> match w & 15 with
+      | 3 -> fk_cached_value_wide m self w r row top cx
+      | _ -> fk_cached_value_wide m self w r row top cx
 
 let fk_cached_value_wide :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
@@ -835,7 +926,15 @@ let {pub} fk_is_binder : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, 
 // V FK::dom(V b)  (fast.h:678)
 let {pub} fk_dom : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self b -> (
-    let dom := val_get_u32 m b 2;
+    let dom := match b < open_ with
+      | true -> (
+        let i := (b << 1) + 2;
+        match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0
+      )
+      | false -> (
+        let i := ((b ^ open_) << 1) + 2;
+        match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0
+      );
     match dom with
       | 0 -> fk_dom_miss m self b
       | _ -> dom
@@ -916,15 +1015,27 @@ let {pub} fk_may_core : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, f
 // V FK::whnf_core(V v, bool cheap_proj)  (fast.h:716)
 let {pub} fk_whnf_core : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self v cheap_proj -> (
-    let (w, core, corec) := val_get_w_core m v;
+    let (w, core, corec) := match v < open_ with
+      | true -> (
+        let i0 := v << 1;
+        match true with
+          | _ when (i0 < 0xfffffff0) ∧ (i0 + 3 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 2], m.fk_c[i0 + 3])
+          | _ -> (u32 0, u32 0, u32 0)
+      )
+      | false -> (
+        let i0 := (v & (open_ - 1)) << 1;
+        match true with
+          | _ when (i0 < 0xfffffff0) ∧ (i0 + 3 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 2], m.fk_o[i0 + 3])
+          | _ -> (u32 0, u32 0, u32 0)
+      );
     match decide_bool ((w & 0x1E) = (v_app | vf_core)) with
       | false -> v
       | true -> match cheap_proj with
         | true -> (match corec with
-          | 0 -> fk_whnf_core_miss m self v true
+          | 0 -> fk_whnf_core_miss_w m self v w true
           | _ -> corec)
         | false -> (match core with
-          | 0 -> fk_whnf_core_miss m self v false
+          | 0 -> fk_whnf_core_miss_w m self v w false
           | _ -> core)
   )
 
@@ -1047,7 +1158,15 @@ let {pub} fk_is_nat_lit_ext : mut ram -> u64 -> u32 -> bool / alloc, state, dive
 // V FK::type_of(V v)  (fast.h:780)
 let {pub} fk_type_of : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let ty := val_get_u32 m v 1;
+    let ty := match v < open_ with
+      | true -> (
+        let i := (v << 1) + 1;
+        match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0
+      )
+      | false -> (
+        let i := ((v ^ open_) << 1) + 1;
+        match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0
+      );
     match ty & id_mask with
       | 0 -> fk_type_of_miss m self v
       | _ -> (ty & id_mask)
@@ -1091,8 +1210,13 @@ let {pub} fk_type_row_chk :
     let (w, a) := row_get_wa m row;
     match w & 15 with
       | 0 -> (
-        let x := fkf_get m top a;
-        fk_type_of m self x
+        let x := match a < top with | false -> u32 0 | true -> (let i := top - 1 - a; match true with | _ when i < vec.len m.fk_frame -> m.fk_frame[i] | _ -> u32 0);
+        let ty := match x < open_ with
+          | true -> (let i := (x << 1) + 1; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+          | false -> (let i := ((x ^ open_) << 1) + 1; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
+        match ty & id_mask with
+          | 0 -> fk_type_of_miss m self x
+          | _ -> ty & id_mask
       )
       | _ -> match w < (fk_one32 << (sup_shift & 31)) with
         | true -> (
