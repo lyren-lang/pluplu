@@ -151,7 +151,7 @@ let {pub} fkc_clear_closed : mut ram -> () / alloc, state, diverge, fail escape 
 
 // Where a key belongs among n words, two for each place; n is a power of two, at most 2^18.
 let spot : u64 -> u32 -> u32 :=
-  | key n -> u32 ((key * 0x9E3779B97F4A7C15) >> 46) & (n - 2)
+  | key n -> (u32 ((key * 0x9E3779B97F4A7C15) >> 46) & 0x3ffff) & (n - 2)
 
 // ---- shut cache: 2 u64s/slot = [key, val | (typ << 32)]
 // Whether the place is the key's, and the value, which is 0 if only the type is known
@@ -279,12 +279,14 @@ let {pub} fkc_llc_get : mut ram -> u64 -> u32 -> (bool, u32) / diverge :=
     let base := spot (gl ^ (u64 sub << 40)) (vec.len m.fk_llc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_llc_v) -> (
-        let sgl := m.fk_llc_v[base];
-        let v := m.fk_llc_v[base + 1];
-        let ssub := u32 (v & 0xffffffff);
-        match decide_bool ((sgl = gl) ∧ (ssub = sub)) with
-          | true -> (true, u32 (v >> 32))
-          | false -> (false, 0)
+        match m.fk_llc_v[base] ^ gl with
+          | 0 -> (
+            let v := m.fk_llc_v[base + 1];
+            match u32 (v & 0xffffffff) ^ sub with
+              | 0 -> (true, u32 (v >> 32))
+              | _ -> (false, 0)
+          )
+          | _ -> (false, 0)
       )
       | _ -> (false, 0)
   )
@@ -308,14 +310,14 @@ let {pub} fkc_lvc_get : mut ram -> u32 -> u32 -> (bool, u32) / diverge :=
     let base := spot key (vec.len m.fk_lvc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_lvc_v) -> (
-        let k := m.fk_lvc_v[base];
-        let v := m.fk_lvc_v[base + 1];
-        let used := u32 (v >> 32);
-        match used with
-          | 0 -> (false, 0)
-          | _ -> match decide_bool (k = key) with
-            | true -> (true, u32 (v & 0xffffffff))
-            | false -> (false, 0)
+        match m.fk_lvc_v[base] ^ key with
+          | 0 -> (
+            let v := m.fk_lvc_v[base + 1];
+            match u32 (v >> 32) with
+              | 0 -> (false, 0)
+              | _ -> (true, u32 (v & 0xffffffff))
+          )
+          | _ -> (false, 0)
       )
       | _ -> (false, 0)
   )
@@ -416,50 +418,156 @@ let {pub} near_from : u64 -> u32 :=
 let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / state, diverge :=
   | fr top mask r sub -> (
     let own := u64 r | (u64 sub << 32);
-    let lo := top - 12;
-    match true with
-      | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
-        let w := ref fr[lo..lo + 12];
-        let x := simd.load w[0..4];
-        let y := simd.load w[4..8];
-        let z := simd.load w[8..12];
-        let has := simd.splat 4 (u32 (mask & 4095));
-        let la := simd.load lane_bits[0..4];
-        let lb := simd.load lane_bits[4..8];
-        let lc := simd.load lane_bits[8..12];
-        let none := simd.splat 4 (u32 0);
-        (
-          a := select_lanes (simd.eq (has & la) la) x none,
-          b := select_lanes (simd.eq (has & lb) lb) y none,
-          c := select_lanes (simd.eq (has & lc) lc) z none,
-          own := own
-        )
+    match mask < 16 with
+      | true -> (
+        let lo := top - 4;
+        match true with
+          | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) -> (
+            let w := ref fr[lo..lo + 4];
+            let z := simd.load w[0..4];
+            let has := simd.splat 4 (u32 (mask & 15));
+            let lc := simd.load lane_bits[8..12];
+            let none := simd.splat 4 (u32 0);
+            (
+              a := none,
+              b := none,
+              c := select_lanes (simd.eq (has & lc) lc) z none,
+              own := own
+            )
+          )
+          | _ -> loose_key_slow fr top mask own
       )
-      | _ -> loose_key_slow fr top mask own
+      | false -> match mask < 256 with
+        | true -> (
+          let lo := top - 8;
+          match true with
+            | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) -> (
+              let w := ref fr[lo..lo + 8];
+              let y := simd.load w[0..4];
+              let z := simd.load w[4..8];
+              let has := simd.splat 4 (u32 (mask & 255));
+              let lb := simd.load lane_bits[4..8];
+              let lc := simd.load lane_bits[8..12];
+              let none := simd.splat 4 (u32 0);
+              (
+                a := none,
+                b := select_lanes (simd.eq (has & lb) lb) y none,
+                c := select_lanes (simd.eq (has & lc) lc) z none,
+                own := own
+              )
+            )
+            | _ -> loose_key_slow fr top mask own
+        )
+        | false -> (
+          let lo := top - 12;
+          match true with
+            | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
+              let w := ref fr[lo..lo + 12];
+              let x := simd.load w[0..4];
+              let y := simd.load w[4..8];
+              let z := simd.load w[8..12];
+              let has := simd.splat 4 (u32 (mask & 4095));
+              let la := simd.load lane_bits[0..4];
+              let lb := simd.load lane_bits[4..8];
+              let lc := simd.load lane_bits[8..12];
+              let none := simd.splat 4 (u32 0);
+              (
+                a := select_lanes (simd.eq (has & la) la) x none,
+                b := select_lanes (simd.eq (has & lb) lb) y none,
+                c := select_lanes (simd.eq (has & lc) lc) z none,
+                own := own
+              )
+            )
+            | _ -> loose_key_slow fr top mask own
+        )
   )
+
+// Key + pre-mixed hash vector h = (a ^ c) + (b << 15) + (b << 4), avoiding redundant SIMD
+// ops when mask < 16 (a = b = 0 -> h = c) or mask < 256 (a = 0 -> h = c + (b << 15) + (b << 4)).
+let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4) / state, diverge :=
+  | fr top mask own -> match mask < 16 with
+    | true -> (
+      let lo := top - 4;
+      match true with
+        | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) -> (
+          let w := ref fr[lo..lo + 4];
+          let z := simd.load w[0..4];
+          let has := simd.splat 4 (u32 (mask & 15));
+          let lc := simd.load lane_bits[8..12];
+          let none := simd.splat 4 (u32 0);
+          let c := select_lanes (simd.eq (has & lc) lc) z none;
+          ((a := none, b := none, c := c, own := own), c)
+        )
+        | _ -> (
+          let k := loose_key_slow fr top mask own;
+          (k, (k.a ^ k.c) + (k.b << 15) + (k.b << 4))
+        )
+    )
+    | false -> match mask < 256 with
+      | true -> (
+        let lo := top - 8;
+        match true with
+          | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) -> (
+            let w := ref fr[lo..lo + 8];
+            let y := simd.load w[0..4];
+            let z := simd.load w[4..8];
+            let has := simd.splat 4 (u32 (mask & 255));
+            let lb := simd.load lane_bits[4..8];
+            let lc := simd.load lane_bits[8..12];
+            let none := simd.splat 4 (u32 0);
+            let b := select_lanes (simd.eq (has & lb) lb) y none;
+            let c := select_lanes (simd.eq (has & lc) lc) z none;
+            ((a := none, b := b, c := c, own := own), c + (b << 15) + (b << 4))
+          )
+          | _ -> (
+            let k := loose_key_slow fr top mask own;
+            (k, (k.a ^ k.c) + (k.b << 15) + (k.b << 4))
+          )
+      )
+      | false -> (
+        let lo := top - 12;
+        match true with
+          | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
+            let w := ref fr[lo..lo + 12];
+            let x := simd.load w[0..4];
+            let y := simd.load w[4..8];
+            let z := simd.load w[8..12];
+            let has := simd.splat 4 (u32 (mask & 4095));
+            let la := simd.load lane_bits[0..4];
+            let lb := simd.load lane_bits[4..8];
+            let lc := simd.load lane_bits[8..12];
+            let none := simd.splat 4 (u32 0);
+            let a := select_lanes (simd.eq (has & la) la) x none;
+            let b := select_lanes (simd.eq (has & lb) lb) y none;
+            let c := select_lanes (simd.eq (has & lc) lc) z none;
+            ((a := a, b := b, c := c, own := own), (a ^ c) + (b << 15) + (b << 4))
+          )
+          | _ -> (
+            let k := loose_key_slow fr top mask own;
+            (k, (k.a ^ k.c) + (k.b << 15) + (k.b << 4))
+          )
+      )
 
 // Where the memory of a large vector starts, an entry that starts eight words later has
 // one line of the processor's cache to itself.
 let loose_lead : u32 := 8
 
-let loose_base : loose_key -> u32 -> u32 :=
-  | k mask -> (
-    let h := (k.a ^ k.c) + (k.b << 15) + (k.b << 4);
+let loose_base_h : cells4 -> u64 -> u32 -> u32 :=
+  | h own mask -> (
     let lo := u64 (simd.lane 0 h) | (u64 (simd.lane 1 h) << 32);
     let hi := u64 (simd.lane 2 h) | (u64 (simd.lane 3 h) << 32);
-    let p := (u128 (lo ^ k.own ^ 0x243F6A8885A308D3)) * u128 ((hi + (k.own << 7)) ^ 0x13198A2E03707344);
+    let p := (u128 (lo ^ own ^ 0x243F6A8885A308D3)) * u128 ((hi + (own << 7)) ^ 0x13198A2E03707344);
     let q := u64 (p & 0xffffffffffffffff) ^ u64 (p >> 64);
-    ((u32 (q >> 32) & mask) << 4) + loose_lead
+    (((u32 (q >> 32) & mask) & 0x07ffffff) << 4) + loose_lead
   )
 
 let loose_match : ref (slice u32 16) -> loose_key -> bool :=
   | e k -> (
     let had := u64 e[12] | (u64 e[13] << 32);
-    let same := simd.and
-      (simd.eq (simd.load e[8..12]) k.c)
-      (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a));
     match had ^ k.own with
-      | 0 -> simd.all same
+      | 0 -> simd.all (simd.and
+        (simd.eq (simd.load e[8..12]) k.c)
+        (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a)))
       | _ -> false
   )
 
@@ -499,13 +607,11 @@ let loose_key_kept : ref loose_kept -> loose_key :=
 let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state, diverge :=
   | xs typ base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
-    // Written out rather than through loose_match, which would stay a call here.
-    let same := simd.and
-      (simd.eq (simd.load e[8..12]) k.c)
-      (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a));
     let own := (u64 e[12] | (u64 e[13] << 32)) ^ k.own;
     let found := match own with
-      | 0 -> simd.all same
+      | 0 -> simd.all (simd.and
+        (simd.eq (simd.load e[8..12]) k.c)
+        (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a)))
       | _ -> false;
     match found with
       | true -> (match typ with | true -> e[15] | false -> e[14])
@@ -531,15 +637,16 @@ let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state, dive
 // kinds share this one body, so that the key stays in registers.
 let {pub} fkc_loose_lookup : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | m typ mask top r sub -> (
-    let k := loose_key_of m.fk_frame top mask r sub;
-    let base := loose_base k m.fk_lmask;
+    let own := u64 r | (u64 sub << 32);
+    let (k, h) := loose_key_hash_of m.fk_frame top mask own;
+    let base := loose_base_h h own m.fk_lmask;
     let had := loose_take m.fk_loose_v typ base k;
     (had, base)
   )
 
 // Keeps the key while its type is worked out.
 let {pub} fkc_loose_wait : mut ram -> mut loose_kept -> u64 -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | m wait mask top r sub -> loose_keep wait (loose_key_slow m.fk_frame top mask (u64 r | (u64 sub << 32)))
+  | m wait mask top r sub -> loose_keep wait (loose_key_of m.fk_frame top mask r sub)
 
 let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
   | m base val_ -> (

@@ -4,7 +4,7 @@
 //   +3      : n
 //   +4..+15 : id[0..11]
 let env.package.const_fast_h.(id_bits, id_mask, nearline_places, open_)
-let env.package.fk_val.(val_put, val_same, vkey)
+let env.package.fk_val.(val_put, vkey)
 let env.package.machine.(
   ctz64, escape, no_memory, ram,
 )
@@ -196,12 +196,18 @@ let {pub} fk_nl_set_n : mut ram -> bool -> bool -> u32 -> u32 -> () / alloc, sta
       | true -> (match is_blk with | false -> set_word m.fk_nl_o i n | true -> set_word m.fk_bk_o i n)
   )
 
+// Non-zero 8-bit tag (1..255) so empty slots (tag == 0) never false-match in tag_places.
+let near_tag : u32 -> u32 :=
+  | h -> match (h >> 5) & 0xff with
+    | 0 -> 1
+    | t -> t
+
 // void FK::put_near(NearLine& L, u32 h, V id)  (fast_eval.cpp:212): n is what the line had
 let put_near : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> () / state :=
   | xs base n h id when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) ∧ (n < 12) -> (
     let e := mut xs[base..base + 16];
     let at := n >> 2;
-    e[at] := e[at] | (((h >> 5) & 0xff) << ((n & 3) << 3));
+    e[at] := e[at] | (near_tag h << ((n & 3) << 3));
     e[4 + n] := id | (h << (id_bits & 31));
     e[3] := e[3] + 1;
   )
@@ -222,32 +228,77 @@ let {pub} fk_nl_put : mut ram -> bool -> bool -> u32 -> u32 -> u32 -> () / alloc
   )
 
 // The places whose tag is the hash's: bit 8j of the result for j from 0 to 7, and bit
-// 8j + 1 for 8 + j. A place that only looks so is sorted out by its value.
-let tag_places : ref (slice u32 16) -> u32 -> u64 :=
-  | e h -> (
-    let rep := u64 ((h >> 5) & 0xff) * 0x0101010101010101;
-    let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
-    let y := u64 e[2] ^ (rep & 0xffffffff);
-    let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
-    let b := (y - 0x01010101) & ~y & 0x80808080;
-    (a >> 7) | (b >> 6)
-  )
+// 8j + 1 for 8 + j. Since tag is non-zero, empty slots (0) never match.
+let tag_places : ref (slice u32 16) -> u32 -> u32 -> u64 :=
+  | e n tag -> match n ≤ 4 with
+    | true -> (
+      let x := e[0] ^ (tag * 0x01010101);
+      let a := (x - 0x01010101) & ~x & 0x80808080;
+      u64 (a >> 7)
+    )
+    | false -> match n ≤ 8 with
+      | true -> (
+        let rep := u64 tag * 0x0101010101010101;
+        let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
+        let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
+        a >> 7
+      )
+      | false -> (
+        let rep := u64 tag * 0x0101010101010101;
+        let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
+        let y := u64 e[2] ^ (rep & 0xffffffff);
+        let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
+        let b := (y - 0x01010101) & ~y & 0x80808080;
+        (a >> 7) | (b >> 6)
+      )
 
-// Of the places in the mask the one whose value is made as the one at i is, by its name, or 0.
-let near_scan : ref (slice u32 16) -> ref (vec u32) -> u32 -> u32 -> u32 -> u64 -> u32 / diverge :=
-  | _ _ _ _ _ 0 -> 0
-  | e vals h i k mask -> (
+// Compare record at j in vals against pre-sliced record cur of k words (at most four).
+let val_same_cur : ref (vec u32) -> u32 -> ref (slice u32 16) -> u32 -> bool :=
+  | xs j cur k when (j < 0xfffffff0) ∧ (j + 16 ≤ vec.len xs) -> (
+    let a := ref xs[j..j + 16];
+    let dw := u64 (a[0] ^ cur[0]);
+    let d0 := (u64 a[6] | (u64 a[7] << 32)) ^ (u64 cur[6] | (u64 cur[7] << 32));
+    match dw | d0 with
+      | 0 -> (match k with
+        | 1 -> true
+        | _ -> (
+          let d1 := (u64 a[8] | (u64 a[9] << 32)) ^ (u64 cur[8] | (u64 cur[9] << 32));
+          match d1 with
+            | 0 -> (match k with
+              | 2 -> true
+              | _ -> (
+                let d2 := (u64 a[10] | (u64 a[11] << 32)) ^ (u64 cur[10] | (u64 cur[11] << 32));
+                match d2 with
+                  | 0 -> (match k with
+                    | 3 -> true
+                    | _ -> (
+                      let d3 := (u64 a[12] | (u64 a[13] << 32)) ^ (u64 cur[12] | (u64 cur[13] << 32));
+                      match d3 with | 0 -> true | _ -> false
+                    ))
+                  | _ -> false
+              ))
+            | _ -> false
+        ))
+      | _ -> false
+  )
+  | _ _ _ _ -> false
+
+// Of the places in the non-zero mask the one whose value equals cur, by its name, or 0.
+let near_scan : ref (slice u32 16) -> ref (vec u32) -> u32 -> ref (slice u32 16) -> u32 -> u64 -> u32 / diverge :=
+  | e vals hbits cur k mask -> (
     let b := ctz64 mask;
     let at := 4 + (((b >> 3) + ((b & 1) << 3)) & 15);
     match true with
       | _ when at < 16 -> (
         let s := e[at];
-        let same := match (s ^ (h << (id_bits & 31))) >> (id_bits & 31) with
-          | 0 -> val_same vals ((s & (open_ - 1)) << 1) i k
+        let same := match (s ^ hbits) >> (id_bits & 31) with
+          | 0 -> val_same_cur vals ((s & (open_ - 1)) << 1) cur k
           | _ -> false;
         match same with
           | true -> s & id_mask
-          | false -> near_scan e vals h i k (mask & (mask - 1))
+          | false -> match mask & (mask - 1) with
+            | 0 -> 0
+            | rest -> near_scan e vals hbits cur k rest
       )
       | _ -> 0
   )
@@ -256,41 +307,88 @@ let near_scan : ref (slice u32 16) -> ref (vec u32) -> u32 -> u32 -> u32 -> u64 
 let {pub} fk_block_idx : u32 -> u32 -> u32 :=
   | n h -> (n >> 9) + ((h >> 13) & ((u32 1 << ((n >> 4) & 31)) - 1))
 
-// find_near and put_near in one line  (fast_eval.cpp:202, 212). The value id of k words is
-// written already, at i. Gives the name of the one that is there, or puts the new one there,
-// or gives 0 and what the line has as n, which is full.
-let near_place : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
-  | lines vals base h id i k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len lines) -> (
-    let e := mut lines[base..base + 16];
-    let found := near_scan e vals h i k (tag_places e h);
+// Cold path when at least one tag matched in the line: scan candidates, and insert if none matched.
+// Called via tail-call from two branches of near_place so near_place stays a leaf with minimal spills.
+let near_place_hit : mut (slice u32 16) -> ref (vec u32) -> u32 -> u32 -> u32 -> u64 -> (u32, u32) / state, diverge :=
+  | e vals h id k mask -> (
+    let hbits := h << (id_bits & 31);
+    let i := (id & (open_ - 1)) << 1;
+    let found := match true with
+      | _ when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len vals) -> (
+        let cur := ref vals[i..i + 16];
+        near_scan e vals hbits cur k mask
+      )
+      | _ -> 0;
     let n := e[3];
     match found with
       | 0 -> (match n < 12 with
         | true -> (
           let at := n >> 2;
-          e[at] := e[at] | (((h >> 5) & 0xff) << ((n & 3) << 3));
-          e[4 + n] := id | (h << (id_bits & 31));
+          e[at] := e[at] | (near_tag h << ((n & 3) << 3));
+          e[4 + n] := id | hbits;
           e[3] := n + 1;
           (id, n)
         )
         | false -> (0, n))
       | _ -> (found, n)
   )
-  | _ _ _ _ _ _ _ -> (0, 0)
+
+// find_near and put_near in one line  (fast_eval.cpp:202, 212). The value id of k words is
+// written already, at (id & (open_ - 1)) << 1. Gives the name of the one that is there, or
+// puts the new one there, or gives 0 and what the line has as n, which is full.
+let near_place : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | lines vals base h id k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len lines) -> (
+    let e := mut lines[base..base + 16];
+    let n := e[3];
+    let tag := near_tag h;
+    match n with
+      | 0 -> (
+        e[0] := tag;
+        e[4] := id | (h << (id_bits & 31));
+        e[3] := 1;
+        (id, 0)
+      )
+      | 1 -> (
+        let t0 := e[0];
+        match (t0 & 0xff) ^ tag with
+          | 0 -> near_place_hit e vals h id k 1
+          | _ -> (
+            e[0] := t0 | (tag << 8);
+            e[5] := id | (h << (id_bits & 31));
+            e[3] := 2;
+            (id, 1)
+          )
+      )
+      | _ -> (
+        let mask := tag_places e n tag;
+        match mask with
+          | 0 -> (match n < 12 with
+            | true -> (
+              let at := n >> 2;
+              e[at] := e[at] | (tag << ((n & 3) << 3));
+              e[4 + n] := id | (h << (id_bits & 31));
+              e[3] := n + 1;
+              (id, n)
+            )
+            | false -> (0, n))
+          | _ -> near_place_hit e vals h id k mask
+      )
+  )
+  | _ _ _ _ _ _ -> (0, 0)
 
 // The same in the block that a full line names, if it names one.
-let near_block : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
-  | blocks vals n h id i k -> match n >> 4 with
+let near_block : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | blocks vals n h id k -> match n >> 4 with
     | 0 -> 0
     | _ -> (
-      let (got, _) := near_place blocks vals (line_base (fk_block_idx n h)) h id i k;
+      let (got, _) := near_place blocks vals (line_base (fk_block_idx n h)) h id k;
       got
     )
 
 // intern_here and intern_block  (fast_eval.cpp:218, 231), as far as nothing has to grow; 0
 // if something has to. The record is written where the next value will be, for most are
-// new. The upper half of the tier's word is how far there is memory for values, the lower
-// the next one.
+// new, so x is dead before near_place. The upper half of the tier's word is how far there
+// is memory for values, the lower the next one.
 let {pub} fk_near_closed : mut ram -> u32 -> u32 -> vkey -> u32 / state, diverge :=
   | m line h x -> (
     let room := m.fk_cn_lim;
@@ -301,9 +399,9 @@ let {pub} fk_near_closed : mut ram -> u32 -> u32 -> vkey -> u32 / state, diverge
       | false -> match val_put m.fk_c i x.w x.q0 x.q1 x.q2 x.q3 with
         | false -> 0
         | true -> (
-          let (got0, n) := near_place m.fk_nl_c m.fk_c (line_base line) h id i x.k;
+          let (got0, n) := near_place m.fk_nl_c m.fk_c (line_base line) h id x.k;
           let got := match got0 with
-            | 0 -> near_block m.fk_bk_c m.fk_c n h id i x.k
+            | 0 -> near_block m.fk_bk_c m.fk_c n h id x.k
             | _ -> got0;
           (match got ^ id with
             | 0 -> (m.fk_cn_lim := room + u64 (3 + x.k);)
@@ -322,9 +420,9 @@ let {pub} fk_near_open : mut ram -> u32 -> u32 -> vkey -> u32 / state, diverge :
       | false -> match val_put m.fk_o i x.w x.q0 x.q1 x.q2 x.q3 with
         | false -> 0
         | true -> (
-          let (got0, n) := near_place m.fk_nl_o m.fk_o (line_base line) h id i x.k;
+          let (got0, n) := near_place m.fk_nl_o m.fk_o (line_base line) h id x.k;
           let got := match got0 with
-            | 0 -> near_block m.fk_bk_o m.fk_o n h id i x.k
+            | 0 -> near_block m.fk_bk_o m.fk_o n h id x.k
             | _ -> got0;
           (match got ^ id with
             | 0 -> (m.fk_on_lim := room + u64 (3 + x.k);)
