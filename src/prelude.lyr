@@ -3009,7 +3009,9 @@ let p2_fn_nnb : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
 let p2_native : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   | m op -> (
     let native := ld32 m (gv_p + prelude_native);
-    st32 m (gv_p + prelude_native) (native | (u32 1 << (op & 31)))
+    let next := native | (u32 1 << (op & 31));
+    st32 m (gv_p + prelude_native) next;
+    m.p_ids[0] := next;
   )
 
 // Nat.add x 0 = x,  Nat.add x (y+1) = (Nat.add x y)+1  (prelude.cpp:839-842)
@@ -3411,7 +3413,12 @@ let p2_admit_list_op : mut ram -> u64 -> u64 -> u32 -> u64 -> () / clock, alloc,
   | m w path op field -> (
     let q := ld64 m (w + p2_nat_q);
     let r := equations_list_op m q path op;
-    st32 m (gv_p + field) r
+    st32 m (gv_p + field) r;
+    match op with
+      | 0 -> (m.p_ids[1] := r;)
+      | 1 -> (m.p_ids[2] := r;)
+      | 2 -> (m.p_ids[3] := r;)
+      | _ -> (m.p_ids[4] := r;)
   )
 
 // prelude.cpp:896-897
@@ -3442,6 +3449,7 @@ let p2_admit_get_fin : mut ram -> mut nfp -> bool -> () / alloc, state, diverge,
       | true -> (
         let get := find_name_path m get_path;
         st32 m (gv_p + prelude_list_get_fin) get;
+        m.p_ids[5] := get;
         let mk_path := lit m "Fin.mk";
         let mk := find_name_path m mk_path;
         st32 m (gv_p + prelude_fin_mk) mk

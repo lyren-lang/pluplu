@@ -170,6 +170,7 @@ let {pub} ram := (
   fk_on_lim : u64,      // packed (open tier_lim << 32) | open tier_n
   fk_decls_p : u64,     // cached G.decls VM pointer
   fk_rec : vec rec_info,
+  p_ids : array u32 6,  // cached P.{native, list_length, list_concat, list_set, list_get_d, list_get_fin}
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -353,6 +354,7 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_on_lim := 0,
       fk_decls_p := 0,
       fk_rec := vec.empty (),
+      p_ids := [0, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff],
     ));
     (match has_room w_room m.w with
       | true -> ()
