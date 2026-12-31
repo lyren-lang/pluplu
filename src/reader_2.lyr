@@ -72,7 +72,7 @@ let env.package.reader_1.(
   worker_put_name_num, worker_put_nat, worker_put_parts, worker_put_ptr, worker_rec_rule, worker_skip_value,
   worker_string, worker_ws,
 )
-let env.package.reader_3.(worker_claim, worker_fast_decl, worker_fast_line)
+let env.package.reader_3.(flush_batch_state, load_batch_state, worker_claim, worker_fast_step)
 let env.package.store_h.(derive_classic_flags, name_kind, name_len, node_tag, row_get_wabc, row_number)
 let env.std.(fs)
 let env.core.arith.(bits)
@@ -862,20 +862,20 @@ let {pub} worker_general_line : mut ram -> u64 -> u64 -> u64 -> bool / alloc, st
 
 // const u8* nl = memchr(q, '\n', data_end - q); const u8* end = nl ? nl : data_end;
 // q and data_end are 0-based byte offsets into native m.t. Copy only this fallback
-// line into w.buf and run the unchanged general_line parser on it.
-let worker_parse_general : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self qp header_wanted -> (
-    let q := ld64 m qp;
+// line into w.buf and run the general_line parser on it. Returns next offset.
+let worker_parse_general : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self q header_wanted -> (
+    let q64 := u64 q;
     let data_end := ld64 m (self + worker_data_end);
-    let nl := file_memchr m q 10 (data_end - q);
+    let nl := file_memchr m q64 10 (data_end - q64);
     let end_ := match nl with
       | 0xffffffffffffffff -> data_end
       | _ -> nl;
-    let len_ := end_ - q;
+    let len_ := end_ - q64;
     let buf := self + worker_buf;
     vec_reserve m buf 1 (len_ + 64);
     let d := vec_data m buf;
-    let _ := file_copy_into m d q len_;
+    let _ := file_copy_into m d q64 len_;
     memset m (d + len_) 0 64;
     st64 m (self + worker_data_end) (d + len_);
     let header := worker_general_line m self d (d + len_);
@@ -890,47 +890,45 @@ let worker_parse_general : mut ram -> u64 -> u64 -> bool -> () / alloc, state, d
     let after := match nl with
       | 0xffffffffffffffff -> data_end
       | _ -> nl + 1;
-    st64 m qp after
-  )
-
-// !g_general_only && (fast_line(q) || fast_decl(q))
-let worker_parse_fast : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self qp -> (
-    let general_only := ldb m gv_g_general_only;
-    match general_only with
-      | true -> false
-      | false -> (
-        let line := worker_fast_line m self qp;
-        match line with
-          | true -> true
-          | false -> worker_fast_decl m self qp
-      )
+    u32 (after & 0xffffffff)
   )
 
 // for (u32 k = 0; k < BATCH && q < limit; k++)  (reader.cpp:2671)
-let worker_parse_batch : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self qp limit k lines -> (
+let worker_parse_batch :
+  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> bool -> u64 -> u64 -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m self ck q limit k lines general_only n01 n2c -> (
     match k < worker_batch with
-      | false -> lines
-      | true -> (
-        let q := ld64 m qp;
-        match q < limit with
-          | false -> lines
-          | true -> (
-            let fast := worker_parse_fast m self qp;
-            (match fast with
-              | true -> ()
-              | false -> worker_parse_general m self qp false);
-            worker_parse_batch m self qp limit (k + 1) (lines + 1)
-          )
+      | false -> (
+        flush_batch_state m ck n01 n2c;
+        (q, lines)
       )
+      | true -> match q < limit with
+        | false -> (
+          flush_batch_state m ck n01 n2c;
+          (q, lines)
+        )
+        | true -> match general_only with
+          | true -> (
+            let nq := worker_parse_general m self q false;
+            worker_parse_batch m self ck nq limit (k + 1) (lines + 1) true n01 n2c
+          )
+          | false -> (
+            let (nq, n01_, n2c_) := worker_fast_step m self ck q n01 n2c;
+            match nq with
+              | 0xffffffff -> (
+                flush_batch_state m ck n01 n2c;
+                let gq := worker_parse_general m self q false;
+                let (rn01, rn2c) := load_batch_state m self ck;
+                worker_parse_batch m self ck gq limit (k + 1) (lines + 1) false rn01 rn2c
+              )
+              | _ -> worker_parse_batch m self ck nq limit (k + 1) (lines + 1) false n01_ n2c_
+          )
   )
 
 // if (claimed - ck->next[2] < BATCH && claimed < others_from) claim(ck->next[2]);
-let worker_parse_claim : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
+let worker_parse_claim : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self ck -> (
     let claimed := ld32 m (self + worker_claimed);
-    let ck := ld64 m (self + worker_ck);
     let next2 := ld32 m (ck + chunk_next + 8);
     match (claimed - next2) < worker_batch with
       | false -> ()
@@ -943,42 +941,42 @@ let worker_parse_claim : mut ram -> u64 -> () / alloc, state, diverge, fail esca
   )
 
 // while (q < limit)  (reader.cpp:2669)
-let worker_parse_loop : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self qp limit lines -> (
-    let q := ld64 m qp;
+let worker_parse_loop :
+  mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> bool -> u64 / alloc, state, diverge, fail escape :=
+  | m self ck q limit lines general_only -> (
     match q < limit with
       | false -> lines
       | true -> (
-        worker_parse_claim m self;
-        let lines2 := worker_parse_batch m self qp limit 0 lines;
+        worker_parse_claim m self ck;
+        let (n01, n2c) := match general_only with
+          | true -> (u64 0, u64 0)
+          | false -> load_batch_state m self ck;
+        let (q2, lines2) := worker_parse_batch m self ck q limit 0 lines general_only n01 n2c;
         worker_finish_rows m self;
-        worker_parse_loop m self qp limit lines2
+        worker_parse_loop m self ck q2 limit lines2 general_only
       )
   )
 
 // void Worker::parse(const u8* begin, const u8* limit, bool first_chunk)  (reader.cpp:2064)
 let {pub} worker_parse : mut ram -> u64 -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
   | m self begin_ limit first_chunk -> (
-    // Lines that start in [begin, limit) are ours. The data extends to
-    // data_end, which is past the end of the last such line.
-    let top := stack_top m;
-    let qp := stack_alloc m 8;
-    st64 m qp begin_;
+    let ck := ld64 m (self + worker_ck);
+    let general_only := ldb m gv_g_general_only;
+    let q0 := u32 (begin_ & 0xffffffff);
+    let lim := u32 (limit & 0xffffffff);
     let header := match first_chunk with
-      | true -> begin_ < limit
+      | true -> q0 < lim
       | false -> false;
-    let lines : u64 := match header with
+    let (q1, lines) := match header with
       | true -> (
         // the header
-        worker_parse_general m self qp true;
-        1
+        let after := worker_parse_general m self q0 true;
+        (after, u64 1)
       )
-      | false -> 0;
-    let total := worker_parse_loop m self qp limit lines;
-    let ck := ld64 m (self + worker_ck);
+      | false -> (q0, u64 0);
+    let total := worker_parse_loop m self ck q1 lim lines general_only;
     let had := ld64 m (ck + chunk_lines);
-    st64 m (ck + chunk_lines) (had + total);
-    stack_release m top
+    st64 m (ck + chunk_lines) (had + total)
   )
 
 // ---- the fast path: the literals -------------------------------------------
@@ -1471,17 +1469,9 @@ let {pub} header_format : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, di
     r
   )
 
-// Insert name id, which has the hash h, into the index when all names are there.
-// Returns the id already there with the same content, or NONE.
-// u32 name_index_insert(u32 id, u64 h)  (reader.cpp:2802); not in protos.txt, so private
-let name_index_insert_2 : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m id h -> name_index_insert_from m id h (u32 (h & 0xffffffff))
-
-// the loop of name_index_insert, from i
-let name_index_insert_from : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m id h i -> (
-    let index := ld64 m (gv_g + store_name_index);
-    let mask := ld32 m (gv_g + store_name_index_mask);
+// the loop of name_index_insert, from i (index, mask, names hoisted)
+let name_index_insert_from : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m index mask names id h i -> (
     let place := index + u64 (i & mask) * 8;
     let x := ld64 m place;
     match x with
@@ -1491,14 +1481,13 @@ let name_index_insert_from : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state,
         0xFFFFFFFF
       )
       | _ -> (match decide_bool ((x >> 32) = (h >> 32)) with
-        | false -> name_index_insert_from m id h (i + 1)
+        | false -> name_index_insert_from m index mask names id h (i + 1)
         | true -> (
           let other := u32 (x & 0xffffffff) - 1;
-          let names := ld64 m (gv_g + store_names);
           let same := name_ent_eq m (names + u64 other * nameent_sizeof) (names + u64 id * nameent_sizeof);
           match same with
             | true -> other
-            | false -> name_index_insert_from m id h (i + 1)
+            | false -> name_index_insert_from m index mask names id h (i + 1)
         ))
   )
 
@@ -1507,7 +1496,9 @@ let {pub} name_index_insert : mut ram -> u32 -> u32 / alloc, state, diverge, fai
   | m id -> (
     let names := ld64 m (gv_g + store_names);
     let h := name_ent_hash m (names + u64 id * nameent_sizeof);
-    name_index_insert_2 m id h
+    let index := ld64 m (gv_g + store_name_index);
+    let mask := ld32 m (gv_g + store_name_index_mask);
+    name_index_insert_from m index mask names id h (u32 (h & 0xffffffff))
   )
 
 // while (cap < want) cap <<= 1;
@@ -1657,11 +1648,9 @@ let {pub} name_stands : mut ram -> u32 -> bool / alloc, state, diverge, fail esc
       )
   )
 
-// the loop of find_name_str, from i
-let find_name_str_from : mut ram -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m pre s size h i -> (
-    let index := ld64 m (gv_g + store_name_index);
-    let mask := ld32 m (gv_g + store_name_index_mask);
+// the loop of find_name_str, from i (index, mask, names hoisted)
+let find_name_str_from : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m index mask names want0 s size h i -> (
     let x := ld64 m (index + u64 (i & mask) * 8);
     match x with
       | 0 -> 0xFFFFFFFF
@@ -1671,31 +1660,21 @@ let find_name_str_from : mut ram -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 / all
           | false -> false
           | true -> name_stands m id;
         match stands with
-          | false -> find_name_str_from m pre s size h (i + 1)
+          | false -> find_name_str_from m index mask names want0 s size h (i + 1)
           | true -> (
-            let same := find_name_str_is m id pre s size;
-            match same with
-              | true -> id
-              | false -> find_name_str_from m pre s size h (i + 1)
+            let en := names + u64 id * nameent_sizeof;
+            let w0 := ld64 m en;
+            match decide_bool (w0 = want0) with
+              | false -> find_name_str_from m index mask names want0 s size h (i + 1)
+              | true -> (
+                let str_ := ld64 m (en + nameent_str);
+                let c := memcmp m str_ s size;
+                match c with
+                  | 0 -> id
+                  | _ -> find_name_str_from m index mask names want0 s size h (i + 1)
+              )
           )
       )
-  )
-
-// en.pre == pre && en.len_kind == (len | NK_STR << 30) && memcmp(en.str, s, len) == 0
-let find_name_str_is : mut ram -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m id pre s size -> (
-    let names := ld64 m (gv_g + store_names);
-    let en := names + u64 id * nameent_sizeof;
-    let epre := ld32 m (en + nameent_pre);
-    let lk := ld32 m (en + nameent_len_kind);
-    let want := u32 (size & 0xffffffff) | (nk_str << 30);
-    match true with
-      | _ when (epre = pre) ∧ (lk = want) -> (
-        let str_ := ld64 m (en + nameent_str);
-        let c := memcmp m str_ s size;
-        decide_bool (c = 0)
-      )
-      | _ -> false
   )
 
 // u32 find_name_str(u32 pre, const u8* s, size_t len)  (reader.cpp:2886)
@@ -1706,15 +1685,17 @@ let {pub} find_name_str : mut ram -> u32 -> u64 -> u64 -> u32 / alloc, state, di
       | 0 -> 0xFFFFFFFF
       | _ -> (
         let h := name_key_hash m pre nk_str s size 0;
-        find_name_str_from m pre s size h (u32 (h & 0xffffffff))
+        let mask := ld32 m (gv_g + store_name_index_mask);
+        let names := ld64 m (gv_g + store_names);
+        let want_lk := u32 (size & 0xffffffff) | (nk_str << 30);
+        let want0 := u64 pre | (u64 want_lk << 32);
+        find_name_str_from m index mask names want0 s size h (u32 (h & 0xffffffff))
       )
   )
 
-// the loop of find_name_num, from i
-let find_name_num_from : mut ram -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m pre v h i -> (
-    let index := ld64 m (gv_g + store_name_index);
-    let mask := ld32 m (gv_g + store_name_index_mask);
+// the loop of find_name_num, from i (index, mask, names hoisted)
+let find_name_num_from : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m index mask names want0 v h i -> (
     let x := ld64 m (index + u64 (i & mask) * 8);
     match x with
       | 0 -> 0xFFFFFFFF
@@ -1724,30 +1705,20 @@ let find_name_num_from : mut ram -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, sta
           | false -> false
           | true -> name_stands m id;
         match stands with
-          | false -> find_name_num_from m pre v h (i + 1)
+          | false -> find_name_num_from m index mask names want0 v h (i + 1)
           | true -> (
-            let same := find_name_num_is m id pre v;
-            match same with
-              | true -> id
-              | false -> find_name_num_from m pre v h (i + 1)
+            let en := names + u64 id * nameent_sizeof;
+            let w0 := ld64 m en;
+            match decide_bool (w0 = want0) with
+              | false -> find_name_num_from m index mask names want0 v h (i + 1)
+              | true -> (
+                let num_ := ld64 m (en + nameent_num);
+                match decide_bool (num_ = v) with
+                  | true -> id
+                  | false -> find_name_num_from m index mask names want0 v h (i + 1)
+              )
           )
       )
-  )
-
-// en.pre == pre && en.len_kind == (NK_NUM << 30) && en.num == v
-let find_name_num_is : mut ram -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m id pre v -> (
-    let names := ld64 m (gv_g + store_names);
-    let en := names + u64 id * nameent_sizeof;
-    let epre := ld32 m (en + nameent_pre);
-    let lk := ld32 m (en + nameent_len_kind);
-    let want := nk_num << 30;
-    match true with
-      | _ when (epre = pre) ∧ (lk = want) -> (
-        let num_ := ld64 m (en + nameent_num);
-        decide_bool (num_ = v)
-      )
-      | _ -> false
   )
 
 // u32 find_name_num(u32 pre, u64 v)  (reader.cpp:2898)
@@ -1758,7 +1729,10 @@ let {pub} find_name_num : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, 
       | 0 -> 0xFFFFFFFF
       | _ -> (
         let h := name_key_hash m pre nk_num 0 0 v;
-        find_name_num_from m pre v h (u32 (h & 0xffffffff))
+        let mask := ld32 m (gv_g + store_name_index_mask);
+        let names := ld64 m (gv_g + store_names);
+        let want0 := u64 pre | (u64 (nk_num << 30) << 32);
+        find_name_num_from m index mask names want0 v h (u32 (h & 0xffffffff))
       )
   )
 
@@ -1769,20 +1743,19 @@ let {pub} find_wellknown_names : mut ram -> () / alloc, state, diverge, fail esc
     name_wellknown m (cap - wk_room) false
   )
 
-// the binary search of export_let_name
-let export_let_name_in : mut ram -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m gid lo hi -> match lo < hi with
+// the binary search of export_let_name (lets pointer hoisted)
+let export_let_name_in : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m lets gid lo hi -> match lo < hi with
     | false -> 0
     | true -> (
-      let mid := lo + div (hi - lo) 2;
-      let lets := ld64 m (gv_g + store_lets);
+      let mid := lo + ((hi - lo) >> 1);
       let x := ld64 m (lets + u64 mid * 8);
       let id := u32 (x >> 32);
       match decide_bool (id = gid) with
         | true -> u32 (x & 0xffffffff)
         | false -> (match id < gid with
-          | true -> export_let_name_in m gid (mid + 1) hi
-          | false -> export_let_name_in m gid lo mid)
+          | true -> export_let_name_in m lets gid (mid + 1) hi
+          | false -> export_let_name_in m lets gid lo mid)
     )
 
 // u32 export_let_name(u32 gid)  (reader.cpp:2913)
@@ -1798,7 +1771,8 @@ let {pub} export_let_name : mut ram -> u32 -> u32 / alloc, state, diverge, fail 
       | false -> ());
     let number := row_number m gid;
     let hi := ld32 m (gv_g + store_nlets);
-    export_let_name_in m number 0 hi
+    let lets := ld64 m (gv_g + store_lets);
+    export_let_name_in m lets number 0 hi
   )
 
 // strspn(s, "0123456789")

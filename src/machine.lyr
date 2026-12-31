@@ -359,6 +359,11 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       | false -> fail no_memory);
     grown m;
     let _ := take_near m globals_end;    // from address 0 on
+    let init_sb := take_near m (stack_block + 32);
+    st64 m (init_sb + 16) (init_sb + stack_block + 32);
+    m.sb := init_sb;
+    m.sp := init_sb + 32;
+    m.sl := init_sb + stack_block + 32;
     m
   )
 
@@ -439,15 +444,20 @@ let far_part : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail 
   )
   | _ a _ _ -> fail (fail_store a)
 
-let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
+let ld64_far : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> m.w[i]
       | _ -> fail (fail_load a)
+  )
+
+let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
+  | m a -> (
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> m.w[u32 i]
+      | _ -> ld64_far m a
   )
 
 // Two adjacent words at once.
@@ -490,15 +500,20 @@ let {pub} ld64x4 : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
       | _ -> ld64x4_slow m a
   )
 
-let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
+let ld32_far : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> u32 ((m.w[i] >> (bit_at a & 63)) & 0xffffffff)
       | _ -> fail (fail_load a)
+  )
+
+let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
+  | m a -> (
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> u32 ((m.w[u32 i] >> (bit_at a & 63)) & 0xffffffff)
+      | _ -> ld32_far m a
   )
 
 let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
@@ -508,15 +523,20 @@ let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
     u16 lo | (u16 hi << 8)
   )
 
-let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
+let ld8_far : mut ram -> u64 -> u8 / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> u8 ((m.w[i] >> (bit_at a & 63)) & 0xff)
       | _ -> fail (fail_load a)
+  )
+
+let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
+  | m a -> (
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> u8 ((m.w[u32 i] >> (bit_at a & 63)) & 0xff)
+      | _ -> ld8_far m a
   )
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -565,29 +585,45 @@ let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape 
 let {pub} ld64u : mut ram -> u64 -> u64 / fail escape :=
   | m a when (a & 7) = 0 -> ld64 m a
   | m a -> (
-    let s := (a & 7) << 3;
-    let base := a & 0xfffffffffffffff8;
-    let lo := ld64 m base;
-    let hi := ld64 m (base + 8);
-    (lo >> s) | (hi << ((64 - s) & 63))
+    let i := word_of a;
+    match true with
+      | _ when (i < 0xfffffffe) ∧ (i + 1 < u64 (vec.len m.w)) -> (
+        let k := u32 i;
+        let s := bit_at a & 63;
+        (m.w[k] >> s) | (m.w[k + 1] << ((64 - s) & 63))
+      )
+      | _ -> (
+        let s := (a & 7) << 3;
+        let base := a & 0xfffffffffffffff8;
+        let lo := ld64 m base;
+        let hi := ld64 m (base + 8);
+        (lo >> s) | (hi << ((64 - s) & 63))
+      )
   )
 
 let {pub} ld32u : mut ram -> u64 -> u32 / fail escape :=
   | m a when (a & 3) = 0 -> ld32 m a
   | m a -> u32 (ld64u m a & 0xffffffff)
 
-// A bool field is one byte.
-let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
+let ldb_far : mut ram -> u64 -> bool / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> (match (m.w[i] >> (bit_at a & 63)) & 0xff with
         | 0 -> false
         | _ -> true)
       | _ -> fail (fail_load a)
+  )
+
+// A bool field is one byte.
+let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
+  | m a -> (
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> (match (m.w[u32 i] >> (bit_at a & 63)) & 0xff with
+        | 0 -> false
+        | _ -> true)
+      | _ -> ldb_far m a
   )
 
 let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
@@ -620,6 +656,17 @@ let fill_words : mut (vec u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
   | _ _ _ _ -> ()
 
 let copy_words : mut (vec u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w di si end_ when (di < 0xfffffffc) ∧ (si < 0xfffffffc) ∧ (di + 4 ≤ end_) ∧ (di + 3 < vec.len w) ∧ (si + 3 < vec.len w) -> (
+    let x0 := w[si];
+    let x1 := w[si + 1];
+    let x2 := w[si + 2];
+    let x3 := w[si + 3];
+    w[di] := x0;
+    w[di + 1] := x1;
+    w[di + 2] := x2;
+    w[di + 3] := x3;
+    copy_words w (di + 4) (si + 4) end_
+  )
   | w di si end_ when (di < end_) ∧ (di < vec.len w) ∧ (si < vec.len w) -> (
     w[di] := w[si];
     copy_words w (di + 1) (si + 1) end_
@@ -633,6 +680,158 @@ let cmp_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
       | false -> k
   )
   | _ _ _ k -> k
+
+// ---- Direct flat near-word helpers (issues #49, #53)
+
+// Read 1..8 bytes from near m.w at word si, byte offset sa (0..7).
+let ld_near_part : ref (vec u64) -> u32 -> u32 -> u32 -> u64 :=
+  | w si sa n when (si < vec.len w) -> (
+    let ssh := (sa << 3) & 63;
+    let lo := w[si] >> ssh;
+    match sa + n ≤ 8 with
+      | true -> lo
+      | false -> match true with
+        | _ when (si < 0xffffffff) ∧ (si + 1 < vec.len w) -> (lo | (w[si + 1] << ((64 - ssh) & 63)))
+        | _ -> lo
+  )
+  | _ _ _ _ -> 0
+
+// Write 1..8 bytes of x into near m.w at word di, byte offset da (0..7).
+let st_near_part : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> () / state :=
+  | w di da n x when (di < vec.len w) -> (
+    let dsh := (da << 3) & 63;
+    match da + n ≤ 8 with
+      | true -> (match n with
+        | 8 -> (w[di] := x;)
+        | _ -> (
+          let mask := (u64 0xffffffffffffffff >> ((64 - (n << 3)) & 63)) << dsh;
+          let was := w[di];
+          w[di] := was ^ ((was ^ (x << dsh)) & mask);
+        ))
+      | false -> (match true with
+        | _ when (di < 0xffffffff) ∧ (di + 1 < vec.len w) -> (
+          let hi_mask := u64 0xffffffffffffffff << dsh;
+          let w0 := w[di];
+          w[di] := (w0 & ~hi_mask) | (x << dsh);
+          let k1 := da + n - 8;
+          let lo_mask := u64 0xffffffffffffffff >> ((64 - (k1 << 3)) & 63);
+          let w1 := w[di + 1];
+          w[di + 1] := (w1 & ~lo_mask) | ((x >> ((64 - dsh) & 63)) & lo_mask);
+        )
+        | _ -> ())
+  )
+  | _ _ _ _ _ -> ()
+
+// Fast fused 9..16 byte copy in near m.w (reads all source words before writing any destination word).
+let copy_near_9_16 : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> () / state :=
+  | w di da si sa n when (si < 0xfffffffe) ∧ (si + 1 < vec.len w) ∧ (di < 0xfffffffe) ∧ (di + 1 < vec.len w) -> (
+    let ssh := (sa << 3) & 63;
+    let s0 := w[si];
+    let s1 := w[si + 1];
+    let x0 := match sa with
+      | 0 -> s0
+      | _ -> ((s0 >> ssh) | (s1 << ((64 - ssh) & 63)));
+    let x1 := match sa with
+      | 0 -> s1
+      | _ -> (match sa + n ≤ 16 with
+        | true -> s1 >> ssh
+        | false -> (match true with
+          | _ when si + 2 < vec.len w -> ((s1 >> ssh) | (w[si + 2] << ((64 - ssh) & 63)))
+          | _ -> s1 >> ssh));
+    let dsh := (da << 3) & 63;
+    match da with
+      | 0 -> (
+        w[di] := x0;
+        let rem := n - 8;
+        match rem with
+          | 8 -> (w[di + 1] := x1;)
+          | _ -> (
+            let lo_mask := u64 0xffffffffffffffff >> ((64 - (rem << 3)) & 63);
+            let w1 := w[di + 1];
+            w[di + 1] := (w1 & ~lo_mask) | (x1 & lo_mask);
+          )
+      )
+      | _ -> (
+        let hi_mask := u64 0xffffffffffffffff << dsh;
+        let w0 := w[di];
+        w[di] := (w0 & ~hi_mask) | (x0 << dsh);
+        let w1_val := (x0 >> ((64 - dsh) & 63)) | (x1 << dsh);
+        match da + n ≤ 16 with
+          | true -> (match da + n with
+            | 16 -> (w[di + 1] := w1_val;)
+            | _ -> (
+              let k1 := da + n - 8;
+              let lo_mask := u64 0xffffffffffffffff >> ((64 - (k1 << 3)) & 63);
+              let w1 := w[di + 1];
+              w[di + 1] := (w1 & ~lo_mask) | (w1_val & lo_mask);
+            ))
+          | false -> (
+            w[di + 1] := w1_val;
+            match true with
+              | _ when di + 2 < vec.len w -> (
+                let k2 := da + n - 16;
+                let lo_mask := u64 0xffffffffffffffff >> ((64 - (k2 << 3)) & 63);
+                let w2 := w[di + 2];
+                w[di + 2] := (w2 & ~lo_mask) | ((x1 >> ((64 - dsh) & 63)) & lo_mask);
+              )
+              | _ -> ()
+          )
+      )
+  )
+  | _ _ _ _ _ _ -> ()
+
+// Copy nw aligned destination words from unaligned source (sa in 1..7), keeping prev in register.
+let copy_near_shift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w di si end_ ssh prev when (di < end_) ∧ (di < vec.len w) ∧ (si < 0xffffffff) ∧ (si + 1 < vec.len w) -> (
+    let cur := w[si + 1];
+    let s1 := ssh & 63;
+    let s2 := (64 - s1) & 63;
+    w[di] := (prev >> s1) | (cur << s2);
+    copy_near_shift_words w (di + 1) (si + 1) end_ ssh cur
+  )
+  | _ _ _ _ _ _ -> ()
+
+let copy_near_long : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
+  | m d0 s0 n0 -> (
+    let da := u32 (d0 & 7);
+    let (d, s, n) := match da with
+      | 0 -> (d0, s0, n0)
+      | _ -> (
+        let k := 8 - da;
+        let x := ld_near_part m.w (u32 (word_of s0 & 0xffffffff)) (u32 (s0 & 7)) k;
+        st_near_part m.w (u32 (word_of d0 & 0xffffffff)) da k x;
+        (d0 + u64 k, s0 + u64 k, n0 - u64 k)
+      );
+    let nw := u32 ((n >> 3) & 0xffffffff);
+    let di := u32 (word_of d & 0xffffffff);
+    let si := u32 (word_of s & 0xffffffff);
+    let sa := u32 (s & 7);
+    (match sa with
+      | 0 -> copy_words m.w di si (di + nw)
+      | _ -> match true with
+        | _ when si < vec.len m.w -> (
+          let prev := m.w[si];
+          copy_near_shift_words m.w di si (di + nw) ((sa << 3) & 63) prev
+        )
+        | _ -> ());
+    let rem := u32 (n & 7);
+    match rem with
+      | 0 -> ()
+      | _ -> (
+        let x := ld_near_part m.w (si + nw) sa rem;
+        st_near_part m.w (di + nw) 0 rem x
+      )
+  )
+
+let copy_up_near : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
+  | m d s n when n ≤ 8 -> (
+    let n32 := u32 (n & 15);
+    let x := ld_near_part m.w (u32 (word_of s & 0xffffffff)) (u32 (s & 7)) n32;
+    st_near_part m.w (u32 (word_of d & 0xffffffff)) (u32 (d & 7)) n32 x
+  )
+  | m d s n when n ≤ 16 ->
+    copy_near_9_16 m.w (u32 (word_of d & 0xffffffff)) (u32 (d & 7)) (u32 (word_of s & 0xffffffff)) (u32 (s & 7)) (u32 (n & 31))
+  | m d s n -> copy_near_long m d s n
 
 // The k bytes at s, 1 to 8 of them, in one word with junk above them. They may
 // lie in two words; the second is read only when they do.
@@ -674,7 +873,7 @@ let copy_up_bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, 
     let k := part_len d n;
     let x := ld_part m s k;
     st_part m d x k;
-    copy_up m (d + k) (s + k) (n - k)
+    copy_up_far m (d + k) (s + k) (n - k)
   )
   | _ _ _ _ -> ()
 
@@ -717,14 +916,33 @@ let {pub} st64u : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail esca
   | m d x -> match d & 7 with
     | 0 -> st64 m d x
     | at -> (
-      let k := 8 - at;
-      st_part m d x k;
-      st_part m (d + k) (x >> ((k << 3) & 63)) at
+      let i := word_of d;
+      match true with
+        | _ when (i < 0xfffffffe) ∧ (i + 1 < u64 (vec.len m.w)) ->
+          st_near_part m.w (u32 i) (u32 (at & 7)) 8 x
+        | _ -> (
+          let k := 8 - at;
+          st_part m d x k;
+          st_part m (d + k) (x >> ((k << 3) & 63)) at
+        )
     )
 
-let copy_up : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+let copy_up_far : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n when (((d | s) & 7) = 0) ∧ (8 ≤ n) -> copy_up_aligned m d s n
   | m d s n -> copy_up_bytes m d s n
+
+let copy_up : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | _ _ _ 0 -> ()
+  | m d s n -> (
+    let di0 := word_of d;
+    let di1 := word_of (d + n - 1);
+    let si0 := word_of s;
+    let si1 := word_of (s + n - 1);
+    let wlen := u64 (vec.len m.w);
+    match true with
+      | _ when (di0 ≤ di1) ∧ (di1 < wlen) ∧ (si0 ≤ si1) ∧ (si1 < wlen) -> copy_up_near m d s n
+      | _ -> copy_up_far m d s n
+  )
 
 let copy_down : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n when (((d | s | n) & 7) = 0) ∧ (8 ≤ n) -> (
@@ -745,7 +963,21 @@ let {pub} memcpy : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, f
 
 // memmove(d, s, n)
 let {pub} memmove : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m d s n when (s < d) ∧ (d < s + n) -> copy_down m d s n
+  | _ _ _ 0 -> ()
+  | m d s n when (s < d) ∧ (d < s + n) -> (
+    match n ≤ 16 with
+      | false -> copy_down m d s n
+      | true -> (
+        let di0 := word_of d;
+        let di1 := word_of (d + n - 1);
+        let si0 := word_of s;
+        let si1 := word_of (s + n - 1);
+        let wlen := u64 (vec.len m.w);
+        match true with
+          | _ when (di0 ≤ di1) ∧ (di1 < wlen) ∧ (si0 ≤ si1) ∧ (si1 < wlen) -> copy_up_near m d s n
+          | _ -> copy_down m d s n
+      )
+  )
   | m d s n -> copy_up m d s n
 
 let memset_bytes : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -791,11 +1023,70 @@ let memset_head : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fai
   )
   | _ _ _ _ -> ()
 
+let memset_near : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
+  | m d0 fill n0 when n0 ≤ 8 ->
+    st_near_part m.w (u32 (word_of d0 & 0xffffffff)) (u32 (d0 & 7)) (u32 (n0 & 15)) fill
+  | m d0 fill n0 -> (
+    let da := u32 (d0 & 7);
+    let (d, n) := match da with
+      | 0 -> (d0, n0)
+      | _ -> (
+        let k := 8 - da;
+        st_near_part m.w (u32 (word_of d0 & 0xffffffff)) da k fill;
+        (d0 + u64 k, n0 - u64 k)
+      );
+    let di := u32 (word_of d & 0xffffffff);
+    let nw := u32 ((n >> 3) & 0xffffffff);
+    fill_words m.w di (di + nw) fill;
+    let rem := u32 (n & 7);
+    match rem with
+      | 0 -> ()
+      | _ -> st_near_part m.w (di + nw) 0 rem fill
+  )
+
 // memset(d, x, n)
 let {pub} memset : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m d x n -> memset_head m d x n
+  | _ _ _ 0 -> ()
+  | m d x n -> (
+    let di0 := word_of d;
+    let di1 := word_of (d + n - 1);
+    match true with
+      | _ when (di0 ≤ di1) ∧ (di1 < u64 (vec.len m.w)) -> memset_near m d (u64 x * 0x0101010101010101) n
+      | _ -> memset_head m d x n
+  )
 
 // memcmp(a, b, n): negative, zero or positive
+let memcmp_near_bytes : ref (vec u64) -> u64 -> u64 -> u64 -> i32 / diverge :=
+  | w a b n when 0 < n -> (
+    let k := match n < 8 with | true -> u32 (n & 15) | false -> u32 8;
+    let x := ld_near_part w (u32 (word_of a & 0xffffffff)) (u32 (a & 7)) k;
+    let y := ld_near_part w (u32 (word_of b & 0xffffffff)) (u32 (b & 7)) k;
+    match (x ^ y) << ((64 - (k << 3)) & 63) with
+      | 0 -> memcmp_near_bytes w (a + u64 k) (b + u64 k) (n - u64 k)
+      | _ -> match bswap64 x < bswap64 y with
+        | true -> 0 - 1
+        | false -> 1
+  )
+  | _ _ _ _ -> 0
+
+let memcmp_near : mut ram -> u64 -> u64 -> u64 -> i32 / diverge :=
+  | m a b n when (((a | b) & 7) = 0) ∧ (8 ≤ n) -> (
+    let ai := u32 (word_of a & 0xffffffff);
+    let bi := u32 (word_of b & 0xffffffff);
+    let nw := u32 ((n >> 3) & 0xffffffff);
+    let left_ := cmp_words m.w ai bi nw;
+    match left_ with
+      | 0 -> (
+        let bytes := u64 nw << 3;
+        memcmp_near_bytes m.w (a + bytes) (b + bytes) (n - bytes)
+      )
+      | _ -> (
+        let skip := u64 (nw - left_) << 3;
+        memcmp_near_bytes m.w (a + skip) (b + skip) 8
+      )
+  )
+  | m a b n -> memcmp_near_bytes m.w a b n
+
 let memcmp_aligned : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
   | m a b n when 8 ≤ n -> (
     let aoff := a - 64;
@@ -829,8 +1120,18 @@ let memcmp_aligned : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape 
   | m a b n -> memcmp_bytes m a b n
 
 let {pub} memcmp : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
-  | m a b n when (((a | b) & 7) = 0) ∧ (8 ≤ n) -> memcmp_aligned m a b n
-  | m a b n -> memcmp_bytes m a b n
+  | _ _ _ 0 -> 0
+  | m a b n -> (
+    let ai0 := word_of a;
+    let ai1 := word_of (a + n - 1);
+    let bi0 := word_of b;
+    let bi1 := word_of (b + n - 1);
+    let wlen := u64 (vec.len m.w);
+    match true with
+      | _ when (ai0 ≤ ai1) ∧ (ai1 < wlen) ∧ (bi0 ≤ bi1) ∧ (bi1 < wlen) -> memcmp_near m a b n
+      | _ when (((a | b) & 7) = 0) ∧ (8 ≤ n) -> memcmp_aligned m a b n
+      | _ -> memcmp_bytes m a b n
+  )
 
 let memcmp_bytes : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
   | m a b n when 0 < n -> (
@@ -1085,30 +1386,34 @@ let {pub} stack_alloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail esca
   | m n -> (
     let aligned := (n + 15) & 0xfffffffffffffff0;
     let p := m.sp;
-    let next_ := p + aligned;
-    match (next_ ≤ m.sl) ∧ (0 < m.sb) with
+    match aligned ≤ (m.sl - p) with
       | true -> (
-        m.sp := next_;
+        m.sp := p + aligned;
         p
       )
       | false -> stack_alloc_slow m aligned
   )
 
 let stack_release_slow : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m top -> (
-    let b := m.sb;
-    m.sb := ld64 m b;
-    m.sp := ld64 m (b + 8);
-    m.sl := match decide_bool (m.sb = 0) with
-      | true -> 0
-      | false -> ld64 m (m.sb + 16);
-    xfree m b;
-    stack_release m top
-  )
+  | m top -> match m.sb with
+    | 0 -> (m.sp := top;)
+    | b -> (
+      m.sb := ld64 m b;
+      m.sp := ld64 m (b + 8);
+      m.sl := match decide_bool (m.sb = 0) with
+        | true -> 0
+        | false -> ld64 m (m.sb + 16);
+      xfree m b;
+      stack_release m top
+    )
 
 let {pub} stack_release : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m top when (m.sb = 0) ∨ ((m.sb + 32 ≤ top) ∧ (top ≤ m.sl)) -> (m.sp := top;)
-  | m top -> stack_release_slow m top
+  | m top -> (
+    let base := m.sb + 32;
+    match (top - base) ≤ (m.sl - base) with
+      | true -> (m.sp := top;)
+      | false -> stack_release_slow m top
+  )
 
 // ---- CHECK_STACK
 
@@ -1160,6 +1465,22 @@ let strlen_scan : mut (vec u64) -> u32 -> u32 -> u32 / diverge :=
 
 let strlen_aligned : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p n -> (
+    let wi := word_of p;
+    match wi < u64 (vec.len m.w) with
+      | true -> (
+        let start := u32 wi;
+        let end_ := vec.len m.w;
+        let hit := strlen_scan m.w start end_;
+        let adv := u64 (hit - start) << 3;
+        match decide_bool (hit = end_) with
+          | true -> strlen_aligned_far m (p + adv) (n + adv)
+          | false -> strlen_from m (p + adv) (n + adv)
+      )
+      | false -> strlen_aligned_far m p n
+  )
+
+let strlen_aligned_far : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m p n -> (
     let off := p - 64;
     let vp := u32 ((off >> 16) & 0xffffffff);
     match off < 0x7ffffff00 with
@@ -1171,7 +1492,7 @@ let strlen_aligned : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
         let hit := strlen_scan m.w start end_;
         let adv := u64 (hit - start) << 3;
         match decide_bool (hit = end_) with
-          | true -> strlen_aligned m (p + adv) (n + adv)
+          | true -> strlen_aligned_far m (p + adv) (n + adv)
           | false -> strlen_from m (p + adv) (n + adv)
       )
       | _ -> fail (bug_at 0 (u64 p))
@@ -1244,6 +1565,25 @@ let memchr_scan : mut (vec u64) -> u32 -> u32 -> u64 -> u32 / diverge :=
 
 let memchr_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p c pat n when 8 ≤ n -> (
+    let wi0 := word_of p;
+    let nw := n >> 3;
+    let wi1 := wi0 + nw;
+    match true with
+      | _ when (wi0 ≤ wi1) ∧ (wi1 ≤ u64 (vec.len m.w)) -> (
+        let start := u32 wi0;
+        let end_ := u32 wi1;
+        let hit := memchr_scan m.w start end_ pat;
+        let adv := u64 (hit - start) << 3;
+        match decide_bool (hit = end_) with
+          | true -> memchr_bytes m (p + adv) c (n - adv)
+          | false -> memchr_bytes m (p + adv) c 8
+      )
+      | _ -> memchr_aligned_far m p c pat n
+  )
+  | m p c _ n -> memchr_bytes m p c n
+
+let memchr_aligned_far : mut ram -> u64 -> u8 -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m p c pat n when 8 ≤ n -> (
     let off := p - 64;
     let vp := u32 ((off >> 16) & 0xffffffff);
     match off < 0x7ffffff00 with
@@ -1258,7 +1598,7 @@ let memchr_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> u64 / diverge, fail e
         let hit := memchr_scan m.w start end_ pat;
         let adv := u64 (hit - start) << 3;
         match decide_bool (hit = end_) with
-          | true -> memchr_aligned m (p + adv) c pat (n - adv)
+          | true -> memchr_aligned_far m (p + adv) c pat (n - adv)
           | false -> memchr_bytes m (p + adv) c 8
       )
       | _ -> fail (bug_at 0 (u64 p))
