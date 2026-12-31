@@ -444,20 +444,15 @@ let far_part : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail 
   )
   | _ a _ _ -> fail (fail_store a)
 
-let ld64_far : mut ram -> u64 -> u64 / fail escape :=
+let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let i := far_word m.pt a;
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> m.w[i]
       | _ -> fail (fail_load a)
-  )
-
-let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
-  | m a -> (
-    let i := word_of a;
-    match true with
-      | _ when i < u64 (vec.len m.w) -> m.w[u32 i]
-      | _ -> ld64_far m a
   )
 
 // Two adjacent words at once.
@@ -500,20 +495,15 @@ let {pub} ld64x4 : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
       | _ -> ld64x4_slow m a
   )
 
-let ld32_far : mut ram -> u64 -> u32 / fail escape :=
+let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let i := far_word m.pt a;
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> u32 ((m.w[i] >> (bit_at a & 63)) & 0xffffffff)
       | _ -> fail (fail_load a)
-  )
-
-let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
-  | m a -> (
-    let i := word_of a;
-    match true with
-      | _ when i < u64 (vec.len m.w) -> u32 ((m.w[u32 i] >> (bit_at a & 63)) & 0xffffffff)
-      | _ -> ld32_far m a
   )
 
 let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
@@ -523,20 +513,15 @@ let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
     u16 lo | (u16 hi << 8)
   )
 
-let ld8_far : mut ram -> u64 -> u8 / fail escape :=
+let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
   | m a -> (
-    let i := far_word m.pt a;
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> u8 ((m.w[i] >> (bit_at a & 63)) & 0xff)
       | _ -> fail (fail_load a)
-  )
-
-let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
-  | m a -> (
-    let i := word_of a;
-    match true with
-      | _ when i < u64 (vec.len m.w) -> u8 ((m.w[u32 i] >> (bit_at a & 63)) & 0xff)
-      | _ -> ld8_far m a
   )
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -605,25 +590,18 @@ let {pub} ld32u : mut ram -> u64 -> u32 / fail escape :=
   | m a when (a & 3) = 0 -> ld32 m a
   | m a -> u32 (ld64u m a & 0xffffffff)
 
-let ldb_far : mut ram -> u64 -> bool / fail escape :=
+// A bool field is one byte.
+let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
   | m a -> (
-    let i := far_word m.pt a;
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> (match (m.w[i] >> (bit_at a & 63)) & 0xff with
         | 0 -> false
         | _ -> true)
       | _ -> fail (fail_load a)
-  )
-
-// A bool field is one byte.
-let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
-  | m a -> (
-    let i := word_of a;
-    match true with
-      | _ when i < u64 (vec.len m.w) -> (match (m.w[u32 i] >> (bit_at a & 63)) & 0xff with
-        | 0 -> false
-        | _ -> true)
-      | _ -> ldb_far m a
   )
 
 let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
@@ -724,61 +702,13 @@ let st_near_part : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> () / state :=
 
 // Fast fused 9..16 byte copy in near m.w (reads all source words before writing any destination word).
 let copy_near_9_16 : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> () / state :=
-  | w di da si sa n when (si < 0xfffffffe) ∧ (si + 1 < vec.len w) ∧ (di < 0xfffffffe) ∧ (di + 1 < vec.len w) -> (
-    let ssh := (sa << 3) & 63;
-    let s0 := w[si];
-    let s1 := w[si + 1];
-    let x0 := match sa with
-      | 0 -> s0
-      | _ -> ((s0 >> ssh) | (s1 << ((64 - ssh) & 63)));
-    let x1 := match sa with
-      | 0 -> s1
-      | _ -> (match sa + n ≤ 16 with
-        | true -> s1 >> ssh
-        | false -> (match true with
-          | _ when si + 2 < vec.len w -> ((s1 >> ssh) | (w[si + 2] << ((64 - ssh) & 63)))
-          | _ -> s1 >> ssh));
-    let dsh := (da << 3) & 63;
-    match da with
-      | 0 -> (
-        w[di] := x0;
-        let rem := n - 8;
-        match rem with
-          | 8 -> (w[di + 1] := x1;)
-          | _ -> (
-            let lo_mask := u64 0xffffffffffffffff >> ((64 - (rem << 3)) & 63);
-            let w1 := w[di + 1];
-            w[di + 1] := (w1 & ~lo_mask) | (x1 & lo_mask);
-          )
-      )
-      | _ -> (
-        let hi_mask := u64 0xffffffffffffffff << dsh;
-        let w0 := w[di];
-        w[di] := (w0 & ~hi_mask) | (x0 << dsh);
-        let w1_val := (x0 >> ((64 - dsh) & 63)) | (x1 << dsh);
-        match da + n ≤ 16 with
-          | true -> (match da + n with
-            | 16 -> (w[di + 1] := w1_val;)
-            | _ -> (
-              let k1 := da + n - 8;
-              let lo_mask := u64 0xffffffffffffffff >> ((64 - (k1 << 3)) & 63);
-              let w1 := w[di + 1];
-              w[di + 1] := (w1 & ~lo_mask) | (w1_val & lo_mask);
-            ))
-          | false -> (
-            w[di + 1] := w1_val;
-            match true with
-              | _ when di + 2 < vec.len w -> (
-                let k2 := da + n - 16;
-                let lo_mask := u64 0xffffffffffffffff >> ((64 - (k2 << 3)) & 63);
-                let w2 := w[di + 2];
-                w[di + 2] := (w2 & ~lo_mask) | ((x1 >> ((64 - dsh) & 63)) & lo_mask);
-              )
-              | _ -> ()
-          )
-      )
+  | w di da si sa n -> (
+    let rem := n - 8;
+    let x0 := ld_near_part w si sa 8;
+    let x1 := ld_near_part w (si + 1) sa rem;
+    st_near_part w di da 8 x0;
+    st_near_part w (di + 1) da rem x1
   )
-  | _ _ _ _ _ _ -> ()
 
 // Copy nw aligned destination words from unaligned source (sa in 1..7), keeping prev in register.
 let copy_near_shift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=

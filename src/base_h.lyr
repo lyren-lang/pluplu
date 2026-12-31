@@ -703,20 +703,10 @@ let {pub} vec_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :
   )
 
 let {pub} vec_len : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m v -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    match true with
-      | _ when (vi < 0xfffffff0) ∧ (vi + 1 < u64 (vec.len m.w)) -> u32 (m.w[u32 vi + 1] & 0xffffffff)
-      | _ -> ld32 m (v + vec_n)
-  )
+  | m v -> ld32 m (v + vec_n)
 
 let {pub} vec_data : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m v -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    match true with
-      | _ when vi < u64 (vec.len m.w) -> m.w[u32 vi]
-      | _ -> ld64 m (v + vec_d)
-  )
+  | m v -> ld64 m (v + vec_d)
 
 let {pub} vec_empty : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m v -> (
@@ -725,15 +715,7 @@ let {pub} vec_empty : mut ram -> u64 -> bool / alloc, state, diverge, fail escap
   )
 
 let {pub} vec_clear : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m v -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    match true with
-      | _ when (vi < 0xfffffff0) ∧ (vi + 1 < u64 (vec.len m.w)) -> (
-        let vk1 := u32 vi + 1;
-        m.w[vk1] := m.w[vk1] & 0xffffffff00000000;
-      )
-      | _ -> st32 m (v + vec_n) 0
-  )
+  | m v -> st32 m (v + vec_n) 0
 
 // void grow(size_t want)
 let {pub} vec_grow : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -861,11 +843,13 @@ let vec_push32_slow : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail 
 let vec_push32_near : mut (vec u64) -> u64 -> u32 -> bool / state :=
   | w v x -> (
     let vi := ((v - 64) >> 3) + 8192;
+    let wl := u64 (vec.len w);
     match true with
-      | _ when (vi < 0xfffffff0) ∧ (vi + 1 < u64 (vec.len w)) -> (
+      | _ when (vi < 0xfffffff0) ∧ (vi + 1 < wl) -> (
         let vk := u32 vi;
+        let vk1 := vk + 1;
         let d := w[vk];
-        let nc := w[vk + 1];
+        let nc := w[vk1];
         let n := u32 (nc & 0xffffffff);
         match u32 (nc >> 32) ^ n with
           | 0 -> false
@@ -873,9 +857,9 @@ let vec_push32_near : mut (vec u64) -> u64 -> u32 -> bool / state :=
             let addr := d + (u64 n << 2);
             let di := ((addr - 64) >> 3) + 8192;
             match true with
-              | _ when di < u64 (vec.len w) -> (
+              | _ when (di < u64 (vec.len w)) ∧ (vk1 < vec.len w) -> (
                 let dk := u32 di;
-                w[vk + 1] := nc + 1;
+                w[vk1] := nc + 1;
                 let s := (u32 (addr & 7) << 3) & 63;
                 w[dk] := (w[dk] & ~(u64 0xffffffff << s)) | (u64 x << s);
                 true
@@ -891,7 +875,7 @@ let {pub} vec_push32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail
     | true -> ()
     | false -> vec_push32_slow m v x
 
-let vec_push64_slow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+let {pub} vec_push64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m v x -> (
     let nc := ld64 m (v + vec_n);
     let n := u32 (nc & 0xffffffff);
@@ -903,37 +887,6 @@ let vec_push64_slow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail 
     st64 m (d + u64 n * 8) x;
     st32 m (v + vec_n) (n + 1)
   )
-
-let vec_push64_near : mut (vec u64) -> u64 -> u64 -> bool / state :=
-  | w v x -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    match true with
-      | _ when (vi < 0xfffffff0) ∧ (vi + 1 < u64 (vec.len w)) -> (
-        let vk := u32 vi;
-        let d := w[vk];
-        let nc := w[vk + 1];
-        let n := u32 (nc & 0xffffffff);
-        match u32 (nc >> 32) ^ n with
-          | 0 -> false
-          | _ -> (
-            let addr := d + (u64 n << 3);
-            let di := ((addr - 64) >> 3) + 8192;
-            match true with
-              | _ when di < u64 (vec.len w) -> (
-                w[vk + 1] := nc + 1;
-                w[u32 di] := x;
-                true
-              )
-              | _ -> false
-          )
-      )
-      | _ -> false
-  )
-
-let {pub} vec_push64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m v x -> match vec_push64_near m.w v x with
-    | true -> ()
-    | false -> vec_push64_slow m v x
 
 let {pub} vec_push8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m v x -> (
@@ -950,46 +903,20 @@ let {pub} vec_at : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, 
 
 let {pub} vec_get32 : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m v i -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    let d := match true with
-      | _ when vi < u64 (vec.len m.w) -> m.w[u32 vi]
-      | _ -> ld64 m (v + vec_d);
-    let addr := d + (u64 i << 2);
-    let di := ((addr - 64) >> 3) + 8192;
-    match true with
-      | _ when di < u64 (vec.len m.w) ->
-        u32 ((m.w[u32 di] >> ((u32 (addr & 7) << 3) & 63)) & 0xffffffff)
-      | _ -> ld32 m addr
+    let d := ld64 m (v + vec_d);
+    ld32 m (d + u64 i * 4)
   )
 
 let {pub} vec_set32 : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m v i x -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    let d := match true with
-      | _ when vi < u64 (vec.len m.w) -> m.w[u32 vi]
-      | _ -> ld64 m (v + vec_d);
-    let addr := d + (u64 i << 2);
-    let di := ((addr - 64) >> 3) + 8192;
-    match true with
-      | _ when di < u64 (vec.len m.w) -> (
-        let dk := u32 di;
-        let s := (u32 (addr & 7) << 3) & 63;
-        m.w[dk] := (m.w[dk] & ~(u64 0xffffffff << s)) | (u64 x << s);
-      )
-      | _ -> st32 m addr x
+    let d := ld64 m (v + vec_d);
+    st32 m (d + u64 i * 4) x
   )
 
 let {pub} vec_get64 : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m v i -> (
-    let vi := ((v - 64) >> 3) + 8192;
-    let d := match true with
-      | _ when vi < u64 (vec.len m.w) -> m.w[u32 vi]
-      | _ -> ld64 m (v + vec_d);
-    let addr := d + (u64 i << 3);
-    let di := ((addr - 64) >> 3) + 8192;
-    match true with
-      | _ when di < u64 (vec.len m.w) -> m.w[u32 di]
-      | _ -> ld64 m addr
+    let d := ld64 m (v + vec_d);
+    ld64 m (d + u64 i * 8)
   )
 
 let {pub} vec_set64 : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
