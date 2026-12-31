@@ -268,10 +268,12 @@ let {pub} vec_copy_words : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
 
 // bool vec::near(u64 m)  (vec.h:244)
 let {pub} vec_near : mut ram -> u64 -> bool :=
-  | _ mask -> (
-    let z := ctz64 mask;
-    decide_bool (((mask >> (u64 z & 63)) >> 12) = 0)
-  )
+  | _ mask -> match mask < 4096 with
+    | true -> true
+    | false -> (
+      let z := ctz64 mask;
+      decide_bool (((mask >> (u64 z & 63)) >> 12) = 0)
+    )
 
 let collect_key_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | _ 0 _ _ _ -> ()

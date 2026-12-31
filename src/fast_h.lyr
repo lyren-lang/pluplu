@@ -27,7 +27,7 @@ let env.package.fast_whnf.(
 )
 let env.package.fk_cache.(
   fkc_cvc_get, fkc_llc_get, fkc_loose_lookup_typ, fkc_loose_lookup_val,
-  fkc_loose_put_typ, fkc_named_get, fkc_shut_get_typ, fkc_shut_get_val, fkc_shut_put_typ,
+  fkc_loose_put_typ, fkc_named_get, fkc_shut_get_typ, fkc_shut_get_val, fkc_shut_put_typ, loose_kept,
 )
 let env.package.fk_frame.(fkf_get, fkf_need, fkf_push1, fkf_push2)
 let env.package.fk_val.(val_get_u32, val_get_u64, val_get_wa, val_is_value_native, val_set_u32)
@@ -63,12 +63,12 @@ let env.package.machine.(
 let env.package.probe_h.(probebudget_ctor)
 let env.package.reader_1.(newest)
 let env.package.store_h.(
-  if_flag, node_sup, row_first_copy, row_get_b, row_get_hi, row_get_w, row_get_wa, store_decl_at,
+  if_flag, node_sup, row_first_copy, row_get_b, row_get_hi, row_get_w, row_get_wa, row_get_wa_copy, store_decl_at,
 )
 let env.package.vec_h.(vec_count, vec_near, vec_place)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
 
 // FK::Loose { u32 key[14], val, typ; }, 64 bytes  (fast.h:278)
@@ -653,32 +653,41 @@ let {pub} fk_far_list : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fa
   )
 
 // V FK::eval(u32 row, const V* top, u64 cx)  (fast.h:585)
+// What it does itself needs no memory: all else it leaves to others at its end.
 let {pub} fk_eval : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> (
-    let (w, a) := row_get_wa m row;
-    match decide_bool ((w & 15) = t_bvar) with
-      | true -> fkf_get m top a
-      | false -> match w < (fk_one32 << (sup_shift & 31)) with
-        | true -> (match decide_bool ((w & 15) = t_const) with
-          | true -> fk_eval_const m self row 0 cx
-          | false -> (
-            let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
-            fk_eval_closed m self row sub
-          ))
-        | false -> fk_eval_open m self row top cx
+    let (w, a, r) := row_get_wa_copy m row;
+    let t := w & 15;
+    match t with
+      | 0 -> fkf_get m top a                      // T_BVAR
+      | _ -> match w < (fk_one32 << (sup_shift & 31)) with
+        | true -> (
+          let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
+          match t with
+            | 2 -> fk_eval_const_at m self r sub  // T_CONST
+            | _ -> fk_eval_closed m self row sub
+        )
+        | false -> (match t with
+          | 3 -> fk_cached_value m self w r row top cx   // T_APP, most often
+          | _ -> fk_eval_open m self w r row top cx)
   )
 
 // V FK::eval_const(u32 row, const Row* n, u64 cx)  (fast.h:602)
 let {pub} fk_eval_const : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row _ cx -> (
-    let w := row_get_w m row;
+    let (w, _, r) := row_get_wa_copy m row;
     let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
-    let r := row_first_copy m row;
-    let key := (u64 r << 32) | u64 sub;
-    let v := fkc_named_get m key;
-    match v with
-      | 0 -> fk_eval_const_miss m self r sub
-      | _ -> v
+    fk_eval_const_at m self r sub
+  )
+
+let fk_eval_const_at : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self r sub -> (
+    let (mine, v) := fkc_named_get m ((u64 r << 32) | u64 sub);
+    match mine with
+      | false -> fk_eval_const_miss m self r sub
+      | true -> (match v with
+        | 0 -> fk_eval_const_miss m self r sub
+        | _ -> v)
   )
 
 // FK::Shut* FK::shut_place(u64 key)  (fast.h:613)
@@ -701,14 +710,15 @@ let {pub} fk_shut_take : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, div
 // V FK::eval_closed(u32 row, u32 sub)  (fast.h:626)
 let {pub} fk_eval_closed : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row sub -> (
-    let key := (u64 row << 32) | u64 sub;
-    let val_ := fkc_shut_get_val m key;
-    match val_ with
-      | 0 -> fk_eval_closed_miss m self row sub
-      | _ -> (
-        fk_count_hit m self;
-        fk_known m self val_
-      )
+    let (mine, val_) := fkc_shut_get_val m ((u64 row << 32) | u64 sub);
+    match mine with
+      | false -> fk_eval_closed_miss m self row sub
+      | true -> (match val_ with
+        | 0 -> fk_eval_closed_miss m self row sub
+        | _ -> (
+          fk_count_hit m self;
+          fk_known m self val_
+        ))
   )
 
 // void FK::fetch_decl(u32 row)  (fast.h:643)
@@ -735,16 +745,17 @@ let fk_near_bits : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
       )
   )
 
-// V FK::cached_value(u32 row, const V* top, u64 cx)  (fast.h:661)
-let {pub} fk_cached_value : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> (
-    let w := row_get_w m row;
-    let mask := fk_near_bits m w;
-    let is_near := vec_near m mask;
-    match is_near with
+// V FK::cached_value(u32 row, const V* top, u64 cx)  (fast.h:661), for a row with this
+// first word and first copy
+let {pub} fk_cached_value :
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self w r row top cx -> (
+    let mask := match w < (u32 4096 << (sup_shift & 31)) with
+      | true -> u64 (w >> (sup_shift & 31))
+      | false -> fk_near_bits m w;
+    match vec_near m mask with
       | false -> fk_cached_far m self row top cx
       | true -> (
-        let r := row_first_copy m row;
         let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
         let (had, slot) := fkc_loose_lookup_val m mask top r sub;
         match had with
@@ -1119,7 +1130,7 @@ let fk_miss_k : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state
 
 // cached_miss<TYPE> is the template of fast.h, cached_miss<TYPE_CHECKED> the specialization of fast_tc.cpp.
 let fk_cached_miss_k :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> ref loose_kept -> u32 / alloc, state, diverge, fail escape :=
   | m self kind row top cx slot k -> match kind with
     | 1 -> fast_fk_cached_miss m self row top cx slot k
     | _ -> fast_tc_fk_cached_miss m self row top cx slot k
@@ -1142,7 +1153,9 @@ let {pub} fk_cached_k :
       | true -> (
         let r := row_first_copy m row;
         let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
-        let (had, slot, k) := fkc_loose_lookup_typ m mask top r sub;
+        let blank : loose_kept := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let k := mut blank;
+        let (had, slot) := fkc_loose_lookup_typ m k mask top r sub;
         let serves := fk_had_serves m kind had;
         let hit := match had with
           | 0 -> false
@@ -1162,7 +1175,7 @@ let {pub} fk_cached : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state,
 
 // V FK::cached_miss<(FK::Kind)1>(u32 row, const V* top, u64 cx, slot, key)  (fast.h:962)
 let {pub} fast_fk_cached_miss :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> ref loose_kept -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx slot k -> (
     let v := fk_miss_k m self type_ row top cx;
     let marks := fk_mark_k m self type_ 0;
@@ -1199,7 +1212,9 @@ let fk_cached_far_keyed :
               )
           )
           | _ -> (
-            let (had, slot, k) := fkc_loose_lookup_typ m mask top r sub;
+            let blank : loose_kept := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let k := mut blank;
+            let (had, slot) := fkc_loose_lookup_typ m k mask top r sub;
             let serves := fk_had_serves m kind had;
             let hit := match had with
               | 0 -> false

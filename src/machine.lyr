@@ -135,17 +135,17 @@ let {pub} ram := (
   fk_o : vec u32,       // native FK open Val table (2 u32s per 8-byte unit; base = (v^OPEN)*2)
   fk_tab_c : vec u32,   // native FK closed Tier.tab
   fk_tab_o : vec u32,   // native FK open Tier.tab
-  fk_nl_c : vec u64,    // native FK closed NearLines (8 u64s/line)
-  fk_nl_o : vec u64,    // native FK open NearLines (8 u64s/line)
-  fk_bk_c : vec u64,    // native FK closed overflow block NearLines (8 u64s/line)
-  fk_bk_o : vec u64,    // native FK open overflow block NearLines (8 u64s/line)
+  fk_nl_c : vec u32,    // native FK closed NearLines (16 u32s/line)
+  fk_nl_o : vec u32,    // native FK open NearLines (16 u32s/line)
+  fk_bk_c : vec u32,    // native FK closed overflow block NearLines (16 u32s/line)
+  fk_bk_o : vec u32,    // native FK open overflow block NearLines (16 u32s/line)
   fk_shut_v : vec u64,  // native FK shut cache (2 u64s/slot)
   fk_named_v : vec u64, // native FK named cache (2 u64s/slot)
   fk_cvc_v : vec u64,   // native FK cvc cache (2 u64s/slot)
   fk_llc_v : vec u64,   // native FK llc cache (2 u64s/slot)
   fk_lvc_v : vec u64,   // native FK lvc cache (2 u64s/slot)
   fk_eql_v : vec u64,   // native FK eq_last cache (1 u64/slot)
-  fk_loose_v : vec u64, // native FK loose cache (8 u64s/slot)
+  fk_loose_v : vec u32, // native FK loose cache (16 u32s/slot)
   fk_drops : u64,       // packed 6 x u8 drop shifts: shut|loose<<8|level<<16|list<<24|const<<32|equal<<40
   fk_lmask : u32,       // loose slot mask = (1 << (64 - d_loose)) - 1
   fk_steps_v : u64,     // native FK::steps
@@ -260,7 +260,7 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_sstop_v := 0,
       fk_lout_v := 0,
       fk_frame := vec.empty (),
-      fk_fsp_v := 0,
+      fk_fsp_v := 16,
       fk_gm_c := vec.empty (),
       fk_gm_o := vec.empty (),
       fk_gm_d := vec.empty (),

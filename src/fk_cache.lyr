@@ -3,12 +3,13 @@
 let env.package.machine.(
   ctz64, escape, no_memory, ram,
 )
-let env.core.array.(array, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64, u128)
 let env.core.result.(err, ok)
+let env.core.simd.(select_lanes, simd)
 let env.std.(vec)
 
 let grow_u64_fill : mut (vec u64) -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -68,6 +69,39 @@ let copy_u64 : ref (vec u64) -> u32 -> mut (vec u64) -> () / alloc, state, diver
   )
   | _ _ _ -> ()
 
+// The same for the loose cache, by whole entries of 16 words that no key has.
+let fill_loose : mut (vec u32) -> u32 -> () / state, diverge :=
+  | xs i when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) -> (
+    simd.store (simd.splat 16 (u32 0xffffffff)) xs[i..i + 16];
+    fill_loose xs (i + 16)
+  )
+  | _ _ -> ()
+
+let ensure_loose : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs need -> match vec.len xs < need with
+    | false -> vec.truncate need xs
+    | true -> (
+      let no : u32 := 0xffffffff;
+      let tile : array u32 16 := [no, no, no, no, no, no, no, no, no, no, no, no, no, no, no, no];
+      match vec.append tile[0..16] xs with
+        | ok _ -> ensure_loose xs need
+        | err _ -> fail no_memory
+    )
+
+let clear_loose : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs need -> (
+    fill_loose xs 0;
+    ensure_loose xs need
+  )
+
+let copy_loose : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+  | src i dst when i < vec.len src -> (
+    match vec.push src[i] dst with
+      | ok _ -> copy_loose src (i + 1) dst
+      | err _ -> fail no_memory
+  )
+  | _ _ _ -> ()
+
 let {pub} fkc_set_places : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m d_shut d_loose d_level d_list d_const d_equal -> (
     let packed :=
@@ -83,7 +117,7 @@ let {pub} fkc_set_places : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> 
     m.fk_lmask := n_loose - 1;
     let ff : u64 := 0xffffffffffffffff;
     ensure_u64 m.fk_shut_v (u32 2 << ((64 - d_shut) & 31)) ff;
-    ensure_u64 m.fk_loose_v (n_loose << 3) ff;
+    ensure_loose m.fk_loose_v ((n_loose + 1) << 4);
     ensure_u64 m.fk_lvc_v (u32 2 << ((64 - d_level) & 31)) 0;
     ensure_u64 m.fk_llc_v (u32 2 << ((64 - d_list) & 31)) 0;
     ensure_u64 m.fk_named_v (u32 2 << ((64 - d_const) & 31)) ff;
@@ -98,7 +132,7 @@ let {pub} fkc_clear_open : mut ram -> () / alloc, state, diverge, fail escape :=
     let d_equal := u32 ((m.fk_drops >> 40) & 63);
     let d_loose := u32 ((m.fk_drops >> 8) & 63);
     clear_u64 m.fk_eql_v (u32 1 << ((64 - d_equal) & 31)) 0;
-    clear_u64 m.fk_loose_v (u32 8 << ((64 - d_loose) & 31)) ff
+    clear_loose m.fk_loose_v (((u32 1 << ((64 - d_loose) & 31)) + 1) << 4)
   )
 
 let {pub} fkc_clear_closed : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -115,27 +149,29 @@ let {pub} fkc_clear_closed : mut ram -> () / alloc, state, diverge, fail escape 
     clear_u64 m.fk_cvc_v (u32 2 << ((64 - d_const) & 31)) ff
   )
 
-let spot_idx : u64 -> u64 -> u32 :=
-  | key drop -> u32 (((key * 0x9E3779B97F4A7C15) >> (drop & 63)) & 0xffffffff)
+// Where a key belongs among n words, two for each place; n is a power of two, at most 2^18.
+let spot : u64 -> u32 -> u32 :=
+  | key n -> u32 ((key * 0x9E3779B97F4A7C15) >> 46) & (n - 2)
 
 // ---- shut cache: 2 u64s/slot = [key, val | (typ << 32)]
+// Whether the place is the key's, and the value, which is 0 if only the type is known
 
-let {pub} fkc_shut_get_val : mut ram -> u64 -> u32 / diverge :=
+let {pub} fkc_shut_get_val : mut ram -> u64 -> (bool, u32) / diverge :=
   | m key -> (
-    let base := spot_idx key (m.fk_drops & 63) << 1;
+    let base := spot key (vec.len m.fk_shut_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_shut_v) -> (
         let sk := m.fk_shut_v[base];
-        match decide_bool (sk = key) with
-          | true -> u32 (m.fk_shut_v[base + 1] & 0xffffffff)
-          | false -> 0
+        match sk ^ key with
+          | 0 -> (true, u32 (m.fk_shut_v[base + 1] & 0xffffffff))
+          | _ -> (false, 0)
       )
-      | _ -> 0
+      | _ -> (false, 0)
   )
 
 let {pub} fkc_shut_get_typ : mut ram -> u64 -> u32 / diverge :=
   | m key -> (
-    let base := spot_idx key (m.fk_drops & 63) << 1;
+    let base := spot key (vec.len m.fk_shut_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_shut_v) -> (
         let sk := m.fk_shut_v[base];
@@ -148,7 +184,7 @@ let {pub} fkc_shut_get_typ : mut ram -> u64 -> u32 / diverge :=
 
 let {pub} fkc_shut_put_val : mut ram -> u64 -> u32 -> () / state, diverge :=
   | m key val_ -> (
-    let base := spot_idx key (m.fk_drops & 63) << 1;
+    let base := spot key (vec.len m.fk_shut_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_shut_v) -> (
         let sk := m.fk_shut_v[base];
@@ -167,7 +203,7 @@ let {pub} fkc_shut_put_val : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 let {pub} fkc_shut_put_typ : mut ram -> u64 -> u32 -> () / state, diverge :=
   | m key typ_ -> (
-    let base := spot_idx key (m.fk_drops & 63) << 1;
+    let base := spot key (vec.len m.fk_shut_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_shut_v) -> (
         let sk := m.fk_shut_v[base];
@@ -186,22 +222,22 @@ let {pub} fkc_shut_put_typ : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 // ---- named cache: 2 u64s/slot = [key, u64 val]
 
-let {pub} fkc_named_get : mut ram -> u64 -> u32 / diverge :=
+let {pub} fkc_named_get : mut ram -> u64 -> (bool, u32) / diverge :=
   | m key -> (
-    let base := spot_idx key ((m.fk_drops >> 32) & 63) << 1;
+    let base := spot key (vec.len m.fk_named_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_named_v) -> (
         let sk := m.fk_named_v[base];
-        match decide_bool (sk = key) with
-          | true -> u32 (m.fk_named_v[base + 1] & 0xffffffff)
-          | false -> 0
+        match sk ^ key with
+          | 0 -> (true, u32 (m.fk_named_v[base + 1] & 0xffffffff))
+          | _ -> (false, 0)
       )
-      | _ -> 0
+      | _ -> (false, 0)
   )
 
 let {pub} fkc_named_set : mut ram -> u64 -> u32 -> () / state, diverge :=
   | m key val_ -> (
-    let base := spot_idx key ((m.fk_drops >> 32) & 63) << 1;
+    let base := spot key (vec.len m.fk_named_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_named_v) -> (
         m.fk_named_v[base] := key;
@@ -214,7 +250,7 @@ let {pub} fkc_named_set : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 let {pub} fkc_cvc_get : mut ram -> u64 -> u32 / diverge :=
   | m key -> (
-    let base := spot_idx key ((m.fk_drops >> 32) & 63) << 1;
+    let base := spot key (vec.len m.fk_cvc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_cvc_v) -> (
         let sk := m.fk_cvc_v[base];
@@ -227,7 +263,7 @@ let {pub} fkc_cvc_get : mut ram -> u64 -> u32 / diverge :=
 
 let {pub} fkc_cvc_set : mut ram -> u64 -> u32 -> () / state, diverge :=
   | m key val_ -> (
-    let base := spot_idx key ((m.fk_drops >> 32) & 63) << 1;
+    let base := spot key (vec.len m.fk_cvc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_cvc_v) -> (
         m.fk_cvc_v[base] := key;
@@ -240,7 +276,7 @@ let {pub} fkc_cvc_set : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 let {pub} fkc_llc_get : mut ram -> u64 -> u32 -> (bool, u32) / diverge :=
   | m gl sub -> (
-    let base := spot_idx (gl ^ (u64 sub << 40)) ((m.fk_drops >> 24) & 63) << 1;
+    let base := spot (gl ^ (u64 sub << 40)) (vec.len m.fk_llc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_llc_v) -> (
         let sgl := m.fk_llc_v[base];
@@ -255,7 +291,7 @@ let {pub} fkc_llc_get : mut ram -> u64 -> u32 -> (bool, u32) / diverge :=
 
 let {pub} fkc_llc_set : mut ram -> u64 -> u32 -> u32 -> () / state, diverge :=
   | m gl sub list -> (
-    let base := spot_idx (gl ^ (u64 sub << 40)) ((m.fk_drops >> 24) & 63) << 1;
+    let base := spot (gl ^ (u64 sub << 40)) (vec.len m.fk_llc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_llc_v) -> (
         m.fk_llc_v[base] := gl;
@@ -269,7 +305,7 @@ let {pub} fkc_llc_set : mut ram -> u64 -> u32 -> u32 -> () / state, diverge :=
 let {pub} fkc_lvc_get : mut ram -> u32 -> u32 -> (bool, u32) / diverge :=
   | m gid sub -> (
     let key := (u64 sub << 32) | u64 gid;
-    let base := spot_idx key ((m.fk_drops >> 16) & 63) << 1;
+    let base := spot key (vec.len m.fk_lvc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_lvc_v) -> (
         let k := m.fk_lvc_v[base];
@@ -287,7 +323,7 @@ let {pub} fkc_lvc_get : mut ram -> u32 -> u32 -> (bool, u32) / diverge :=
 let {pub} fkc_lvc_set : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m gid sub lv -> (
     let key := (u64 sub << 32) | u64 gid;
-    let base := spot_idx key ((m.fk_drops >> 16) & 63) << 1;
+    let base := spot key (vec.len m.fk_lvc_v);
     match true with
       | _ when (base < 0xfffffffe) ∧ (base + 1 < vec.len m.fk_lvc_v) -> (
         m.fk_lvc_v[base] := key;
@@ -300,7 +336,7 @@ let {pub} fkc_lvc_set : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
 
 let {pub} fkc_eq_last_has : mut ram -> u64 -> bool / diverge :=
   | m k -> (
-    let i := spot_idx k ((m.fk_drops >> 40) & 63);
+    let i := spot k (vec.len m.fk_eql_v << 1) >> 1;
     match true with
       | _ when i < vec.len m.fk_eql_v -> (
         let had := m.fk_eql_v[i];
@@ -311,175 +347,224 @@ let {pub} fkc_eq_last_has : mut ram -> u64 -> bool / diverge :=
 
 let {pub} fkc_eq_last_put : mut ram -> u64 -> () / state, diverge :=
   | m k -> (
-    let i := spot_idx k ((m.fk_drops >> 40) & 63);
+    let i := spot k (vec.len m.fk_eql_v << 1) >> 1;
     match true with
       | _ when i < vec.len m.fk_eql_v -> (m.fk_eql_v[i] := k;)
       | _ -> ()
   )
 
-// ---- loose cache: 8 u64s/slot, zero stack_alloc!
+// ---- loose cache: 16 u32s/slot = [cells 8..11 | cells 4..7 | cells 0..3 | row, sub, val, typ]
+//
+// A key holds the 12 cells of the frame from the first that the row reads, with 0 for
+// those it does not read, and the row. The row says which they are, so the cells need not
+// move together as in vec::near_key. A row that reads further apart has them together.
 
-let fast_mum : u64 -> u64 -> u64 :=
-  | a b -> (
-    let r := u128 a * u128 b;
-    u64 (r & 0xffffffffffffffff) ^ u64 (r >> 64)
-  )
+let cells4 := simd u32 4
+let loose_key := (
+  a : cells4,
+  b : cells4,
+  c : cells4,
+  own : u64
+)
 
-let take_pair_fr : ref (vec u32) -> u32 -> u64 -> (u64, u64) :=
-  | _ _ 0 -> (0, 0)
-  | fr top mask -> (
-    let b0 := ctz64 mask;
-    let m1 := mask & (mask - 1);
-    let v0 := match b0 < top with
-      | false -> u64 0
+// Lane i of a block of four cells holds bit 3 - i of its part of the mask.
+let lane_bits : array u32 12 := [2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1]
+
+// The cells one by one: at the lower end of the frames, or if the row reads them far apart.
+let gather_cells : ref (vec u32) -> mut (array u32 12) -> u32 -> u64 -> u32 -> bool -> () / state, diverge :=
+  | _ _ _ 0 _ _ -> ()
+  | fr cells top mask k apart -> (
+    let b := ctz64 mask;
+    let v := match b < top with
+      | false -> u32 0
       | true -> (
-        let i0 := top - 1 - b0;
+        let i := top - 1 - b;
         match true with
-          | _ when i0 < vec.len fr -> u64 fr[i0]
-          | _ -> u64 0
+          | _ when i < vec.len fr -> fr[i]
+          | _ -> 0
       );
-    match m1 with
-      | 0 -> (v0, 0)
-      | _ -> (
-        let b1 := ctz64 m1;
-        let m2 := m1 & (m1 - 1);
-        let v1 := match b1 < top with
-          | false -> u64 0
-          | true -> (
-            let i1 := top - 1 - b1;
-            match true with
-              | _ when i1 < vec.len fr -> u64 fr[i1]
-              | _ -> u64 0
-          );
-        (v0 | (v1 << 32), m2)
-      )
+    let at := match apart with | true -> k | false -> k + b;
+    (match true with
+      | _ when at < 12 -> (cells[11 - at] := v;)
+      | _ -> ());
+    gather_cells fr cells top (mask & (mask - 1)) (k + match apart with | true -> 1 | false -> 0) apart
   )
 
-let fkc_loose_build_key : mut ram -> u64 -> u32 -> u32 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) :=
-  | m mask top r sub -> (
-    let k6 := u64 r | (u64 sub << 32);
-    let (k0, m1) := take_pair_fr m.fk_frame top mask;
-    match m1 with
-      | 0 -> (k0, u64 0, u64 0, u64 0, u64 0, u64 0, k6)
-      | _ -> (
-        let (k1, m2) := take_pair_fr m.fk_frame top m1;
-        match m2 with
-          | 0 -> (k0, k1, u64 0, u64 0, u64 0, u64 0, k6)
-          | _ -> (
-            let (k2, m3) := take_pair_fr m.fk_frame top m2;
-            match m3 with
-              | 0 -> (k0, k1, k2, u64 0, u64 0, u64 0, k6)
-              | _ -> (
-                let (k3, m4) := take_pair_fr m.fk_frame top m3;
-                match m4 with
-                  | 0 -> (k0, k1, k2, k3, u64 0, u64 0, k6)
-                  | _ -> (
-                    let (k4, m5) := take_pair_fr m.fk_frame top m4;
-                    let (k5, _) := take_pair_fr m.fk_frame top m5;
-                    (k0, k1, k2, k3, k4, k5, k6)
-                  )
-              )
-          )
-      )
+let loose_key_slow : ref (vec u32) -> u32 -> u64 -> u64 -> loose_key / state, diverge :=
+  | fr top mask own -> (
+    let start : array u32 12 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let cells := mut start;
+    let from := near_from mask;
+    (match (mask >> (u64 from & 63)) >> 12 with
+      | 0 -> gather_cells fr cells top mask (0 - from) false
+      | _ -> gather_cells fr cells top mask 0 true);
+    (
+      a := simd.load cells[0..4],
+      b := simd.load cells[4..8],
+      c := simd.load cells[8..12],
+      own := own
+    )
   )
 
-let loose_slot : (u64, u64, u64, u64, u64, u64, u64) -> u32 -> u32 :=
-  | (k0, k1, k2, k3, k4, k5, k6) mask -> (
-    let h0 := fast_mum (k0 ^ k6 ^ 0x243F6A8885A308D3) (k1 ^ 0x13198A2E03707344);
-    let h1 := fast_mum (k2 ^ 0xA4093822299F31D0) (k3 ^ 0x082EFA98EC4E6C89);
-    let h2 := h0 ^ h1;
-    let h := match k4 | k5 with
-      | 0 -> h2
-      | _ -> h2 ^ fast_mum (k4 ^ 0x452821E638D01377) (k5 ^ 0xBE5466CF34E90C6C);
-    let p := (h * 0x9E3779B97F4A7C15) >> 32;
-    u32 ((p >> 6) & 0xffffffff) & mask
+// The first of the twelve cells. It is the first of all if the row reads none behind
+// them, which spares looking for the first that it reads.
+let near_from : u64 -> u32 :=
+  | mask -> match mask < 4096 with
+    | true -> 0
+    | false -> ctz64 mask
+
+let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / state, diverge :=
+  | fr top mask r sub -> (
+    let own := u64 r | (u64 sub << 32);
+    let from := near_from mask;
+    let near := mask >> (u64 from & 63);
+    let lo := top - from - 12;
+    match true with
+      | _ when (near < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
+        let w := ref fr[lo..lo + 12];
+        let x := simd.load w[0..4];
+        let y := simd.load w[4..8];
+        let z := simd.load w[8..12];
+        let has := simd.splat 4 (u32 (near & 4095));
+        let la := simd.load lane_bits[0..4];
+        let lb := simd.load lane_bits[4..8];
+        let lc := simd.load lane_bits[8..12];
+        let none := simd.splat 4 (u32 0);
+        (
+          a := select_lanes (simd.eq (has & la) la) x none,
+          b := select_lanes (simd.eq (has & lb) lb) y none,
+          c := select_lanes (simd.eq (has & lc) lc) z none,
+          own := own
+        )
+      )
+      | _ -> loose_key_slow fr top mask own
   )
 
-let loose_match : ref (vec u64) -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> bool :=
-  | xs base (k0, k1, k2, k3, k4, k5, k6) when (base < 0xfffffff8) ∧ (base + 6 < vec.len xs) -> (
-    let d0 := (xs[base] ^ k0) | (xs[base + 1] ^ k1) | (xs[base + 2] ^ k2) | (xs[base + 3] ^ k3);
-    match d0 with
-      | 0 -> (
-        let d1 := (xs[base + 4] ^ k4) | (xs[base + 5] ^ k5) | (xs[base + 6] ^ k6);
-        decide_bool (d1 = 0)
-      )
+// Where the memory of a large vector starts, an entry that starts eight words later has
+// one line of the processor's cache to itself.
+let loose_lead : u32 := 8
+
+let loose_base : loose_key -> u32 -> u32 :=
+  | k mask -> (
+    let h := (k.a ^ k.c) + (k.b << 15) + (k.b << 4);
+    let lo := u64 (simd.lane 0 h) | (u64 (simd.lane 1 h) << 32);
+    let hi := u64 (simd.lane 2 h) | (u64 (simd.lane 3 h) << 32);
+    let p := (u128 (lo ^ k.own ^ 0x243F6A8885A308D3)) * u128 ((hi + (k.own << 7)) ^ 0x13198A2E03707344);
+    let q := u64 (p & 0xffffffffffffffff) ^ u64 (p >> 64);
+    ((u32 (q >> 32) & mask) << 4) + loose_lead
+  )
+
+let loose_match : ref (slice u32 16) -> loose_key -> bool :=
+  | e k -> (
+    let had := u64 e[12] | (u64 e[13] << 32);
+    let same := simd.and
+      (simd.eq (simd.load e[8..12]) k.c)
+      (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a));
+    match had ^ k.own with
+      | 0 -> simd.all same
       | _ -> false
   )
-  | _ _ _ -> false
 
-let loose_write_key : mut (vec u64) -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u64 -> () / state :=
-  | xs base (k0, k1, k2, k3, k4, k5, k6) vt when (base < 0xfffffff8) ∧ (base + 7 < vec.len xs) -> (
-    xs[base] := k0;
-    xs[base + 1] := k1;
-    xs[base + 2] := k2;
-    xs[base + 3] := k3;
-    xs[base + 4] := k4;
-    xs[base + 5] := k5;
-    xs[base + 6] := k6;
-    xs[base + 7] := vt;
+let loose_put_key : mut (slice u32 16) -> loose_key -> u32 -> u32 -> () / state :=
+  | e k val_ typ_ -> (
+    simd.store k.a e[0..4];
+    simd.store k.b e[4..8];
+    simd.store k.c e[8..12];
+    e[12] := u32 (k.own & 0xffffffff);
+    e[13] := u32 (k.own >> 32);
+    e[14] := val_;
+    e[15] := typ_;
+  )
+
+// A key that waits while its type is worked out: vec::Kept
+let {pub} loose_kept := array u32 16
+
+let loose_keep : mut loose_kept -> loose_key -> () / state :=
+  | e k -> (
+    simd.store k.a e[0..4];
+    simd.store k.b e[4..8];
+    simd.store k.c e[8..12];
+    e[12] := u32 (k.own & 0xffffffff);
+    e[13] := u32 (k.own >> 32);
+  )
+
+let loose_key_kept : ref loose_kept -> loose_key :=
+  | e -> (
+    a := simd.load e[0..4],
+    b := simd.load e[4..8],
+    c := simd.load e[8..12],
+    own := u64 e[12] | (u64 e[13] << 32)
+  )
+
+// What the entry has for the key, which it gets at once if it has another.
+let loose_take_val : mut (vec u32) -> u32 -> loose_key -> u32 / state, diverge :=
+  | xs base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := mut xs[base..base + 16];
+    match loose_match e k with
+      | true -> e[14]
+      | false -> (
+        loose_put_key e k 0 0;
+        0
+      )
+  )
+  | _ _ _ -> 0
+
+let loose_have_typ : ref (vec u32) -> u32 -> loose_key -> u32 / diverge :=
+  | xs base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := ref xs[base..base + 16];
+    match loose_match e k with
+      | true -> e[15]
+      | false -> 0
+  )
+  | _ _ _ -> 0
+
+let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state, diverge :=
+  | xs base k typ_ when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := mut xs[base..base + 16];
+    match loose_match e k with
+      | true -> (e[15] := typ_;)
+      | false -> loose_put_key e k 0 typ_
   )
   | _ _ _ _ -> ()
 
+// The number that stands for the entry is where it starts.
 let {pub} fkc_loose_lookup_val : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | m mask top r sub -> (
-    let k := fkc_loose_build_key m mask top r sub;
-    let slot := loose_slot k m.fk_lmask;
-    let base := slot << 3;
-    match loose_match m.fk_loose_v base k with
-      | true -> (match true with
-        | _ when (base < 0xfffffff8) ∧ (base + 7 < vec.len m.fk_loose_v) ->
-          (u32 (m.fk_loose_v[base + 7] & 0xffffffff), slot)
-        | _ -> (0, slot))
-      | false -> (
-        loose_write_key m.fk_loose_v base k 0;
-        (0, slot)
-      )
+    let k := loose_key_of m.fk_frame top mask r sub;
+    let base := loose_base k m.fk_lmask;
+    let had := loose_take_val m.fk_loose_v base k;
+    (had, base)
   )
 
 let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
-  | m slot val_ -> (
-    let base := slot << 3;
+  | m base val_ -> (
+    let i := base + 14;
     match true with
-      | _ when (base < 0xfffffff8) ∧ (base + 7 < vec.len m.fk_loose_v) -> (
-        let cur := m.fk_loose_v[base + 7];
-        match cur & 0xffffffff with
-          | 0 -> (m.fk_loose_v[base + 7] := (cur & 0xffffffff00000000) | u64 val_;)
+      | _ when i < vec.len m.fk_loose_v -> (
+        match m.fk_loose_v[i] with
+          | 0 -> (m.fk_loose_v[i] := val_;)
           | _ -> ()
       )
       | _ -> ()
   )
 
 let {pub} fkc_loose_lookup_typ :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32, (u64, u64, u64, u64, u64, u64, u64)) / diverge :=
-  | m mask top r sub -> (
-    let k := fkc_loose_build_key m mask top r sub;
-    let slot := loose_slot k m.fk_lmask;
-    let base := slot << 3;
-    let had := match loose_match m.fk_loose_v base k with
-      | true -> (match true with
-        | _ when (base < 0xfffffff8) ∧ (base + 7 < vec.len m.fk_loose_v) -> u32 (m.fk_loose_v[base + 7] >> 32)
-        | _ -> 0)
-      | false -> 0;
-    (had, slot, k)
+  mut ram -> mut loose_kept -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | m wait mask top r sub -> (
+    let k := loose_key_of m.fk_frame top mask r sub;
+    let base := loose_base k m.fk_lmask;
+    let had := loose_have_typ m.fk_loose_v base k;
+    loose_keep wait k;
+    (had, base)
   )
 
-let {pub} fkc_loose_put_typ : mut ram -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 -> () / state, diverge :=
-  | m slot k typ_ -> (
-    let base := slot << 3;
-    match loose_match m.fk_loose_v base k with
-      | true -> (match true with
-        | _ when (base < 0xfffffff8) ∧ (base + 7 < vec.len m.fk_loose_v) -> (
-          let cur := m.fk_loose_v[base + 7];
-          m.fk_loose_v[base + 7] := (cur & 0xffffffff) | (u64 typ_ << 32);
-        )
-        | _ -> ())
-      | false -> loose_write_key m.fk_loose_v base k (u64 typ_ << 32)
-  )
+let {pub} fkc_loose_put_typ : mut ram -> u32 -> ref loose_kept -> u32 -> () / state, diverge :=
+  | m base wait typ_ -> loose_set_typ m.fk_loose_v base (loose_key_kept wait) typ_
 
 // Save/restore for -j 2 worker isolation
 let {pub} fkc_save :
   mut ram ->
-  ((vec u64, vec u64, vec u64, vec u64, vec u64, vec u64, vec u64),
+  ((vec u64, vec u64, vec u64, vec u64, vec u64, vec u64, vec u32),
    (u64, u32),
    (u64, u64, u64, u64)) / alloc, state, diverge, fail escape :=
   | m -> (
@@ -496,7 +581,7 @@ let {pub} fkc_save :
     copy_u64 m.fk_llc_v 0 llc;
     copy_u64 m.fk_lvc_v 0 lvc;
     copy_u64 m.fk_eql_v 0 eq_last;
-    copy_u64 m.fk_loose_v 0 loose;
+    copy_loose m.fk_loose_v 0 loose;
     ((shut, named, cvc, llc, lvc, eq_last, loose),
      (m.fk_drops, m.fk_lmask),
      (m.fk_steps_v, m.fk_shard_v, m.fk_sstop_v, m.fk_lout_v))
@@ -504,7 +589,7 @@ let {pub} fkc_save :
 
 let {pub} fkc_restore :
   mut ram ->
-  ((vec u64, vec u64, vec u64, vec u64, vec u64, vec u64, vec u64),
+  ((vec u64, vec u64, vec u64, vec u64, vec u64, vec u64, vec u32),
    (u64, u32),
    (u64, u64, u64, u64)) -> () / alloc, state, diverge, fail escape :=
   | m ((shut, named, cvc, llc, lvc, eq_last, loose),
@@ -523,7 +608,7 @@ let {pub} fkc_restore :
     copy_u64 llc 0 m.fk_llc_v;
     copy_u64 lvc 0 m.fk_lvc_v;
     copy_u64 eq_last 0 m.fk_eql_v;
-    copy_u64 loose 0 m.fk_loose_v;
+    copy_loose loose 0 m.fk_loose_v;
     m.fk_drops := drops;
     m.fk_lmask := lmask;
     m.fk_steps_v := steps;

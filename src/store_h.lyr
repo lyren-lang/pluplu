@@ -102,33 +102,42 @@ let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
 let {pub} row_get_wa : mut ram -> u32 -> (u32, u32) :=
   | m row -> (
     let i := row << 1;
-    let i1 := i + 1;
     match true with
-      | _ when (i < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) -> (m.nodes[i], m.nodes[i1])
+      | _ when (i < 0xffffffff) ∧ (i + 1 < vec.len m.nodes) -> (m.nodes[i], m.nodes[i + 1])
       | _ -> (0, 0)
   )
 
 let {pub} row_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
   | m row -> (
     let i := row << 1;
-    let i1 := i + 1;
-    let i2 := i + 2;
     match true with
-      | _ when (i < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes) ->
-        (m.nodes[i], m.nodes[i1], m.nodes[i2])
+      | _ when (i < 0xfffffffe) ∧ (i + 2 < vec.len m.nodes) ->
+        (m.nodes[i], m.nodes[i + 1], m.nodes[i + 2])
       | _ -> (0, 0, 0)
   )
 
 let {pub} row_get_wabc : mut ram -> u32 -> (u32, u32, u32, u32) :=
   | m row -> (
     let i := row << 1;
-    let i1 := i + 1;
-    let i2 := i + 2;
-    let i3 := i + 3;
     match true with
-      | _ when (i < vec.len m.nodes) ∧ (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes) ∧ (i3 < vec.len m.nodes) ->
-        (m.nodes[i], m.nodes[i1], m.nodes[i2], m.nodes[i3])
+      | _ when (i < 0xfffffffd) ∧ (i + 3 < vec.len m.nodes) ->
+        (m.nodes[i], m.nodes[i + 1], m.nodes[i + 2], m.nodes[i + 3])
       | _ -> (0, 0, 0, 0)
+  )
+
+// w, a and the first copy of the row
+let {pub} row_get_wa_copy : mut ram -> u32 -> (u32, u32, u32) :=
+  | m row -> (
+    let i := row << 1;
+    match true with
+      | _ when (i < 0xfffffffa) ∧ (i + 5 < vec.len m.nodes) -> (
+        let w := m.nodes[i];
+        let r := match w & f_copy with
+          | 0 -> row
+          | _ -> m.nodes[i + 5];
+        (w, m.nodes[i + 1], r)
+      )
+      | _ -> (0, 0, 0)
   )
 
 let {pub} row_get_u64 : mut ram -> u32 -> u64 :=
@@ -156,7 +165,7 @@ let {pub} row_first_copy : mut ram -> u32 -> u32 :=
     let i := row << 1;
     let ir := i + 5;
     match true with
-      | _ when (i < vec.len m.nodes) ∧ (ir < vec.len m.nodes) -> (
+      | _ when (i < 0xfffffffa) ∧ (ir < vec.len m.nodes) -> (
         let w := m.nodes[i];
         match w & f_copy with
           | 0 -> row
@@ -385,10 +394,9 @@ let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, 
 
 // u32 if_flag(u32 w, u32 flag, u32 x)  (store.h:286)
 let {pub} if_flag : mut ram -> u32 -> u32 -> u32 -> u32 :=
-  | _ w flag x -> (
-    let v := w & flag;
-    (0 - ((v | (0 - v)) >> 31)) & x
-  )
+  | _ w flag x -> match w & flag with
+    | 0 -> 0
+    | _ -> x
 
 // u32 first_copy(u32 row, const Row* n)  (store.h:288)
 let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=

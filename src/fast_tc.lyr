@@ -47,9 +47,10 @@ let env.package.fast_whnf.(
 )
 let env.package.fk_cache.(
   fkc_eq_last_has, fkc_eq_last_put, fkc_loose_put_typ, fkc_shut_get_typ, fkc_shut_put_typ,
+  loose_kept,
 )
 let env.package.fk_frame.(
-  fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push1, fkf_set,
+  fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push1, fkf_set, fkf_bottom,
 )
 let env.package.fk_map.(
   fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
@@ -99,7 +100,7 @@ let env.package.store_h.(
 let env.core.arith.(div)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u32, u64)
 let env.core.result.(err, ok)
 
@@ -1547,7 +1548,7 @@ let fast_tc1_loose_typ : u64 := 60
 
 // V FK::cached_miss<(FK::Kind)2>(u32 row, const V* top, u64 cx, slot, key)  (fast_tc.cpp:578)
 let {pub} fast_tc_fk_cached_miss :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> (u64, u64, u64, u64, u64, u64, u64) -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> ref loose_kept -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx slot key -> (
     let k := fast_tc_row_tag m row;
     let v := match decide_bool (k = t_app) with
@@ -5256,7 +5257,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     fkm_clear m 4;
     vec_clear m (self + fk_stk);
     vec_clear m (self + fk_far_stk);
-    m.fk_fsp_v := 0;
+    m.fk_fsp_v := fkf_bottom;
     stb m (self + fk_eager_reduce) false;
     st32 m (self + fk_shown) 0;
     st64 m (self + fk_run_out) 0;

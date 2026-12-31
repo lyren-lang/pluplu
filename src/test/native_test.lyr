@@ -9,8 +9,8 @@ let env.package.base.(arena_free_all)
 let env.package.base_h.(arena_ctor)
 let env.package.bignum.(bn_from_limbs, bn_shl)
 let env.package.const_fast_h.(open_)
-let env.package.fk_intern.(fk_hash_3, fk_nl_can_insert, fk_nl_put, fk_nl_set_n)
-let env.package.fk_val.(val_is_value_native, val_write_3)
+let env.package.fk_intern.(fk_hash_key, fk_near_intern, fk_nl_get_n, fk_nl_reserve)
+let env.package.fk_val.(val_is_value_native, val_reserve, val_write_key, vkey)
 let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n)
 let env.package.machine.(
@@ -20,41 +20,53 @@ let env.package.vec_h.(vec_hash_words)
 let env.std.(vec)
 let env.std.host.(exit, failure, success, write_error)
 
-let tags : mut ram -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m tier 12 -> (match fk_nl_can_insert m tier 0 4096 with
-    | true -> fail (bug m "full line")
-    | false -> ())
-  | m tier i -> (
-    let h := (i + 1) << 5;
-    (match fk_nl_can_insert m tier 0 h with
-      | true -> ()
-      | false -> fail (bug m "unused tag"));
-    fk_nl_put m tier false 0 h (i + 1);
-    match fk_nl_can_insert m tier 0 h with
-      | true -> fail (bug m "duplicate tag")
-      | false -> tags m tier (i + 1)
+let key : u32 -> u32 -> u64 -> vkey :=
+  | w k q -> (w := w, k := k, q0 := q, q1 := 0x2222333344445555, q2 := 0x80000000ffffffff, q3 := 0)
+
+// Twelve keys find a place in one line, each is found there again, and one more has to wait
+// for a block.
+let places : mut ram -> bool -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m tier first 12 -> (
+    let x := key 1284 3 99;
+    match fk_near_intern m tier 2 (fk_hash_key x) x with
+      | 0 -> ()
+      | _ -> fail (bug m "full line")
+  )
+  | m tier first i -> (
+    let x := key 1284 3 (u64 i);
+    let h := fk_hash_key x;
+    let new := fk_near_intern m tier 2 h x;
+    let same := fk_near_intern m tier 2 h x;
+    let n := fk_nl_get_n m tier false 2;
+    match decide_bool ((new = first + i * 6) ∧ (same = new) ∧ (n = i + 1)) with
+      | true -> places m tier first (i + 1)
+      | false -> fail (bug m "place in a line")
   )
 
 let value : mut ram -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
   | m tier id -> (
     let p := xmalloc m 32;
-    let a := u64 0x1234567800000078;
-    let b := u64 0x2222333344445555;
-    let c := u64 0x80000000ffffffff;
-    st64 m p a;
-    st64 m (p + 8) b;
-    st64 m (p + 16) c;
+    let x := key 1284 3 0x1234567800000078;
+    st64 m p x.q0;
+    st64 m (p + 8) x.q1;
+    st64 m (p + 16) x.q2;
     st64 m (p + 24) 0;
     let h := vec_hash_words m 1284 p 3;
-    (match decide_bool (h = fk_hash_3 1284 a b c) with
+    (match decide_bool (h = fk_hash_key x) with
       | false -> fail (bug m "three-word hash")
       | true -> ());
-    val_write_3 m id 1284 a b c;
+    val_write_key m id x;
     (match val_is_value_native m id 1284 p 3 with
       | false -> fail (bug m "three-word value")
       | true -> ());
-    fk_nl_set_n m tier false 0 0;
-    tags m tier 0
+    let next := id + 64;
+    let room := (u64 (id + 4096) << 32) | u64 next;
+    (match tier with
+      | false -> (m.fk_cn_lim := room;)
+      | true -> (m.fk_on_lim := room;));
+    val_reserve m (next + 256) 4;
+    fk_nl_reserve m tier false 2;
+    places m tier next 0
   )
 
 let fill : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
