@@ -21,7 +21,7 @@ let env.package.store_h.(name_kind, name_len)
 let env.core.bool.(decide_bool, false, true)
 let env.core.text.(string)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u32, u64)
 
 // the loop that collects the components of a name, last first (ref_dbg.cpp:9)
@@ -235,7 +235,7 @@ let {pub} put : mut ram -> u64 -> u32 -> u64 -> i32 -> () / alloc, state, diverg
     )
 
 // case T_LAM: case T_PI (ref_dbg.cpp:62-70); head is "(fun " or "(Pi "
-let put_binder : mut ram -> u64 -> string -> u32 -> u32 -> u32 -> u64 -> i32 -> () / alloc, state, diverge, fail escape :=
+let put_binder : mut ram -> u64 -> ref string -> u32 -> u32 -> u32 -> u64 -> i32 -> () / alloc, state, diverge, fail escape :=
   | m s head xa xb xc f depth -> (
     out m f head;
     put_name m s (xc & 0x3FFFFFFF) f;

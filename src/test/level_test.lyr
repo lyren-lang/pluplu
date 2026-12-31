@@ -19,7 +19,7 @@ let env.core.text.(string)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
 let env.core.io.(println)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
@@ -97,7 +97,7 @@ let digest_answers : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge
     digest_answers m (p + levelsanswer_sizeof) (n - 1) h1
   )
 
-let levels_state : mut ram -> u64 -> string -> () / alloc, state, diverge, log, fail escape :=
+let levels_state : mut ram -> u64 -> ref string -> () / alloc, state, diverge, log, fail escape :=
   | m l tag -> (
     let vn := vec_len m (l + levels_v);
     let tn := vec_len m (l + levels_tab);

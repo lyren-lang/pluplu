@@ -129,7 +129,7 @@ let execute : mut ram -> exit / clock, io, process, fs.read, alloc, state, diver
       )
       | err e when is_bug_at e -> (
         report "internal error: ";
-        report (string.view (bug_what e));
+        report (bug_what e);
         (match with attempt (" ${bug_number e}\n") with
           | ok s -> report (string.view s)
           | err _ -> report "\n");

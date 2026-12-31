@@ -79,7 +79,7 @@ let {pub} is_bug_at : escape -> bool :=
 let {pub} bug_number : escape -> u64 :=
   | e -> e & 0xffffffffffffff
 
-let {pub} bug_what : escape -> string :=
+let {pub} bug_what : escape -> str :=
   | e -> match (e >> 56) & 15 with
     | 0 -> "load at"
     | 1 -> "store at"
@@ -91,13 +91,13 @@ let {pub} bug_what : escape -> string :=
     | _ -> "sign"
 
 // What an escape tells by itself, for the programs that test the machine.
-let {pub} failure_text : escape -> string :=
+let {pub} failure_text : escape -> str :=
   | e when is_bug_at e -> bug_what e
   | e when e = no_memory -> "out of memory"
   | _ -> "left"
 
 // CHECK failed, or the port went wrong: "internal error: <text>", status 134
-let {pub} bug : mut ram -> string -> escape / alloc, state, diverge, fail escape :=
+let {pub} bug : mut ram -> ref string -> escape / alloc, state, diverge, fail escape :=
   | m text -> (
     say m "internal error: ";
     say m text;
@@ -1772,7 +1772,7 @@ let out_byte : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :
     | ok _ -> ()
     | err _ -> fail no_memory)
 
-let {pub} out : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+let {pub} out : mut ram -> u64 -> ref string -> () / alloc, state, diverge, fail escape :=
   | m 1 s -> (match vec.append (str.bytes (string.view s)) m.o with
     | ok _ -> ()
     | err _ -> fail no_memory)
@@ -1868,7 +1868,7 @@ let out_part : mut ram -> u64 -> f64 -> u32 -> () / alloc, state, diverge, fail 
     out_part m f (less_digit (y * 10.0) 1.0 d) (digits - 1)
   )
 
-let {pub} say : mut ram -> string -> () / alloc, state, diverge, fail escape :=
+let {pub} say : mut ram -> ref string -> () / alloc, state, diverge, fail escape :=
   | m s -> out m 2 s
 
 let {pub} say_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1877,7 +1877,7 @@ let {pub} say_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail 
 let {pub} say_cstr : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m p -> out_cstr m 2 p
 
-let {pub} tell : mut ram -> string -> () / alloc, state, diverge, fail escape :=
+let {pub} tell : mut ram -> ref string -> () / alloc, state, diverge, fail escape :=
   | m s -> out m 1 s
 
 let {pub} tell_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1954,7 +1954,7 @@ let lit_same : mut ram -> u64 -> slice u8 -> u32 -> bool / diverge, fail escape 
 
 // snprintf(dst, room, "%s<rest>", p): the string at p (nothing if p is 0), then
 // rest, cut to room - 1 bytes, and a zero.
-let {pub} text_into : mut ram -> u64 -> u64 -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+let {pub} text_into : mut ram -> u64 -> u64 -> u64 -> ref string -> () / alloc, state, diverge, fail escape :=
   | m dst room p rest -> (
     let n := match p with
       | 0 -> 0
@@ -1989,11 +1989,11 @@ let {pub} text_rest : mut ram -> u64 -> u64 -> slice u8 -> u64 -> u32 -> u64 / a
 //   let e := decline m "array too large";
 //   fail e
 // With numbers in the text:  decline m "cannot reserve ${bytes} bytes"
-let {pub} decline : mut ram -> string -> escape / alloc, state, diverge, fail escape :=
+let {pub} decline : mut ram -> ref string -> escape / alloc, state, diverge, fail escape :=
   | m text -> decline_cstr m 0 text
 
 // decline("%s<rest>", p)
-let {pub} decline_cstr : mut ram -> u64 -> string -> escape / alloc, state, diverge, fail escape :=
+let {pub} decline_cstr : mut ram -> u64 -> ref string -> escape / alloc, state, diverge, fail escape :=
   | m p rest -> (
     let way := ld64 m g_escape;
     match way with

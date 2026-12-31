@@ -426,7 +426,7 @@ let {pub} done_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape 
 // ---- helpers of read_export
 
 // decline(text) if the condition holds
-let export_decline_if : mut ram -> bool -> string -> () / alloc, state, diverge, fail escape :=
+let export_decline_if : mut ram -> bool -> ref string -> () / alloc, state, diverge, fail escape :=
   | m true text -> (
     let e := decline m text;
     fail e

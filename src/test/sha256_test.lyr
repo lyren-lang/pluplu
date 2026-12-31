@@ -11,7 +11,7 @@ let env.core.array.(vec)
 let env.core.bool.(false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
 let env.core.io.(print, println)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u8, u32, u64)
 let env.core.result.(err, ok)
 let env.core.text.(str, string)
@@ -36,7 +36,7 @@ let hex_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape 
       hex_from m p (i + 1)
     )
 
-let show : mut ram -> string -> u64 -> () / alloc, state, diverge, fail escape :=
+let show : mut ram -> ref string -> u64 -> () / alloc, state, diverge, fail escape :=
   | m name s -> (
     let top := stack_top m;
     let out_ := stack_alloc m 32;

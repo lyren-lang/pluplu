@@ -23,7 +23,7 @@ let env.std.cpu
 let env.std.cpu.(avx2, has)
 
 // Fast 4-instruction De Bruijn CTZ for nonzero power-of-2 u64 (static .rodata table, offset 37)
-let ctz_debruijn_str : string := "%&U'^VA(b_WOKB6)c\\`IZXP;RLFC=71*dT]@aNJ5[HY:QE<0S?M4G9D/>38.2-,+"
+let ctz_debruijn_str : str := "%&U'^VA(b_WOKB6)c\\`IZXP;RLFC=71*dT]@aNJ5[HY:QE<0S?M4G9D/>38.2-,+"
 
 let ctz_pow2 : ref (slice u8) -> u64 -> u32 :=
   | tbl x -> (
@@ -1259,7 +1259,7 @@ let mul_shifts_idx_near :
   | avx w idx_i idx_end r_p a_p b_p bn32 width -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    let tbl := str.bytes (string.view ctz_debruijn_str);
+    let tbl := str.bytes ctz_debruijn_str;
     match bn32 with
       | 2 when (b_p < 0xfffffff0) ∧ (b_p + 1 < slice.len s) ->
         mul_shifts_idx_bn2 s tbl idx_i idx_end r_p a_p s[b_p] s[b_p + 1] width 0

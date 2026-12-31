@@ -3635,7 +3635,7 @@ let p2_tell_ops : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
     )
 
 // if (P.field != NONE) fprintf(stderr, text)
-let p2_tell_name : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+let p2_tell_name : mut ram -> u64 -> ref string -> () / alloc, state, diverge, fail escape :=
   | m field text -> (
     let v := ld32 m (gv_p + field);
     match v with
@@ -3644,7 +3644,7 @@ let p2_tell_name : mut ram -> u64 -> string -> () / alloc, state, diverge, fail 
   )
 
 // P.flag ? text : ""
-let p2_tell_flag : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
+let p2_tell_flag : mut ram -> u64 -> ref string -> () / alloc, state, diverge, fail escape :=
   | m field text -> (
     let v := ldb m (gv_p + field);
     match v with

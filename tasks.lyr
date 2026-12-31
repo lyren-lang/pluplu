@@ -7,7 +7,7 @@ let env.core.(
   option.(none, some),
   result.(err, ok),
   task.(async),
-  text.(string),
+  text.(str, string),
 )
 let env.std.(fs, process, text)
 let env.std.host.(
@@ -48,7 +48,7 @@ let passed : command -> u8 / async, process, log, alloc, fail oom :=
     | err _ -> (println "cannot launch command"; 1)
 
 // Hash the full byte stream, including line endings, against the original oracle.
-let compare : string -> string -> command -> u8 / async, process, log, alloc, fail oom :=
+let compare : ref string -> str -> command -> u8 / async, process, log, alloc, fail oom :=
   | name digest cmd -> (
     let path := "build/${name}.out";
     match passed (cmd |> with_output_to path) with
@@ -100,7 +100,7 @@ let options : u32 -> command / alloc, fail oom :=
       |> with_argument "PLU_FEED=2,3,4"
       |> with_argument "./build/options_test"
 
-let option_digest : u32 -> string :=
+let option_digest : u32 -> str :=
   | 0 -> "570602857d2e6e84479e5ce046f8f6c12594ea167ab7b85c5de3712f450da561"
   | 1 -> "087951313727a24286b31fea764dbc8f61de96892dbd3d2a487d559d32ef0cb4"
   | 2 -> "a64b49797d9f879574d6de39b059d89bb71e713b24f7a3338f18ea5feecb65fe"
@@ -112,7 +112,7 @@ let option_cases : u32 -> u8 / async, process, log, alloc, diverge, fail oom :=
     | 0 -> option_cases (i + 1)
     | _ -> 1
 
-let test_name : u32 -> string :=
+let test_name : u32 -> str :=
   | 0 -> "machine"
   | 1 -> "proc"
   | 2 -> "options"
@@ -149,7 +149,7 @@ let arg : u32 -> string -> string / io :=
     | some value -> value
     | none -> fallback
 
-let helper : u32 -> string :=
+let helper : u32 -> str :=
   | 0 -> "arena"
   | 1 -> "mutations"
   | 2 -> "bench"
@@ -161,12 +161,12 @@ let helper : u32 -> string :=
   | 8 -> "wall"
   | _ -> "lyren"
 
-let compile_helper_as : ref string -> ref string -> command / io, fs.read, alloc, fail oom :=
+let compile_helper_as : str -> str -> command / io, fs.read, alloc, fail oom :=
   | name out -> tool (compiler ()) |> with_argument "build" |> with_argument "--dialect"
     |> with_argument "full" |> with_argument "${name}.lyr"
     |> with_argument "--out" |> with_argument "build/${out}"
 
-let compile_helper : string -> command / io, fs.read, alloc, fail oom :=
+let compile_helper : str -> command / io, fs.read, alloc, fail oom :=
   | name -> compile_helper_as name name
 
 let tools : u32 -> u8 / async, process, io, fs.read, log, alloc, diverge, fail oom :=
@@ -223,7 +223,7 @@ let run_main :=
       | n -> failure n
 // Compile the real level and store modules with a fail-fast reader boundary.
 // Pulling in the complete reader here exceeds the compiler's unit limit.
-let dependency : u32 -> string :=
+let dependency : u32 -> str :=
   | 0 -> ".config"
   | 1 -> "base"
   | 2 -> "base_h"
