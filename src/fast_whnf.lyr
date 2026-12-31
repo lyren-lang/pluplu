@@ -1406,7 +1406,9 @@ let apply_frame_w : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> 
 // V FK::apply(V f, const V* as, u32 n)  (fast_whnf.cpp:359)
 let {pub} fk_apply : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f as_ n -> (
-    fk_tick m self;
+    let s_ := m.fk_steps_v + 1;
+    m.fk_steps_v := s_;
+    (match m.fk_shard_v < s_ with | true -> fk_out_of_steps m self | false -> ());
     m.fk_lout_v := m.fk_lout_v + 1;
     let (w, g0, row0) := match f < open_ with
       | true -> (
@@ -1533,7 +1535,9 @@ let whnf_core_miss_app : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 / al
 // the for loop of whnf_core_miss  (fast_whnf.cpp:406-437); gives the last v, with w already loaded
 let whnf_core_miss_loop : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self v w cheap_proj -> (
-    fk_tick m self;
+    let s_ := m.fk_steps_v + 1;
+    m.fk_steps_v := s_;
+    (match m.fk_shard_v < s_ with | true -> fk_out_of_steps m self | false -> ());
     let h0 := match v < open_ with
       | true -> (let i := (v << 1) + 6; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
       | false -> (let i := ((v ^ open_) << 1) + 6; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0);
@@ -1580,9 +1584,10 @@ let {pub} fk_whnf_core_miss_w : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / al
     (match v & ~v0 & open_ with
       | 0 -> ()
       | _ -> (let _ := fk_keep m self v0 v; ()));
-    (match cheap_proj with
-      | true -> val_set_u32 m v0 3 v
-      | false -> val_set_u32 m v0 2 v);
+    (let off := match cheap_proj with | true -> u32 3 | false -> u32 2;
+    match v0 < open_ with
+      | true -> (let i := (v0 << 1) + off; match true with | _ when i < vec.len m.fk_c -> (m.fk_c[i] := v;) | _ -> ())
+      | false -> (let i := ((v0 & (open_ - 1)) << 1) + off; match true with | _ when i < vec.len m.fk_o -> (m.fk_o[i] := v;) | _ -> ()));
     m.depth := m.depth - 1;
     v
   )
@@ -3317,7 +3322,9 @@ let whnf_reduce_nat_v : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fa
 // the loop of whnf_miss; its result is r  (fast_whnf.cpp:896-920)
 let fk_whnf_miss_loop : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
-    fk_tick m self;
+    let s_ := m.fk_steps_v + 1;
+    m.fk_steps_v := s_;
+    (match m.fk_shard_v < s_ with | true -> fk_out_of_steps m self | false -> ());
     let t1 := fk_whnf_core m self t false;
     // Each of the steps looks at the word of t1 first.
     let (w, a) := match t1 < open_ with
