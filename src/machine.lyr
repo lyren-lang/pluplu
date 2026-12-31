@@ -1218,7 +1218,7 @@ let {pub} heap_free : mut ram -> u64 -> () / alloc, state, diverge, fail escape 
 // Pool (base.cpp:60-110). All allocation paths run on the same worker.
 // The normal build leaves fresh and freed blocks unpoisoned.
 let {pub} pool_bytes_of : mut ram -> u32 -> u64 :=
-  | _ size -> (pool_unit * (4 + u64 (mod size 4))) << (u64 (div size 4) & 63)
+  | _ size -> (pool_unit * (4 + u64 (size & 3))) << (u64 (size >> 2) & 63)
 
 let {pub} pool_is_for : mut ram -> u64 -> u64 -> bool / fail escape :=
   | m self n when (pool_least ≤ n) ∧ (n ≤ pool_most) -> (

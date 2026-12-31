@@ -323,7 +323,7 @@ let {pub} tab_init : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail e
     st32 m (t + tier_shift) (32 - bits);
     st32 m (t + tier_mask) (cap32 - 1);
     st32 m (t + tier_count) 0;
-    st32 m (t + tier_grow_at) (u32 (div (cap * 5) 8 & 0xffffffff))
+    st32 m (t + tier_grow_at) (u32 (((cap * 5) >> 3) & 0xffffffff))
   )
 
 // the loop of grow_tab  (fast_eval.cpp:117-126)

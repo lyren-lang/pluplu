@@ -1652,38 +1652,28 @@ let {pub} fk_find_field_fn : mut ram -> u64 -> u64 -> () / alloc, state, diverge
       )
   )
 
-// the test of y in the do loop of unfold  (fast_whnf.cpp:474-481); y is the address of `V y`; false: break
-let unfold_add_zero : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self yp x v -> (
-    let y0 := ld32 m yp;
+// the test of y in the do loop of unfold  (fast_whnf.cpp:474-481); false: break
+let unfold_add_zero : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self y0 x v -> (
     let z0 := fk_is_nat_zero m self y0;
     match z0 with
       | true -> true
       | false -> (
         let op := fk_is_open m y0;
-        let stop_ := match op with
-          | false -> true
-          | true -> (
-            let isop := fk_is_nat_op m self y0;
-            match isop with
-              | true -> true
-              | false -> (
-                let u := fk_unfold m self y0;
-                match u with
-                  | 0 -> true
-                  | _ -> (st32 m yp u; false)
-              )
-          );
-        match stop_ with
-          | true -> false
-          | false -> unfold_add_exposed m self yp x v
+        let u := match op with
+          | false -> u32 0
+          | true -> match fk_is_nat_op m self y0 with
+            | true -> u32 0
+            | false -> fk_unfold m self y0;
+        match u with
+          | 0 -> false
+          | _ -> unfold_add_exposed m self u x v
       )
   )
 
 // (fast_whnf.cpp:476-480); false: break
-let unfold_add_exposed : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self yp x v -> (
-    let y := ld32 m yp;
+let unfold_add_exposed : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self y x v -> (
     let z0 := fk_is_nat_zero m self y;
     match z0 with
       | true -> true
@@ -1703,11 +1693,10 @@ let unfold_add_exposed : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, st
   )
 
 // do { ... } while (...)  (fast_whnf.cpp:472-484); gives the last x
-let unfold_add_loop : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self yp x v -> (
+let unfold_add_loop : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self x v -> (
     let y := fk_arg m self x 1;
-    st32 m yp y;
-    let go_on := unfold_add_zero m self yp x v;
+    let go_on := unfold_add_zero m self y x v;
     match go_on with
       | false -> x
       | true -> (
@@ -1715,13 +1704,13 @@ let unfold_add_loop : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state,
         let x2 := fk_arg m self x 0;
         let again := unfold_add_again m self x2 v;
         match again with
-          | true -> unfold_add_loop m self yp x2 v
+          | true -> unfold_add_loop m self x2 v
           | false -> x2
       )
   )
 
 // is_open(x) && nargs(x) == 2 && head(x) == head(v)  (fast_whnf.cpp:484)
-let unfold_add_again : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let unfold_add_again : mut ram -> u64 -> u32 -> u32 -> bool :=
   | m self x v -> (
     let op := fk_is_open m x;
     match op with
@@ -1739,7 +1728,7 @@ let unfold_add_again : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, dive
   )
 
 // is_open(v) && is_nat_op(v) && is_const0(head(v), WK.Nat_add)  (fast_whnf.cpp:470)
-let unfold_is_add : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let unfold_is_add : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self v -> (
     let op := fk_is_open m v;
     match op with
@@ -1841,10 +1830,7 @@ let unfold_add_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, d
         match fk_is_const0 m self a add_ with
           | false -> unfold_delta_wa m self v w a
           | true -> (
-            let top := stack_top m;
-            let yp := stack_alloc m 4;
-            let x := unfold_add_loop m self yp v v;
-            stack_release m top;
+            let x := unfold_add_loop m self v v;
             match decide_bool (x = v) with
               | true -> unfold_delta_wa m self v w a
               | false -> (
@@ -1881,30 +1867,10 @@ let {pub} fk_unfold : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail
   )
 
 // *out = mk_nat(x); return true;
-let reduce_nat_op_nat : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self out_ x -> (
-    let r := fk_mk_nat m self x;
-    st32 m out_ r;
-    true
-  )
-
-// *out = b ? WKV(Bool_true) : WKV(Bool_false); return true;
-let reduce_nat_op_bool : mut ram -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m self out_ b -> (
-    let r := match b with
-      | true -> fast_whnf_wkv m self wki_bool_true wellknown_bool_true
-      | false -> fast_whnf_wkv m self wki_bool_false wellknown_bool_false;
-    st32 m out_ r;
-    true
-  )
-
-// *out = mk_nat_bn(r); return true;
-let reduce_nat_op_bn : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self out_ r -> (
-    let x := fk_mk_nat_bn m self r;
-    st32 m out_ x;
-    true
-  )
+let reduce_nat_op_bool : mut ram -> u64 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self b -> match b with
+    | true -> fast_whnf_wkv m self wki_bool_true wellknown_bool_true
+    | false -> fast_whnf_wkv m self wki_bool_false wellknown_bool_false
 
 // nat_size_in_bytes(r) > NAT_MAX_SIZE -> fast_fail("numeral too large")
 let reduce_nat_op_too_large : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1915,9 +1881,9 @@ let reduce_nat_op_too_large : mut ram -> u64 -> () / alloc, state, diverge, fail
     )
     | false -> ()
 
-// case OP_SIZE  (fast_whnf.cpp:524-530)
-let reduce_nat_op_size : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v out_ -> (
+// case OP_SIZE  (fast_whnf.cpp:524-530); returns 0 if not reduced, else reduced V
+let reduce_nat_op_size : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v -> (
     let na := fk_nargs m self v;
     match na with
       | 1 -> (
@@ -1925,19 +1891,19 @@ let reduce_nat_op_size : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, di
         let a := fk_whnf m self x;
         let tg := fk_tag m self a;
         match decide_bool (tg = v_bytes) with
-          | false -> false
+          | false -> 0
           | true -> (
             let s := fk_lit m self a;
             let len_ := ld32 m (s + str_len);
-            reduce_nat_op_nat m self out_ (u64 len_)
+            fk_mk_nat m self (u64 len_)
           )
       )
-      | _ -> false
+      | _ -> 0
   )
 
-// case OP_SUCC  (fast_whnf.cpp:531-547)
-let reduce_nat_op_succ : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v out_ -> (
+// case OP_SUCC  (fast_whnf.cpp:531-547); returns 0 if not reduced, else reduced V
+let reduce_nat_op_succ : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v -> (
     let na := fk_nargs m self v;
     match na with
       | 1 -> (
@@ -1945,20 +1911,20 @@ let reduce_nat_op_succ : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, di
         let a := fk_whnf m self x;
         let isn := fk_is_nat_lit_ext m self a;
         match isn with
-          | false -> false
+          | false -> 0
           | true -> (
             let tg := fk_tag m self a;
             match decide_bool (tg = v_nat) with
-              | false -> reduce_nat_op_nat m self out_ 1
-              | true -> reduce_nat_op_succ_num m self a out_
+              | false -> fk_mk_nat m self 1
+              | true -> reduce_nat_op_succ_num m self a
           )
       )
-      | _ -> false
+      | _ -> 0
   )
 
 // (fast_whnf.cpp:539-546)
-let reduce_nat_op_succ_num : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self a out_ -> (
+let reduce_nat_op_succ_num : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self a -> (
     let small := fk_nat_small m self a;
     let fits := match small with
       | false -> false
@@ -1971,29 +1937,29 @@ let reduce_nat_op_succ_num : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state
     match fits with
       | true -> (
         let n := fk_nat_u64 m self a;
-        reduce_nat_op_nat m self out_ (n + 1)
+        fk_mk_nat m self (n + 1)
       )
       | false -> (
         let b := fk_nat_bn m self a;
         let r := bn_succ m (self + fk_arena) b;
         let size := fast_whnf_nat_size_in_bytes m r;
         reduce_nat_op_too_large m size;
-        reduce_nat_op_bn m self out_ r
+        fk_mk_nat_bn m self r
       )
   )
 
 // case OP_GET  (fast_whnf.cpp:551-560)
-let reduce_nat_op_get : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v arg1 out_ -> (
+let reduce_nat_op_get : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v arg1 -> (
     let tg1 := fk_tag m self arg1;
     match decide_bool (tg1 = v_bytes) with
-      | false -> false
+      | false -> 0
       | true -> (
         let x := fk_arg m self v 1;
         let arg2 := fk_whnf m self x;
         let isn := fk_is_nat_lit_ext m self arg2;
         match isn with
-          | false -> false
+          | false -> 0
           | true -> (
             let ba := fk_lit m self arg1;
             // The index can be the constant Nat.zero as well as a numeral.
@@ -2013,7 +1979,7 @@ let reduce_nat_op_get : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, sta
                 u64 c
               )
               | false -> u64 0;
-            reduce_nat_op_nat m self out_ byte_
+            fk_mk_nat m self byte_
           )
       )
   )
@@ -2044,61 +2010,61 @@ let reduce_nat_op_gcd : u64 -> u64 -> u64 / diverge, fail escape :=
     reduce_nat_op_gcd b t
   )
 
-// the switch for two numbers below 2^64  (fast_whnf.cpp:571-601); false: break
-let reduce_nat_op_small : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self op a b out_ -> match op with
+// the switch for two numbers below 2^64  (fast_whnf.cpp:571-601); 0 = break to big
+let reduce_nat_op_small : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self op a b -> match op with
     | 1 -> (   // OP_ADD
       let r := a + b;
       match r < a with
-        | true -> false
-        | false -> reduce_nat_op_nat m self out_ r
+        | true -> 0
+        | false -> fk_mk_nat m self r
     )
     | 2 -> (   // OP_SUB
       let r := match b < a with
         | true -> a - b
         | false -> u64 0;
-      reduce_nat_op_nat m self out_ r
+      fk_mk_nat m self r
     )
     | 3 -> (   // OP_MUL
       let w := u128 a * u128 b;
       let hi := u64 (w >> 64);
       match hi with
-        | 0 -> reduce_nat_op_nat m self out_ (u64 (w & 0xffffffffffffffff))
-        | _ -> false
+        | 0 -> fk_mk_nat m self (u64 (w & 0xffffffffffffffff))
+        | _ -> 0
     )
     | 6 -> (   // OP_MOD
       let r := match b with
         | 0 -> a
         | _ -> mod64 a b;
-      reduce_nat_op_nat m self out_ r
+      fk_mk_nat m self r
     )
     | 7 -> (   // OP_DIV
       let r := match b with
         | 0 -> u64 0
         | _ -> div64 a b;
-      reduce_nat_op_nat m self out_ r
+      fk_mk_nat m self r
     )
-    | 8 -> reduce_nat_op_bool m self out_ (decide_bool (a = b))   // OP_BEQ
+    | 8 -> reduce_nat_op_bool m self (decide_bool (a = b))   // OP_BEQ
     | 9 -> (   // OP_BLE
       let le := match a ≤ b with
         | true -> true
         | false -> false;
-      reduce_nat_op_bool m self out_ le
+      reduce_nat_op_bool m self le
     )
-    | 10 -> reduce_nat_op_nat m self out_ (a & b)   // OP_LAND
-    | 11 -> reduce_nat_op_nat m self out_ (a | b)   // OP_LOR
-    | 12 -> reduce_nat_op_nat m self out_ (a ^ b)   // OP_XOR
+    | 10 -> fk_mk_nat m self (a & b)   // OP_LAND
+    | 11 -> fk_mk_nat m self (a | b)   // OP_LOR
+    | 12 -> fk_mk_nat m self (a ^ b)   // OP_XOR
     | 14 -> (   // OP_SHR
       let r := match 64 ≤ b with
         | true -> u64 0
         | false -> a >> (b & 63);
-      reduce_nat_op_nat m self out_ r
+      fk_mk_nat m self r
     )
     | 5 -> (   // OP_GCD
       let g := reduce_nat_op_gcd a b;
-      reduce_nat_op_nat m self out_ g
+      fk_mk_nat m self g
     )
-    | _ -> false
+    | _ -> 0
 
 // tag(a) == V_NAT ? nat_bn(a) : bn_from_u64(arena, 0)  (fast_whnf.cpp:606-607)
 let reduce_nat_op_value : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
@@ -2202,20 +2168,20 @@ let reduce_nat_op_big_result : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 / allo
       0
     )
 
-// the way over big numbers  (fast_whnf.cpp:604-661)
-let reduce_nat_op_big : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self op arg1 arg2 out_ -> (
+// the way over big numbers  (fast_whnf.cpp:604-661); returns reduced V
+let reduce_nat_op_big : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self op arg1 arg2 -> (
     let top := stack_top m;
     let mark := stack_alloc m arenamark_sizeof;
     arena_mark m (self + fk_arena) mark;
     let bigs_before := vec_len m (self + fk_bigs);
     let v1 := reduce_nat_op_value m self arg1;
     let v2 := reduce_nat_op_value m self arg2;
-    let done_ := match op with
+    let res := match op with
       | 8 -> (   // OP_BEQ
         let eq_ := bn_eq m v1 v2;
         arena_release_to m (self + fk_arena) mark;
-        reduce_nat_op_bool m self out_ eq_
+        reduce_nat_op_bool m self eq_
       )
       | 9 -> (   // OP_BLE
         let c := bn_cmp m v1 v2;
@@ -2223,7 +2189,7 @@ let reduce_nat_op_big : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / all
           | true -> true
           | false -> false;
         arena_release_to m (self + fk_arena) mark;
-        reduce_nat_op_bool m self out_ le
+        reduce_nat_op_bool m self le
       )
       | _ -> (
         let r := reduce_nat_op_big_result m self op v1 v2;
@@ -2233,81 +2199,86 @@ let reduce_nat_op_big : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / all
             reduce_nat_op_too_large m size
           )
           | false -> ());
-        let res := fk_mk_nat_bn m self r;
+        let out_v := fk_mk_nat_bn m self r;
         // The digits are kept only if this literal is new.
         let now_ := vec_len m (self + fk_bigs);
         (match decide_bool (now_ = bigs_before) with
           | true -> arena_release_to m (self + fk_arena) mark
           | false -> ());
-        st32 m out_ res;
-        true
+        out_v
       );
     stack_release m top;
-    done_
+    res
   )
 
-// two arguments  (fast_whnf.cpp:550-603)
-let reduce_nat_op_two : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v op out_ -> (
+// two arguments  (fast_whnf.cpp:550-603); returns 0 if not reduced, else reduced V
+let reduce_nat_op_two : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v op -> (
     let x := fk_arg m self v 0;
     let arg1 := fk_whnf m self x;
     match decide_bool (op = op_get) with
-      | true -> reduce_nat_op_get m self v arg1 out_
+      | true -> reduce_nat_op_get m self v arg1
       | false -> (
         let isn1 := fk_is_nat_lit_ext m self arg1;
         match isn1 with
-          | false -> false
+          | false -> 0
           | true -> (
             let y := fk_arg m self v 1;
             let arg2 := fk_whnf m self y;
             let isn2 := fk_is_nat_lit_ext m self arg2;
             match isn2 with
-              | false -> false
-              | true -> reduce_nat_op_both m self op arg1 arg2 out_
+              | false -> 0
+              | true -> reduce_nat_op_both m self op arg1 arg2
           )
       )
   )
 
 // Both below 2^64: most of what a proof ever computes.  (fast_whnf.cpp:565-603)
-let reduce_nat_op_both : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self op arg1 arg2 out_ -> (
+let reduce_nat_op_both : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self op arg1 arg2 -> (
     let small1 := reduce_nat_op_is_small m self arg1;
     let small2 := reduce_nat_op_is_small m self arg2;
-    let done_ := match small1 with
-      | false -> false
+    let r := match small1 with
+      | false -> u32 0
       | true -> match small2 with
-        | false -> false
+        | false -> u32 0
         | true -> (
           let a := reduce_nat_op_u64 m self arg1;
           let b := reduce_nat_op_u64 m self arg2;
-          reduce_nat_op_small m self op a b out_
+          reduce_nat_op_small m self op a b
         );
-    match done_ with
-      | true -> true
-      | false -> reduce_nat_op_big m self op arg1 arg2 out_
+    match r with
+      | 0 -> reduce_nat_op_big m self op arg1 arg2
+      | _ -> r
   )
 
-// bool FK::reduce_nat_op(V v, V* out)  (fast_whnf.cpp:521)
-let {pub} fk_reduce_nat_op : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v out_ -> (
+// Register-returning FK::reduce_nat_op (0 = not reduced, non-zero = reduced V; M1/M2/M3).
+let {pub} fk_reduce_nat_op_v : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v -> (
     let (vw, h) := val_get_wa m v;
     match decide_bool ((vw & 15) = v_app) with
-      | false -> false
+      | false -> 0
       | true -> (
         let w := val_get_u32 m h 0;
         let op := w >> (vsub_shift & 31);
         match decide_bool (op = op_size) with
-          | true -> reduce_nat_op_size m self v out_
+          | true -> reduce_nat_op_size m self v
           | false -> match decide_bool (op = op_succ) with
-            | true -> reduce_nat_op_succ m self v out_
+            | true -> reduce_nat_op_succ m self v
             | false -> (
               let na := vw >> (vsub_shift & 31);
               match na with
-                | 2 -> reduce_nat_op_two m self v op out_
-                | _ -> false
+                | 2 -> reduce_nat_op_two m self v op
+                | _ -> 0
             )
       )
   )
+
+// bool FK::reduce_nat_op(V v, V* out)  (fast_whnf.cpp:521)
+let {pub} fk_reduce_nat_op : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m self v out_ -> match fk_reduce_nat_op_v m self v with
+    | 0 -> false
+    | r -> (st32 m out_ r; true)
 
 // Port of pluplu's fast_whnf.cpp (lines 667 to 892).
 
@@ -2804,7 +2775,7 @@ let fk_reduce_list_cons : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / al
   )
 
 // the lambda link(p) of reduce_list  (fast_whnf.cpp:825)
-let fk_reduce_list_link : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_reduce_list_link : mut ram -> u64 -> u32 -> u32 -> u32 -> bool :=
   | m self f alpha p -> (
     let n := fk_nargs m self p;
     match decide_bool (n = 3) with
@@ -2822,8 +2793,8 @@ let fk_reduce_list_link : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, s
 
 // the loop of concat that follows the links; v changes, and the result is the
 // last xs  (fast_whnf.cpp:828-839)
-let fk_reduce_list_links : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self f alpha v slot -> (
+let fk_reduce_list_links : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self f alpha v -> (
     fk_tick m self;
     let a2 := fk_arg m self v 2;
     vec_push32 m (self + fk_stk) a2;
@@ -2831,7 +2802,7 @@ let fk_reduce_list_links : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / a
     let p := fk_whnf_core m self xs false;
     let linked := fk_reduce_list_link m self f alpha p;
     match linked with
-      | true -> fk_reduce_list_links m self f alpha p slot
+      | true -> fk_reduce_list_links m self f alpha p
       | false -> (
         let n := fk_nargs m self p;
         match decide_bool (n = 2) with
@@ -2845,7 +2816,7 @@ let fk_reduce_list_links : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / a
                 let linked2 := fk_reduce_list_link m self f alpha q2;
                 match linked2 with
                   | false -> xs
-                  | true -> fk_reduce_list_links m self f alpha q2 slot
+                  | true -> fk_reduce_list_links m self f alpha q2
               )
           )
       )
@@ -2889,10 +2860,7 @@ let fk_reduce_list_concat :
     // Each push onto an array hides another concat behind a projection.
     // Keep the elements last first, with one unfolding to see each link.
     let base_ := vec_len m (self + fk_stk);
-    let top := stack_top m;
-    let slot := stack_alloc m 4;
-    let xs0 := fk_reduce_list_links m self f alpha v slot;
-    stack_release m top;
+    let xs0 := fk_reduce_list_links m self f alpha v;
     let xs := fk_whnf m self xs0;
     let nil_name := ld32 m (gv_wk + wellknown_list_nil);
     let is_nil := fk_reduce_list_shaped m self xs 1 nil_name;

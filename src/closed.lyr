@@ -507,7 +507,7 @@ let cm_collect_move_big : mut ram -> mut cmach -> u32 -> u32 / alloc, state, div
         let added := cm_nums_add cm dst_n v 0;
         cm_nums_set_mv cm src_n x added;
         let total := ld64 m (dst_ar + arena_total);
-        (match u64 (div machine_digits 2) < total with | true -> stop m | false -> ());
+        (match u64 (machine_digits >> 1) < total with | true -> stop m | false -> ());
         added
       )
   )
@@ -681,7 +681,7 @@ let cm_collect : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fai
     // Growing past crowded_cells must be noticed again.
     vec.truncate crowded_cells cm.h0;
     cm.flags := (cm.flags ^ 2) & 0xfffffffb;
-    (match div machine_limit 2 < cm.c0 with | true -> stop m | false -> ());
+    (match (machine_limit >> 1) < cm.c0 with | true -> stop m | false -> ());
     c2
   )
 
@@ -1504,7 +1504,7 @@ let cm_list_get : mut ram -> mut cmach -> u64 / alloc, state, diverge, fail esca
       | true -> (
         let id4 := cm_stk_get cm (sn - 4);
         let i := cm_number m cm id4;
-        (match div machine_limit 8 ≤ i with | true -> fail unknown | false -> ());
+        (match (machine_limit >> 3) ≤ i with | true -> fail unknown | false -> ());
         (match decide_bool (cm.list_row = xx) with
           | true -> ()
           | false -> (

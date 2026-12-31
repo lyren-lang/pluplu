@@ -592,5 +592,5 @@ let {pub} row_is_prop : mut ram -> u32 -> i32 / alloc, state, diverge, fail esca
 // Both are function-local statics, made at the first call, when the file has
 // been read (their size depends on it): info_table and const_info make them
 // while they are 0, so there is nothing to do here.
-let {pub} fast_info_init : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} fast_info_init : mut ram -> () :=
   | _ -> ()

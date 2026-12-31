@@ -245,7 +245,7 @@ let {pub} memory_free : mut ram -> u64 / fs.read, alloc, state, diverge, fail es
   )
 
 // void want_large_pages(void* p, size_t bytes)  (base.cpp:217)
-let {pub} want_large_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+let {pub} want_large_pages : mut ram -> u64 -> u64 -> () :=
   | _ _ _ -> ()
 
 // size_t large_pages_to_spare(size_t others)  (base.cpp:227)
@@ -307,12 +307,12 @@ let {pub} renew_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
   | m p bytes -> zero_pages m p bytes
 
 // void populate_pages(void* p, size_t bytes)  (base.cpp:292)
-let {pub} populate_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+let {pub} populate_pages : mut ram -> u64 -> u64 -> () :=
   | _ _ _ -> ()
 
 // void give_back_pages(void* p, size_t bytes, int threads)  (base.cpp:309)
 // Done before exit so that the kernel need not do it: nothing to do here.
-let {pub} give_back_pages : mut ram -> u64 -> u64 -> i32 -> () / alloc, state, diverge, fail escape :=
+let {pub} give_back_pages : mut ram -> u64 -> u64 -> i32 -> () :=
   | _ _ _ _ -> ()
 
 // double now_seconds()  (base.cpp:339)
@@ -779,5 +779,5 @@ let {pub} idtable_clear : mut ram -> u64 -> () / alloc, state, diverge, fail esc
 //   gv_g_large_file : bool  (base.cpp:111 g_large_file)
 //   gv_want_large_pages_off : const bool  (base.cpp:219 want_large_pages()::off)
 //   gv_page_size_n : const size_t  (base.cpp:236 page_size()::n)
-let {pub} base_init : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} base_init : mut ram -> () :=
   | _ -> ()

@@ -1075,7 +1075,7 @@ let {pub} run_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :
   | m self -> st64 m (self + run_left) 0
 
 // u64 run_of(u32 lo, u32 hi)  (check.cpp:427)
-let {pub} run_of : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} run_of : mut ram -> u32 -> u32 -> u64 :=
   | _ lo hi -> (u64 hi << 32 | u64 lo)
 
 // u32 large_rows()  (check.cpp:432)
@@ -1090,7 +1090,7 @@ let with_rows_from : mut ram -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge
   | m a hi to -> match a < hi with
     | false -> a
     | true -> (
-      let mid := a + div (hi - a) 2;
+      let mid := a + ((hi - a) >> 1);
       let before := rows_before m mid;
       match to ≤ u64 before with
         | true -> with_rows_from m a mid to
@@ -1268,7 +1268,7 @@ let large_sort : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escap
   | m d n -> match n < 16 with
     | true -> large_insertion_sort m d n 1
     | false -> (
-      large_heapify m d n (div n 2);
+      large_heapify m d n (n >> 1);
       large_drain m d n
     )
 

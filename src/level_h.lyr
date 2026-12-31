@@ -36,7 +36,7 @@ let {pub} names_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape
   )
 
 // const NameEnt* Names::ent(u32 id)  (level.h:25)
-let {pub} names_ent : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} names_ent : mut ram -> u64 -> u32 -> u64 / fail escape :=
   | m self id -> (
     let nnames := ld32 m (gv_g + store_nnames);
     match id < nnames with
@@ -86,14 +86,14 @@ let {pub} levels_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escap
   )
 
 // u32 Levels::kind(Lv l)  (level.h:85)
-let {pub} levels_kind : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} levels_kind : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self l -> (
     let vd := ld64 m (self + levels_v + vec_d);
     ld32 m (vd + u64 l * lent_sizeof + lent_kind)
   )
 
 // bool Levels::has_param(Lv l)  (level.h:86)
-let {pub} levels_has_param : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} levels_has_param : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self l -> (
     let vd := ld64 m (self + levels_v + vec_d);
     let info := ld32 m (vd + u64 l * lent_sizeof + lent_info);
@@ -101,7 +101,7 @@ let {pub} levels_has_param : mut ram -> u64 -> u32 -> bool / alloc, state, diver
   )
 
 // u32 Levels::depth(Lv l)  (level.h:87)
-let {pub} levels_depth : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} levels_depth : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self l -> (
     let vd := ld64 m (self + levels_v + vec_d);
     let info := ld32 m (vd + u64 l * lent_sizeof + lent_info);
@@ -125,7 +125,7 @@ let levels_base_loop : mut ram -> u64 -> u32 -> u32 / diverge, fail escape :=
   )
 
 // Lv Levels::base(Lv l)  (level.h:99)
-let {pub} levels_base : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} levels_base : mut ram -> u64 -> u32 -> u32 / diverge, fail escape :=
   | m self l -> (
     let vd := ld64 m (self + levels_v + vec_d);
     levels_base_loop m vd l
@@ -141,7 +141,7 @@ let levels_offset_loop : mut ram -> u64 -> u32 -> u64 -> u64 / diverge, fail esc
   )
 
 // u64 Levels::offset(Lv l)  (level.h:103)
-let {pub} levels_offset : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} levels_offset : mut ram -> u64 -> u32 -> u64 / diverge, fail escape :=
   | m self l -> (
     let vd := ld64 m (self + levels_v + vec_d);
     levels_offset_loop m vd l 0

@@ -1719,7 +1719,7 @@ let {pub} fk_check_dom : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / all
 // global objects, and the first values of its variables that do not start as zero.
 // The variables (notes/pluplu/globals.txt):
 //   gv_well_known_known : const u32[62]  (fast_tc.cpp:1751 well_known()::known)
-let {pub} fast_tc_init : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} fast_tc_init : mut ram -> () :=
   // well_known()::known is a function-local static that C++ fills from WK at its first
   // call, when WK has its names. main calls this function before that, so there is
   // nothing to store here: well_known (fast_tc_3) fills it at its first call.
@@ -1728,15 +1728,15 @@ let {pub} fast_tc_init : mut ram -> () / alloc, state, diverge, fail escape :=
 // Port of pluplu's fast_tc.cpp (lines 606 to 1192).
 
 // G.nodes[row].a
-let fast_tc_2_row_a : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc_2_row_a : mut ram -> u32 -> u32 :=
   | m row -> row_get_a m row
 
 // G.nodes[row].b
-let fast_tc_2_row_b : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc_2_row_b : mut ram -> u32 -> u32 :=
   | m row -> row_get_b m row
 
 // G.nodes[row].c
-let fast_tc_2_row_c : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc_2_row_c : mut ram -> u32 -> u32 :=
   | m row -> row_get_c m row
 
 // typed<CHK>
@@ -1746,7 +1746,7 @@ let fast_tc_2_typed : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / alloc
     | false -> fk_typed m self row top cx
 
 // for (u32 r = row; row_tag(r) == tg; r = G.nodes[r].b) depth++;
-let fast_tc_2_count_binders : mut ram -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc_2_count_binders : mut ram -> u32 -> u32 -> u32 -> u32 / diverge :=
   | m tg r depth -> (
     let (w, _, b) := row_get_wab m r;
     match decide_bool ((w & 15) = tg) with
@@ -3228,7 +3228,7 @@ let fk_step_or_settle_from : mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> u64 
           | true -> false
           | false -> (
             let limit := ld64 m (self + fk_step_limit);
-            match budget < div limit 64 with
+            match budget < (limit >> 6) with
               | true -> true
               | false -> false
           )
@@ -4493,15 +4493,12 @@ let fk_lazy_delta_among : mut ram -> u64 -> u32 -> bool / alloc, state, diverge,
 // bool FK::lazy_delta_proj(V t_n, V s_n, u32 sname, u32 idx)  (fast_tc.cpp:1372)
 let {pub} fk_lazy_delta_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self t_n s_n sname idx -> (
+    // Single 16-byte frame [pair(8B), t_n(4B), s_n(4B)] (M5 allocation coalescing)
     let top := stack_top m;
-    let pt := stack_alloc m 4;
-    let ps := stack_alloc m 4;
-    st32 m pt t_n;
-    st32 m ps s_n;
-    let pair := stack_alloc m fkunsettled_sizeof;
-    st32 m (pair + fkunsettled_t) 0;
-    st32 m (pair + fkunsettled_s) 0;
-    let r := fk_lazy_delta_proj_loop m self pt ps pair sname idx;
+    let fr := stack_alloc m 16;
+    st64 m fr 0;
+    st64 m (fr + 8) (u64 t_n | (u64 s_n << 32));
+    let r := fk_lazy_delta_proj_loop m self (fr + 8) (fr + 12) fr sname idx;
     stack_release m top;
     r
   )

@@ -934,8 +934,8 @@ let {pub} mul_base : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, s
   )
 
 // size_t kara_scratch(size_t n)  (bignum.cpp:124)
-let {pub} kara_scratch : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | _ n -> 8 * n + 256
+let {pub} kara_scratch : mut ram -> u64 -> u64 :=
+  | _ n -> (n << 3) + 256
 
 // sa[m] = add_n(sa, a1, a0, h); if (m > h) sa[m] = add_1(sa + h, a1 + h, m - h, sa[m]);
 // kara does this for a into sa and for b into sb. h_m is m in C++.
@@ -1388,10 +1388,10 @@ let {pub} mul_sparse : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () /
   )
 
 // for (size_t x = bn; x >= KARATSUBA; x /= 2) each -= each / 4;
-let mul_any_each : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let mul_any_each : mut ram -> u64 -> u64 -> u64 / diverge :=
   | m x each -> match karatsuba ≤ x with
     | false -> each
-    | true -> mul_any_each m (div x 2) (each - div each 4)
+    | true -> mul_any_each m (x >> 1) (each - (each >> 2))
 
 // the `if (an >= 8)` block of mul_any; true where C++ returns
 let mul_any_other_ways : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
@@ -1487,12 +1487,12 @@ let {pub} mul_any : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / al
 
 // while (q >= b || q * dn0 > b * rhat + un) { q--; rhat += dn1; if (rhat >= b) break; }
 // The loop of div128, run for q1 and for q0; rhat is not used behind it.
-let div128_adjust : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m q rhat dn1 dn0 un -> (
+let div128_adjust : u64 -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :=
+  | q rhat dn1 dn0 un -> (
     let b := u64 0x100000000;
     let again := match b ≤ q with
       | true -> true
-      | false -> b * rhat + un < q * dn0;
+      | false -> (rhat << 32) + un < q * dn0;
     match again with
       | false -> q
       | true -> (
@@ -1500,36 +1500,39 @@ let div128_adjust : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, s
         let rhat2 := rhat + dn1;
         match b ≤ rhat2 with
           | true -> q2
-          | false -> div128_adjust m q2 rhat2 dn1 dn0 un
+          | false -> div128_adjust q2 rhat2 dn1 dn0 un
       )
   )
 
-// u64 div128(u64 hi, u64 lo, u64 d, u64* rem)  (bignum.cpp:258)
-let {pub} div128 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m hi lo d rem -> (
-    let b := u64 0x100000000;
+// Pure register-only div128 returning (quotient, remainder) without ram/stack_alloc (M1/M2/M3).
+let div128_val : u64 -> u64 -> u64 -> (u64, u64) / diverge, fail escape :=
+  | hi lo d -> (
     let dn1 := d >> 32;
     let dn0 := d & 0xFFFFFFFF;
     let un1 := lo >> 32;
     let un0 := lo & 0xFFFFFFFF;
     let q1_0 := div64 hi dn1;
     let rhat1 := hi - q1_0 * dn1;
-    let q1 := div128_adjust m q1_0 rhat1 dn1 dn0 un1;
-    let un21 := hi * b + un1 - q1 * d;
+    let q1 := div128_adjust q1_0 rhat1 dn1 dn0 un1;
+    let un21 := (hi << 32) + un1 - q1 * d;
     let q0_0 := div64 un21 dn1;
     let rhat0 := un21 - q0_0 * dn1;
-    let q0 := div128_adjust m q0_0 rhat0 dn1 dn0 un0;
-    st64 m rem (un21 * b + un0 - q0 * d);
-    q1 * b + q0
+    let q0 := div128_adjust q0_0 rhat0 dn1 dn0 un0;
+    ((q1 << 32) + q0, (un21 << 32) + un0 - q0 * d)
+  )
+
+// u64 div128(u64 hi, u64 lo, u64 d, u64* rem)  (bignum.cpp:258)
+let {pub} div128 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m hi lo d rem -> (
+    let (q, r) := div128_val hi lo d;
+    st64 m rem r;
+    q
   )
 
 // u64 invert_limb(u64 d)  (bignum.cpp:281)
-let {pub} invert_limb : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m d -> (
-    let top := stack_top m;
-    let r := stack_alloc m 8;
-    let q := div128 m (d ^ 0xffffffffffffffff) 0xffffffffffffffff d r;
-    stack_release m top;
+let {pub} invert_limb : mut ram -> u64 -> u64 / diverge, fail escape :=
+  | _ d -> (
+    let (q, _) := div128_val (d ^ 0xffffffffffffffff) 0xffffffffffffffff d;
     q
   )
 
@@ -2925,22 +2928,29 @@ let bn_shr_and_sparse :
     r
   )
 
-let bn_shr_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
+let bn_shr_and_slice : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
   | w ri xi mi cnt sh rs last_next when 1 < cnt -> (
     let xi1 := xi + 1;
     match true with
-      | _ when (ri < vec.len w) ∧ (xi < vec.len w) ∧ (xi1 < vec.len w) ∧ (mi < vec.len w) -> (
+      | _ when (ri < slice.len w) ∧ (xi < slice.len w) ∧ (xi1 < slice.len w) ∧ (mi < slice.len w) -> (
         let lo := shr64 w[xi] (u64 sh);
         let hi := shl64 w[xi1] (u64 rs);
         let mask := w[mi];
         w[ri] := (lo | hi) & mask;
-        bn_shr_and_words w (ri + 1) xi1 (mi + 1) (cnt - 1) sh rs last_next
+        bn_shr_and_slice w (ri + 1) xi1 (mi + 1) (cnt - 1) sh rs last_next
       )
       | _ -> ()
   )
-  | w ri xi mi 1 sh rs last_next when (xi < vec.len w) ∧ (mi < vec.len w) ->
-    bn_set_word w ri ((shr64 w[xi] (u64 sh) | shl64 last_next (u64 rs)) & w[mi])
+  | w ri xi mi 1 sh rs last_next when (ri < slice.len w) ∧ (xi < slice.len w) ∧ (mi < slice.len w) -> (
+    w[ri] := (shr64 w[xi] (u64 sh) | shl64 last_next (u64 rs)) & w[mi];
+  )
   | _ _ _ _ _ _ _ _ -> ()
+
+let bn_shr_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w ri xi mi cnt sh rs last_next -> (
+    let len := vec.len w;
+    bn_shr_and_slice (mut w[0..len]) ri xi mi cnt sh rs last_next
+  )
 
 let bn_shr_and_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m r x md left_ n sh rs when 0 < n -> (

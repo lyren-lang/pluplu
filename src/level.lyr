@@ -990,7 +990,7 @@ let {pub} levels_undef_param : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / allo
   )
 
 // u32 ctor_rank(u32 kind)  (level.cpp:397)
-let {pub} ctor_rank : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} ctor_rank : mut ram -> u32 -> u32 :=
   // zero 0, param 1, (mvar 2,) succ 3, max 4, imax 5
   | _ kind -> match kind with
     | 0 -> 0          // L_ZERO

@@ -354,5 +354,5 @@ let {pub} first_copy_1 : mut ram -> u32 -> u32 :=
 // global objects, and the first values of its variables that do not start as zero.
 // The variables (notes/pluplu/globals.txt):
 //   gv_no_levels : const const u32[1]  (store.h:74 NO_LEVELS)
-let {pub} store_h_init : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} store_h_init : mut ram -> () :=
   | _ -> ()   // NO_LEVELS is {0}, which is what memory starts as

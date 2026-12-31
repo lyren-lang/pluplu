@@ -40,12 +40,12 @@ let {pub} probebudget_begin : mut ram -> u64 -> u64 -> () / alloc, state, diverg
   )
 
 // u64 ProbeBudget::next(u64 steps)  (probe.h:30)
-let {pub} probebudget_next : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} probebudget_next : mut ram -> u64 -> u64 -> u64 / fail escape :=
   | m self steps -> (
     let earn16 := ld64 m (self + probebudget_earn16);
     let steps0 := ld64 m (self + probebudget_steps0);
     let inside := ld64 m (self + probebudget_inside);
-    let earned := probebudget_advance + div (earn16 * (steps - steps0 - inside)) 16;
+    let earned := probebudget_advance + ((earn16 * (steps - steps0 - inside)) >> 4);
     let lost := ld64 m (self + probebudget_lost);
     let limit := ld64 m (self + probebudget_limit);
     match earned < (lost + limit) with
@@ -61,7 +61,7 @@ let {pub} probebudget_ended : mut ram -> u64 -> u64 -> () / alloc, state, diverg
     let limit := ld64 m (self + probebudget_limit);
     let start := ld64 m (self + probebudget_start);
     match start < limit with
-      | true -> st64 m (self + probebudget_limit) (div limit 2)
+      | true -> st64 m (self + probebudget_limit) (limit >> 1)
       | false -> ()
   )
 

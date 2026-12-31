@@ -1341,7 +1341,7 @@ let {pub} rk_try_unfold_proj_app : mut ram -> u64 -> u32 -> u64 -> bool / clock,
   )
 
 // int compare_hints(const Decl* a, const Decl* b)  (ref_tc.cpp:1574)
-let {pub} ref_tc_compare_hints : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+let {pub} ref_tc_compare_hints : mut ram -> u64 -> u64 -> i32 / fail escape :=
   | m a b -> (
     let ha := ld8 m (a + decl_hint);
     let hb := ld8 m (b + decl_hint);

@@ -483,7 +483,7 @@ let export_capacities : mut ram -> u64 -> () / alloc, state, diverge, fail escap
     rows_reserve_native m (u32 (ecap & 0xffffffff));
     copytable_open m gv_g_copies size;
     listtable_open m gv_g_lists size;
-    listtable_open m gv_g_params (div size 64);
+    listtable_open m gv_g_params (size >> 6);
     st32 m (names + nameent_pre) 0;
     st32 m (names + nameent_len_kind) 0;
     let empty_ := lit m "";

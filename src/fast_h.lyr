@@ -23,7 +23,7 @@ let env.package.fast_tc.(
   fk_type_lam, fk_type_lam_true, fk_type_of_miss, fk_type_open,
 )
 let env.package.fast_whnf.(
-  fk_apply, fk_find_field_fn, fk_find_field_row, fk_reduce_nat_op, fk_reduce_proj_core, fk_whnf_core_miss,
+  fk_apply, fk_find_field_fn, fk_find_field_row, fk_reduce_nat_op, fk_reduce_nat_op_v, fk_reduce_proj_core, fk_whnf_core_miss,
   fk_whnf_core_miss_w,
 )
 let env.package.fk_cache.(
@@ -809,7 +809,7 @@ let fk_eval_const_at : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diver
   )
 
 // FK::Shut* FK::shut_place(u64 key)  (fast.h:613)
-let {pub} fk_shut_place : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} fk_shut_place : mut ram -> u64 -> u64 -> u64 :=
   | _ _ _ -> 0
 
 // V FK::known(u32 val)  (fast.h:615)
@@ -822,7 +822,7 @@ let {pub} fk_known : mut ram -> u64 -> u32 -> u32 / state :=
   )
 
 // FK::Shut* FK::shut_take(u32 row, u32 sub)  (fast.h:620)
-let {pub} fk_shut_take : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} fk_shut_take : mut ram -> u64 -> u32 -> u32 -> u64 :=
   | _ _ _ _ -> 0
 
 // V FK::eval_closed(u32 row, u32 sub)  (fast.h:626)
@@ -1129,16 +1129,7 @@ let {pub} fk_reduce_nat_v : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge
     let w := val_get_u32 m v 0;
     match w & vf_nat with
       | 0 -> 0
-      | _ -> (
-        let top := stack_top m;
-        let out_ := stack_alloc m 4;
-        let ok_ := fk_reduce_nat_op m self v out_;
-        let r := match ok_ with
-          | true -> ld32 m out_
-          | false -> u32 0;
-        stack_release m top;
-        r
-      )
+      | _ -> fk_reduce_nat_op_v m self v
   )
 
 // bool FK::is_nat_lit_ext(V v)  (fast.h:773)
@@ -1484,7 +1475,7 @@ let {pub} fk_cached_run : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, st
 // global objects, and the first values of its variables that do not start as zero.
 // The variables (notes/pluplu/globals.txt):
 //   gv_far_list_none : const const u32[1]  (fast.h:573 far_list()::none)
-let {pub} fast_h_init : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} fast_h_init : mut ram -> () :=
   // far_list()::none is {0}, which is what memory starts as; fast.h has no other global
   // object with a constructor and no variable with a value.
   | _ -> ()
