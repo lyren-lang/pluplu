@@ -18,6 +18,7 @@ let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
+let env.alloc.vec.(reserve)
 
 let fk_zero_grow_loop : mut (vec u32) -> slice u32 16 -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs tile want -> match vec.len xs < want with
@@ -34,10 +35,17 @@ let fk_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
       fk_zero_grow_loop xs tile[0..16] want
     )
 
+let reserve_u32 : u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+  | n xs -> match reserve n xs with
+    | ok _ -> ()
+    | err _ -> fail no_memory
+
 let {pub} val_init_tiers : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     vec.truncate 0 m.fk_c;
     vec.truncate 0 m.fk_o;
+    reserve_u32 8388608 m.fk_c;
+    reserve_u32 2097152 m.fk_o;
     fk_zero_grow m.fk_c 16;
     let ph_i := ph << 1;
     match true with

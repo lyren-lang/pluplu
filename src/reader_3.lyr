@@ -52,10 +52,10 @@ let env.package.lay_store_h.(
   times_ready_at_first, times_room, times_when_read,
 )
 let env.package.machine.(
-  decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_size, i32_of_u32, ld32, ld64, ld8,
-  ldb, lit, made, memcpy, memset, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr, st32, st64,
-  st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32, u64_of_i64,
-  unknown, xfree, xmalloc,
+  decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
+  ld64, ld8, ldb, lit, made, memcpy, memset, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr,
+  st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32,
+  u64_of_i64, unknown, xfree, xmalloc,
 )
 let env.package.options.(env_chunk, env_cold, env_force_cold, env_look, env_piece, env_pool, setting_or)
 let env.package.reader_1.(
@@ -1507,6 +1507,7 @@ let {pub} read_export : mut ram -> u64 -> i32 -> bool -> u64 -> i32 / clock, fs.
       | true -> i32_of_u32 exit_reject
       | false -> (
         export_parse m r path meanwhile;
+        file_release m;
         export_after m r verbose t0
       );
     reader_dtor m r;

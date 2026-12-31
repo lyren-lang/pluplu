@@ -11,6 +11,7 @@ let env.core.num.(u32, u64, u128)
 let env.core.result.(err, ok)
 let env.core.simd.(select_lanes, simd)
 let env.std.(vec)
+let env.alloc.vec.(reserve)
 
 let grow_u64_fill_loop : mut (vec u64) -> slice u64 16 -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs tile want -> match vec.len xs < want with
@@ -48,9 +49,12 @@ let fill_u64_loop : mut (vec u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
 
 let ensure_u64 : mut (vec u64) -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | xs need fill -> (
-    match vec.len xs < need with
-      | true -> grow_u64_fill xs need fill
-      | false -> ();
+    (match vec.len xs < need with
+      | true -> (
+        (match reserve need xs with | ok _ -> () | err _ -> fail no_memory);
+        grow_u64_fill xs need fill
+      )
+      | false -> ());
     vec.truncate need xs
   )
 
@@ -102,6 +106,7 @@ let ensure_loose : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
   | xs need -> match vec.len xs < need with
     | false -> vec.truncate need xs
     | true -> (
+      (match reserve need xs with | ok _ -> () | err _ -> fail no_memory);
       let no : u32 := 0xffffffff;
       let tile : array u32 16 := [no, no, no, no, no, no, no, no, no, no, no, no, no, no, no, no];
       ensure_loose_loop xs tile[0..16] need

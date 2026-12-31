@@ -17,9 +17,10 @@ let env.package.lay_store_h.(
   memorycounts_sizeof,
 )
 let env.package.machine.(
-  cstr, decline, div64, escape, g_pool, heap_free, heap_malloc, i64_of_u64, ld32, ld64, ld8, ldb, lit,
-  made, memcmp, memcpy, memset, mod64, pool_reserve, ram, st32, st64, st8, stack_alloc, stack_release,
-  stack_top, stb, strlen, text_rest, u64_of_i64, xfree, xmalloc, zero_pages,
+  cstr, decline, div64, escape, far_is, far_release, far_reserve, g_pool, heap_free, heap_malloc,
+  i64_of_u64, ld32, ld64, ld8, ldb, lit, made, memcmp, memcpy, memset, mod64, pool_reserve, ram, st32,
+  st64, st8, stack_alloc, stack_release, stack_top, stb, strlen, text_rest, u64_of_i64, xfree, xmalloc,
+  zero_pages,
 )
 let env.core.array.(slice, vec)
 let env.core.result.(err, ok)
@@ -286,21 +287,33 @@ let {pub} reserve_pages : mut ram -> u64 -> bool -> u64 / alloc, state, diverge,
     let edge : u64 := match large with
       | true when large_enough ≤ len -> 2097152
       | _ -> 4096;
-    let room := len + 4096 + edge + 16;
-    let raw := heap_malloc m room;
-    let p := (raw + 16 + edge - 1) & (0xffffffffffffffff - (edge - 1));
-    zero_pages m raw room;
-    st64 m (p - 8) raw;
-    p
+    match 65536 ≤ len with
+      | true -> far_reserve m (len + 4096) edge
+      | false -> (
+        let room := len + 4096 + edge + 16;
+        let raw := heap_malloc m room;
+        let p := (raw + 16 + edge - 1) & (0xffffffffffffffff - (edge - 1));
+        zero_pages m raw room;
+        st64 m (p - 8) raw;
+        p
+      )
   )
 
 // void release_pages(void* p, size_t bytes)  (base.cpp:263)
 let {pub} release_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ 0 _ -> ()
-  | m p _ -> (
-    let raw := ld64 m (p - 8);
-    heap_free m raw    // pages are cleared when they are taken again
-  )
+  | m p bytes -> match far_is p with
+    | true -> (
+      let wanted := match bytes with
+        | 0 -> 1
+        | _ -> bytes;
+      let len := whole_pages m wanted;
+      far_release m p (len + 4096)
+    )
+    | false -> (
+      let raw := ld64 m (p - 8);
+      heap_free m raw    // pages are cleared when they are taken again
+    )
 
 // void renew_pages(void* p, size_t bytes)  (base.cpp:267)
 let {pub} renew_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=

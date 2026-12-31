@@ -16,6 +16,7 @@ let env.core.num.(u32, u64, u128)
 let env.core.result.(err, ok)
 let env.core.simd.(simd)
 let env.std.(vec)
+let env.alloc.vec.(reserve)
 
 let grow_u32_zeros_loop : mut (vec u32) -> slice u32 16 -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs tile want -> match vec.len xs < want with
@@ -66,15 +67,22 @@ let {pub} fk_hash_key : vkey -> u32 :=
 
 // ---- Tier.tab operations
 
+let reserve_u32 : u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+  | n xs -> match reserve n xs with
+    | ok _ -> ()
+    | err _ -> fail no_memory
+
 let {pub} fk_tab_init_native : mut ram -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
   | m is_open cap -> match is_open with
     | false -> (
       vec.truncate 0 m.fk_tab_c;
+      reserve_u32 cap m.fk_tab_c;
       grow_u32_zeros m.fk_tab_c cap;
       vec.truncate cap m.fk_tab_c
     )
     | true -> (
       vec.truncate 0 m.fk_tab_o;
+      reserve_u32 cap m.fk_tab_o;
       grow_u32_zeros m.fk_tab_o cap;
       vec.truncate cap m.fk_tab_o
     )
@@ -131,12 +139,16 @@ let line_lead : u32 := 8
 let line_base : u32 -> u32 :=
   | line -> (line << 4) + line_lead
 
-let {pub} fk_nl_reset : mut ram -> () / state :=
+let {pub} fk_nl_reset : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     vec.truncate 0 m.fk_nl_c;
     vec.truncate 0 m.fk_bk_c;
     vec.truncate 0 m.fk_nl_o;
     vec.truncate 0 m.fk_bk_o;
+    reserve_u32 2097152 m.fk_nl_c;
+    reserve_u32 1048576 m.fk_bk_c;
+    reserve_u32 524288 m.fk_nl_o;
+    reserve_u32 524288 m.fk_bk_o;
   )
 
 let zero_blocks : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=

@@ -19,6 +19,7 @@ let env.core.mem.(alloc, mut)
 let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
+let env.alloc.vec.(reserve)
 
 // ---- Native Store.nodes (m.nodes : vec u32, 6 u32s per node; row = number * 3, base = row * 2)
 
@@ -40,8 +41,22 @@ let nodes_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail e
 let {pub} rows_reset_native : mut ram -> () / state :=
   | m -> vec.truncate 0 m.nodes
 
-let {pub} rows_reserve_native : mut ram -> u32 -> () / state :=
-  | m _ -> vec.truncate 0 m.nodes
+let reserve_u32 : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
+  | n xs -> match reserve n xs with
+    | ok _ -> true
+    | err _ -> false
+
+let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ecap -> (
+    vec.truncate 0 m.nodes;
+    let want0 := u64 ecap * 6;
+    let want : u32 := match want0 < 8388608 with
+      | true -> u32 (want0 & 0xffffffff)
+      | false -> 8388608;
+    match reserve_u32 want m.nodes with
+      | true -> ()
+      | false -> fail no_memory
+  )
 
 let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
   | m row off -> (

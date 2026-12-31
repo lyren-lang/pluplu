@@ -223,8 +223,8 @@ let entries : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
 // which are often reserved for the worst case and hardly written: they read as zero and
 // take no room until the first store to 64 KiB of them, like pages of mmap. That gives
 // them the next page of w, whose own near addresses are then left out.
-let far_base : u64 := 0x200000000 + 64
-let far_page : u32 := 131072             // the number of the 64 KiB at far_base
+let far_base : u64 := 0x10000000 + 64
+let far_page : u32 := 4096               // the number of the 64 KiB at far_base
 let far_least : u64 := 0x400000          // the smallest block that is far
 
 // One more page of w. Its words stay below those that far addresses would have, so that
@@ -292,6 +292,26 @@ let take_far : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
     let at := m.far_brk;
     far_to m (at + ((n + 15) & 0xfffffffffffffff0));
     at
+  )
+
+let {pub} far_is : u64 -> bool :=
+  | p -> far_base ≤ p
+
+// Sparse, zero-on-demand far block aligned to `edge`, occupying exclusive 64 KiB far pages.
+let {pub} far_reserve : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m bytes edge -> (
+    let base := ((m.far_brk - 64 + 65535) & 0xffffffffffff0000) + 64;
+    let p := (base + edge - 1) & (0xffffffffffffffff - (edge - 1));
+    let end_ := ((p + bytes - 64 + 65535) & 0xffffffffffff0000) + 64;
+    far_to m end_;
+    p
+  )
+
+let {pub} far_release : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p bytes -> (
+    let start := ((p - 64) & 0xffffffffffff0000) + 64;
+    let end_ := ((p + bytes - 64 + 65535) & 0xffffffffffff0000) + 64;
+    zero_pages m start (end_ - start)
   )
 
 // Words that w has room for from the start. Room that is not written costs nothing, and
@@ -1694,6 +1714,19 @@ let {pub} bswap64 : u64 -> u64 :=
 // Main reads the export file directly into native m.t : vec u8.
 // file_load records its true length and appends 64 zero bytes so unaligned
 // 8-byte fast-path reads near EOF never go out of bounds.
+let reserve_u8 : u32 -> mut (vec u8) -> bool / alloc, state, diverge :=
+  | n xs -> match reserve n xs with
+    | ok _ -> true
+    | err _ -> false
+
+let {pub} file_reserve : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m n -> match reserve_u8 n m.t with
+    | true -> ()
+    | false -> fail no_memory
+
+let {pub} file_release : mut ram -> () / alloc, state :=
+  | m -> (m.t := vec.empty ();)
+
 let {pub} file_load : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     m.file_len := u64 (vec.len m.t);
