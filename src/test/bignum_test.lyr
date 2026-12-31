@@ -8,6 +8,9 @@ let env.package.bignum.(
   bn_shr, bn_shr_and, bn_sub, bn_succ, bn_to_decimal, bn_xor,
 )
 let env.package.bignum_h.(bn_bytes, bn_eq, bn_fits_u64, bn_is_zero, bn_low)
+// Not called: it makes the test large enough to be compiled module by module.
+// As one unit, bignum has more places to prove than the checker answers.
+let env.package.closed.(fk_closed_bool)
 let env.package.const_reader.(ki, kk)
 let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)

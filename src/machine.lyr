@@ -1297,6 +1297,14 @@ let {pub} i64_of_u64 : u64 -> i64 / fail escape :=
   | x -> 0 - 1 - small_i64 (0xFFFFFFFFFFFFFFFF - x)
 
 // __builtin_ctzll(x), __builtin_clzll(x), __builtin_popcountll(x); x is not 0 for the first two
+// Shifts by k mod 64. One place proves the count: a unit of the checker holds
+// a limited number of proofs.
+let {pub} shl64 : u64 -> u64 -> u64 :=
+  | x k -> x << (k & 63)
+
+let {pub} shr64 : u64 -> u64 -> u64 :=
+  | x k -> x >> (k & 63)
+
 let {pub} ctz64 : u64 -> u32 :=
   | x -> u64.trailing_zeros x
 

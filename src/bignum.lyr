@@ -6,14 +6,14 @@ let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum.(powten_d, powten_n, powten_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)
 let env.package.machine.(
-  bug, bug_at, clz64, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, memcpy, memmove, memset,
+  bug, bug_at, clz64, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, shl64, shr64, memcpy, memmove, memset,
   ram, st32, st64, st8, stack_alloc, stack_release, stack_top, xfree, xmalloc,
 )
 let env.core.arith.(div, mod)
 let env.core.array.(vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u8, u32, u64, u128)
 let env.core.simd.(simd)
 let env.std.(vec)
@@ -200,6 +200,20 @@ let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fai
   )
 
 let bn_add_n_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
+  | w ri ai bi cnt c when (4 ≤ cnt) ∧ (ri < 0xfffffff0) ∧ (ai < 0xfffffff0) ∧ (ri + 4 ≤ vec.len w) ∧ (ai + 4 ≤ vec.len w) ∧ (bi < 0xfffffff0) ∧ (bi + 4 ≤ vec.len w) -> (
+    let x := ref w[ai..ai + 4];
+    let y := ref w[bi..bi + 4];
+    let t0 := u128 x[0] + u128 y[0] + u128 c;
+    let t1 := u128 x[1] + u128 y[1] + u128 (u64 (t0 >> 64));
+    let t2 := u128 x[2] + u128 y[2] + u128 (u64 (t1 >> 64));
+    let t3 := u128 x[3] + u128 y[3] + u128 (u64 (t2 >> 64));
+    let z := mut w[ri..ri + 4];
+    z[0] := u64 (t0 & 0xffffffffffffffff);
+    z[1] := u64 (t1 & 0xffffffffffffffff);
+    z[2] := u64 (t2 & 0xffffffffffffffff);
+    z[3] := u64 (t3 & 0xffffffffffffffff);
+    bn_add_n_words w (ri + 4) (ai + 4) (bi + 4) (cnt - 4) (u64 (t3 >> 64))
+  )
   | w ri ai bi cnt c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     let t := u128 w[ai] + u128 w[bi] + u128 c;
     w[ri] := u64 (t & 0xffffffffffffffff);
@@ -221,6 +235,20 @@ let {pub} add_n : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
   | m r a b n -> bn_add_n_pages m r a b n 0
 
 let bn_sub_n_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
+  | w ri ai bi cnt bw when (4 ≤ cnt) ∧ (ri < 0xfffffff0) ∧ (ai < 0xfffffff0) ∧ (ri + 4 ≤ vec.len w) ∧ (ai + 4 ≤ vec.len w) ∧ (bi < 0xfffffff0) ∧ (bi + 4 ≤ vec.len w) -> (
+    let x := ref w[ai..ai + 4];
+    let y := ref w[bi..bi + 4];
+    let t0 := u128 x[0] - u128 y[0] - u128 bw;
+    let t1 := u128 x[1] - u128 y[1] - u128 (u64 (t0 >> 127));
+    let t2 := u128 x[2] - u128 y[2] - u128 (u64 (t1 >> 127));
+    let t3 := u128 x[3] - u128 y[3] - u128 (u64 (t2 >> 127));
+    let z := mut w[ri..ri + 4];
+    z[0] := u64 (t0 & 0xffffffffffffffff);
+    z[1] := u64 (t1 & 0xffffffffffffffff);
+    z[2] := u64 (t2 & 0xffffffffffffffff);
+    z[3] := u64 (t3 & 0xffffffffffffffff);
+    bn_sub_n_words w (ri + 4) (ai + 4) (bi + 4) (cnt - 4) (u64 (t3 >> 127))
+  )
   | w ri ai bi cnt bw when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     let t := u128 w[ai] - u128 w[bi] - u128 bw;
     w[ri] := u64 (t & 0xffffffffffffffff);
@@ -314,6 +342,19 @@ let {pub} sub_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
 
 
 let bn_mul_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 / state, diverge :=
+  | w ri ai cnt b c when (4 ≤ cnt) ∧ (ri < 0xfffffff0) ∧ (ai < 0xfffffff0) ∧ (ri + 4 ≤ vec.len w) ∧ (ai + 4 ≤ vec.len w) -> (
+    let x := ref w[ai..ai + 4];
+    let t0 := u128 x[0] * u128 b + u128 c;
+    let t1 := u128 x[1] * u128 b + u128 (u64 (t0 >> 64));
+    let t2 := u128 x[2] * u128 b + u128 (u64 (t1 >> 64));
+    let t3 := u128 x[3] * u128 b + u128 (u64 (t2 >> 64));
+    let z := mut w[ri..ri + 4];
+    z[0] := u64 (t0 & 0xffffffffffffffff);
+    z[1] := u64 (t1 & 0xffffffffffffffff);
+    z[2] := u64 (t2 & 0xffffffffffffffff);
+    z[3] := u64 (t3 & 0xffffffffffffffff);
+    bn_mul_1_words w (ri + 4) (ai + 4) (cnt - 4) b (u64 (t3 >> 64))
+  )
   | w ri ai cnt b c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
     let t := u128 w[ai] * u128 b + u128 c;
     w[ri] := u64 (t & 0xffffffffffffffff);
@@ -336,6 +377,20 @@ let {pub} mul_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
 
 
 let bn_addmul_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 / state, diverge :=
+  | w ri ai cnt b c when (4 ≤ cnt) ∧ (ri < 0xfffffff0) ∧ (ai < 0xfffffff0) ∧ (ri + 4 ≤ vec.len w) ∧ (ai + 4 ≤ vec.len w) -> (
+    let x := ref w[ai..ai + 4];
+    let y := ref w[ri..ri + 4];
+    let t0 := u128 x[0] * u128 b + u128 y[0] + u128 c;
+    let t1 := u128 x[1] * u128 b + u128 y[1] + u128 (u64 (t0 >> 64));
+    let t2 := u128 x[2] * u128 b + u128 y[2] + u128 (u64 (t1 >> 64));
+    let t3 := u128 x[3] * u128 b + u128 y[3] + u128 (u64 (t2 >> 64));
+    let z := mut w[ri..ri + 4];
+    z[0] := u64 (t0 & 0xffffffffffffffff);
+    z[1] := u64 (t1 & 0xffffffffffffffff);
+    z[2] := u64 (t2 & 0xffffffffffffffff);
+    z[3] := u64 (t3 & 0xffffffffffffffff);
+    bn_addmul_1_words w (ri + 4) (ai + 4) (cnt - 4) b (u64 (t3 >> 64))
+  )
   | w ri ai cnt b c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
     let t := u128 w[ai] * u128 b + u128 w[ri] + u128 c;
     w[ri] := u64 (t & 0xffffffffffffffff);
@@ -516,22 +571,29 @@ let {pub} kara : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state
 
 
 let bn_lshift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
-  | w ri ai cnt s c when (4 ≤ cnt) ∧ (ri < 0xfffffffc) ∧ (ai < 0xfffffffc) ∧ (ri + 3 < vec.len w) ∧ (ai + 3 < vec.len w) -> (
+  | w ri ai cnt s c when (9 ≤ cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
+    // The first word takes c; each of the 8 behind it takes the word before
+    // it. All are read before the first is written: r may be a.
     let rs := (64 - s) & 63;
-    let x0 := w[ai];
-    w[ri] := (x0 << (s & 63)) | c;
-    let x1 := w[ai + 1];
-    w[ri + 1] := (x1 << (s & 63)) | (x0 >> rs);
-    let x2 := w[ai + 2];
-    w[ri + 2] := (x2 << (s & 63)) | (x1 >> rs);
-    let x3 := w[ai + 3];
-    w[ri + 3] := (x3 << (s & 63)) | (x2 >> rs);
-    bn_lshift_words w (ri + 4) (ai + 4) (cnt - 4) s (x3 >> rs)
+    let ri1 := ri + 1;
+    let ai1 := ai + 1;
+    let first := w[ai];
+    match true with
+      | _ when (ri1 < 0xfffffff0) ∧ (ai1 < 0xfffffff0) ∧ (ai < 0xfffffff0) ∧ (ri1 + 8 ≤ vec.len w) ∧ (ai1 + 8 ≤ vec.len w)
+          ∧ (ai + 8 ≤ vec.len w) -> (
+        let low := simd.load w[ai..ai + 8];
+        let high := simd.load w[ai1..ai1 + 8];
+        let last := simd.lane 7 high;
+        simd.store ((high << (s & 63)) | (low >> rs)) w[ri1..ri1 + 8];
+        bn_set_word w ri ((shl64 first (u64 s)) | c);
+        bn_lshift_words w (ri + 9) (ai + 9) (cnt - 9) s (last >> rs)
+      )
+      | _ -> c
   )
   | w ri ai cnt s c when (0 < cnt) ∧ (ri < vec.len w) ∧ (ai < vec.len w) -> (
     let rs := (64 - s) & 63;
     let x := w[ai];
-    w[ri] := (x << (s & 63)) | c;
+    w[ri] := (shl64 x (u64 s)) | c;
     bn_lshift_words w (ri + 1) (ai + 1) (cnt - 1) s (x >> rs)
   )
   | _ _ _ _ _ c -> c
@@ -1000,17 +1062,29 @@ let {pub} div_preinv : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc
   )
 
 let bn_rshift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w ri ai cnt sh rs last_next when 8 < cnt -> (
+    let ai1 := ai + 1;
+    match true with
+      | _ when (ri < 0xfffffff0) ∧ (ai1 < 0xfffffff0) ∧ (ai < 0xfffffff0) ∧ (ri + 8 ≤ vec.len w) ∧ (ai1 + 8 ≤ vec.len w)
+          ∧ (ai + 8 ≤ vec.len w) -> (
+        let low := simd.load w[ai..ai + 8];
+        let high := simd.load w[ai1..ai1 + 8];
+        simd.store ((low >> (sh & 63)) | (high << (rs & 63))) w[ri..ri + 8];
+        bn_rshift_words w (ri + 8) (ai + 8) (cnt - 8) sh rs last_next
+      )
+      | _ -> ()
+  )
   | w ri ai cnt sh rs last_next when 1 < cnt -> (
     let ai1 := ai + 1;
     match true with
       | _ when (ri < vec.len w) ∧ (ai < vec.len w) ∧ (ai1 < vec.len w) -> (
-        w[ri] := (w[ai] >> (sh & 63)) | (w[ai1] << (rs & 63));
+        w[ri] := shr64 w[ai] (u64 sh) | shl64 w[ai1] (u64 rs);
         bn_rshift_words w (ri + 1) ai1 (cnt - 1) sh rs last_next
       )
       | _ -> ()
   )
   | w ri ai cnt sh rs last_next when (cnt = 1) ∧ (ai < vec.len w) ->
-    bn_set_word w ri ((w[ai] >> (sh & 63)) | (last_next << (rs & 63)))
+    bn_set_word w ri (shr64 w[ai] (u64 sh) | shl64 last_next (u64 rs))
   | _ _ _ _ _ _ _ -> ()
 
 let bn_rshift_pages : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -1061,8 +1135,8 @@ let divrem_1_shift : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 ->
       let x := ld64 m (a + k * 8);
       let low := match k with
         | 0 -> u64 0
-        | _ -> lo >> ((64 - s) & 63);
-      let u0 := (x << (s & 63)) | low;
+        | _ -> shr64 lo (u64 (64 - s));
+      let u0 := (shl64 x (u64 s)) | low;
       let (qk, r2) := div_preinv_val r u0 dn v;
       st64 m (q + k * 8) qk;
       divrem_1_shift m q a dn v s r2 k
@@ -1072,15 +1146,15 @@ let divrem_1_shift : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 ->
 let {pub} divrem_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m q a an d -> (
     let s := clz64 d;
-    let dn := d << (s & 63);
+    let dn := shl64 d (u64 s);
     let v := invert_limb m dn;
     match s with
       | 0 -> divrem_1_norm m q a dn v 0 an
       | _ -> (
         let x := ld64 m (a + (an - 1) * 8);
-        let r0 := x >> ((64 - s) & 63);
+        let r0 := shr64 x (u64 (64 - s));
         let r := divrem_1_shift m q a dn v s r0 an;
-        r >> (s & 63)
+        shr64 r (u64 s)
       )
   )
 
@@ -1336,7 +1410,7 @@ let {pub} dec_split : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 -> u64 / alloc,
     match small with
       | true -> dec_simple m out_ s len
       | false -> (
-        let lo_digits := u64 19 << (bignum_index (level - 1) & 63);
+        let lo_digits := shl64 19 (u64 (bignum_index (level - 1)));
         match len ≤ lo_digits with
           | true -> dec_split m out_ s len pows (level - 1)
           | false -> dec_split_halves m out_ s len pows level lo_digits
@@ -1356,7 +1430,7 @@ let bn_from_decimal_zeros : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, 
 
 // while (((size_t)19 << level) < len) level++;
 let bn_from_decimal_level : mut ram -> u64 -> i32 -> i32 / alloc, state, diverge, fail escape :=
-  | m len level -> match (u64 19 << (bignum_index level & 63)) < len with
+  | m len level -> match (shl64 19 (u64 (bignum_index level))) < len with
     | false -> level
     | true -> bn_from_decimal_level m len (level + 1)
 
@@ -1467,6 +1541,37 @@ let {pub} bn_hash : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :
 
 // Page-direct disjoint add prefix; returns end ri reached
 let bn_add_disjoint_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | w ri rend ai bi when (ri < 0xffffffe0) ∧ (ri + 16 ≤ rend) ∧ (ri + 16 ≤ vec.len w) ∧ (ai < 0xffffffe0)
+      ∧ (ai + 16 ≤ vec.len w) ∧ (bi < 0xffffffe0) ∧ (bi + 16 ≤ vec.len w) -> (
+    let xs := ref w[ai..ai + 16];
+    let ys := ref w[bi..bi + 16];
+    let x0 := simd.load xs[0..4];
+    let y0 := simd.load ys[0..4];
+    let c0 := x0 & y0;
+    let r0 := x0 | y0;
+    let x1 := simd.load xs[4..8];
+    let y1 := simd.load ys[4..8];
+    let c1 := c0 | (x1 & y1);
+    let r1 := x1 | y1;
+    let x2 := simd.load xs[8..12];
+    let y2 := simd.load ys[8..12];
+    let c2 := c1 | (x2 & y2);
+    let r2 := x2 | y2;
+    let x3 := simd.load xs[12..16];
+    let y3 := simd.load ys[12..16];
+    let c3 := c2 | (x3 & y3);
+    let r3 := x3 | y3;
+    match simd.bitmask (simd.eq c3 (simd.splat 4 (u64 0))) with
+      | 15 -> (
+        let zs := mut w[ri..ri + 16];
+        simd.store r0 zs[0..4];
+        simd.store r1 zs[4..8];
+        simd.store r2 zs[8..12];
+        simd.store r3 zs[12..16];
+        bn_add_disjoint_words w (ri + 16) rend (ai + 16) (bi + 16)
+      )
+      | _ -> ri
+  )
   | w ri rend ai bi when (ri < rend) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     let x := w[ai];
     let y := w[bi];
@@ -1714,7 +1819,7 @@ let {pub} bn_mod : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, 
 let gcd64_loop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m a b -> (
     let zb := u64 (ctz64 b);
-    let b1 := b >> (zb & 63);
+    let b1 := shr64 b zb;
     // if (a > b) swap(a, b)
     let (lo, hi) := match b1 < a with
       | true -> (b1, a)
@@ -1734,8 +1839,8 @@ let {pub} gcd64 : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail esc
       | _ -> (
         let sh := u64 (ctz64 (a | b));
         let za := u64 (ctz64 a);
-        let odd_gcd := gcd64_loop m (a >> (za & 63)) b;
-        odd_gcd << (sh & 63)
+        let odd_gcd := gcd64_loop m (shr64 a za) b;
+        shl64 odd_gcd sh
       )
 
 // the while (y->n > 1) of bn_gcd (bignum.cpp:655-669); gives the last x and y
@@ -1927,6 +2032,25 @@ let combine_or : u64 := 1
 let combine_xor : u64 := 2
 
 let bn_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri rend ai bi when (ri < 0xffffffe0) ∧ (ri + 24 ≤ rend) ∧ (ri + 24 ≤ vec.len w) ∧ (ai < 0xffffffe0)
+      ∧ (ai + 24 ≤ vec.len w) ∧ (bi < 0xffffffe0) ∧ (bi + 24 ≤ vec.len w) -> (
+    let xs := ref w[ai..ai + 24];
+    let ys := ref w[bi..bi + 24];
+    let r0 := simd.load xs[0..4] & simd.load ys[0..4];
+    let r1 := simd.load xs[4..8] & simd.load ys[4..8];
+    let r2 := simd.load xs[8..12] & simd.load ys[8..12];
+    let r3 := simd.load xs[12..16] & simd.load ys[12..16];
+    let r4 := simd.load xs[16..20] & simd.load ys[16..20];
+    let r5 := simd.load xs[20..24] & simd.load ys[20..24];
+    let zs := mut w[ri..ri + 24];
+    simd.store r0 zs[0..4];
+    simd.store r1 zs[4..8];
+    simd.store r2 zs[8..12];
+    simd.store r3 zs[12..16];
+    simd.store r4 zs[16..20];
+    simd.store r5 zs[20..24];
+    bn_and_words w (ri + 24) rend (ai + 24) (bi + 24)
+  )
   | w ri rend ai bi when (ri < rend) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     w[ri] := w[ai] & w[bi];
     bn_and_words w (ri + 1) rend (ai + 1) (bi + 1)
@@ -1934,6 +2058,25 @@ let bn_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, dive
   | _ _ _ _ _ -> ()
 
 let bn_or_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri rend ai bi when (ri < 0xffffffe0) ∧ (ri + 24 ≤ rend) ∧ (ri + 24 ≤ vec.len w) ∧ (ai < 0xffffffe0)
+      ∧ (ai + 24 ≤ vec.len w) ∧ (bi < 0xffffffe0) ∧ (bi + 24 ≤ vec.len w) -> (
+    let xs := ref w[ai..ai + 24];
+    let ys := ref w[bi..bi + 24];
+    let r0 := simd.load xs[0..4] | simd.load ys[0..4];
+    let r1 := simd.load xs[4..8] | simd.load ys[4..8];
+    let r2 := simd.load xs[8..12] | simd.load ys[8..12];
+    let r3 := simd.load xs[12..16] | simd.load ys[12..16];
+    let r4 := simd.load xs[16..20] | simd.load ys[16..20];
+    let r5 := simd.load xs[20..24] | simd.load ys[20..24];
+    let zs := mut w[ri..ri + 24];
+    simd.store r0 zs[0..4];
+    simd.store r1 zs[4..8];
+    simd.store r2 zs[8..12];
+    simd.store r3 zs[12..16];
+    simd.store r4 zs[16..20];
+    simd.store r5 zs[20..24];
+    bn_or_words w (ri + 24) rend (ai + 24) (bi + 24)
+  )
   | w ri rend ai bi when (ri < rend) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     w[ri] := w[ai] | w[bi];
     bn_or_words w (ri + 1) rend (ai + 1) (bi + 1)
@@ -1941,6 +2084,25 @@ let bn_or_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diver
   | _ _ _ _ _ -> ()
 
 let bn_xor_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri rend ai bi when (ri < 0xffffffe0) ∧ (ri + 24 ≤ rend) ∧ (ri + 24 ≤ vec.len w) ∧ (ai < 0xffffffe0)
+      ∧ (ai + 24 ≤ vec.len w) ∧ (bi < 0xffffffe0) ∧ (bi + 24 ≤ vec.len w) -> (
+    let xs := ref w[ai..ai + 24];
+    let ys := ref w[bi..bi + 24];
+    let r0 := simd.load xs[0..4] ^ simd.load ys[0..4];
+    let r1 := simd.load xs[4..8] ^ simd.load ys[4..8];
+    let r2 := simd.load xs[8..12] ^ simd.load ys[8..12];
+    let r3 := simd.load xs[12..16] ^ simd.load ys[12..16];
+    let r4 := simd.load xs[16..20] ^ simd.load ys[16..20];
+    let r5 := simd.load xs[20..24] ^ simd.load ys[20..24];
+    let zs := mut w[ri..ri + 24];
+    simd.store r0 zs[0..4];
+    simd.store r1 zs[4..8];
+    simd.store r2 zs[8..12];
+    simd.store r3 zs[12..16];
+    simd.store r4 zs[16..20];
+    simd.store r5 zs[20..24];
+    bn_xor_words w (ri + 24) rend (ai + 24) (bi + 24)
+  )
   | w ri rend ai bi when (ri < rend) ∧ (ri < vec.len w) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     w[ri] := w[ai] ^ w[bi];
     bn_xor_words w (ri + 1) rend (ai + 1) (bi + 1)
@@ -2077,7 +2239,7 @@ let bn_shr_and_idx_sn_inner :
         let mi := md_p + off32;
         let v := match true with
           | _ when (xi < vec.len w) ∧ (xi1 < vec.len w) ∧ (mi < vec.len w) ->
-            ((w[xi] >> (sh & 63)) | (w[xi1] << ((64 - sh) & 63))) & w[mi]
+            (shr64 w[xi] (u64 sh) | shl64 w[xi1] (u64 (64 - sh))) & w[mi]
           | _ -> u64 0;
         match v with
           | 0 -> bn_shr_and_idx_sn_inner w (idx_i + 1) idx_end ridx_i sh base fast_cnt rd_p x_p md_p
@@ -2147,7 +2309,7 @@ let bn_shr_and_idx_sn_pages :
                 let xi := ld64 m (x + bytes);
                 let xj := match i + 1 < left_ with | true -> ld64 m (x + bytes + 8) | false -> u64 0;
                 let d := ld64 m (md + bytes);
-                let v := ((xi >> (sh & 63)) | (xj << (rs & 63))) & d;
+                let v := (shr64 xi (u64 sh) | shl64 xj (u64 rs)) & d;
                 let (rnz3, rn3) := match v with
                   | 0 -> (rnz2, rn2)
                   | _ -> (
@@ -2189,8 +2351,8 @@ let bn_shr_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -
     let xi1 := xi + 1;
     match true with
       | _ when (ri < vec.len w) ∧ (xi < vec.len w) ∧ (xi1 < vec.len w) ∧ (mi < vec.len w) -> (
-        let lo := w[xi] >> (sh & 63);
-        let hi := w[xi1] << (rs & 63);
+        let lo := shr64 w[xi] (u64 sh);
+        let hi := shl64 w[xi1] (u64 rs);
         let mask := w[mi];
         w[ri] := (lo | hi) & mask;
         bn_shr_and_words w (ri + 1) xi1 (mi + 1) (cnt - 1) sh rs last_next
@@ -2198,7 +2360,7 @@ let bn_shr_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -
       | _ -> ()
   )
   | w ri xi mi 1 sh rs last_next when (xi < vec.len w) ∧ (mi < vec.len w) ->
-    bn_set_word w ri (((w[xi] >> (sh & 63)) | (last_next << (rs & 63))) & w[mi])
+    bn_set_word w ri ((shr64 w[xi] (u64 sh) | shl64 last_next (u64 rs)) & w[mi])
   | _ _ _ _ _ _ _ _ -> ()
 
 let bn_shr_and_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
