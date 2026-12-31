@@ -175,26 +175,18 @@ let vec_hash_slow_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / diverge, f
 // u32 vec::hash_words(u32 w, const u64* q, u32 k)  (vec.h:194)
 let {pub} vec_hash_words : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m wv q k -> (
-    let qoff := q - 64;
-    let qvp := u32 ((qoff >> 16) & 0xffffffff);
-    let qwi := u32 ((qoff >> 3) & 8191);
-    let need := match k < 4 with | true -> u32 4 | false -> k;
+    let need := match k < 4 with | true -> u64 4 | false -> u64 k;
+    let wlen := u64 (vec.len m.w);
+    let qi64 := ((q - 64) >> 3) + 8192;
+    let qi := u32 (qi64 & 0xffffffff);
     match true with
-      | _ when ((q & 7) = 0) ∧ (qoff < 0x7ffffff00) ∧ (qvp < vec.len m.pt) ∧ (qwi + need ≤ 8192) -> (
-        let qi := m.pt[qvp] + qwi;
-        let qi1 := qi + 1;
-        let qi2 := qi + 2;
-        let qi3 := qi + 3;
-        match true with
-          | _ when (qi < vec.len m.w) ∧ (qi1 < vec.len m.w) ∧ (qi2 < vec.len m.w) ∧ (qi3 < vec.len m.w) -> (
-            let h0 := fast_mum (m.w[qi] ^ 0x243F6A8885A308D3) (m.w[qi1] ^ (u64 wv << 32) ^ 0x13198A2E03707344);
-            let h1 := fast_mum (m.w[qi2] ^ h0) (m.w[qi3] ^ 0xA4093822299F31D0);
-            let h := match 4 < k with
-              | true -> vec_hash_direct_rest m.w (qi + 4) (k - 4) h1
-              | false -> h1;
-            u32 (h >> 32)
-          )
-          | _ -> fail (bug_at 2 (u64 qi))
+      | _ when ((q & 7) = 0) ∧ (qi64 < wlen) ∧ (need ≤ wlen - qi64) ∧ (qi < 0xfffffff0) ∧ (qi + 3 < vec.len m.w) -> (
+        let h0 := fast_mum (m.w[qi] ^ 0x243F6A8885A308D3) (m.w[qi + 1] ^ (u64 wv << 32) ^ 0x13198A2E03707344);
+        let h1 := fast_mum (m.w[qi + 2] ^ h0) (m.w[qi + 3] ^ 0xA4093822299F31D0);
+        let h := match 4 < k with
+          | true -> vec_hash_direct_rest m.w (qi + 4) (k - 4) h1
+          | false -> h1;
+        u32 (h >> 32)
       )
       | _ -> (
         let q0 := ld64 m q;
@@ -220,36 +212,21 @@ let read4_w : ref (vec u64) -> u32 -> (u64, u64, u64, u64) / fail escape :=
 // bool vec::same_words(void* r, const u64* q, u32 k)  (vec.h:214)
 let {pub} vec_same_words : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m r q k -> (
-    let roff := r - 64;
-    let qoff := q - 64;
-    let rvp := u32 ((roff >> 16) & 0x7ffff);
-    let qvp := u32 ((qoff >> 16) & 0x7ffff);
-    let rwi := u32 ((roff >> 3) & 8191);
-    let qwi := u32 ((qoff >> 3) & 8191);
-    match decide_bool ((((r | q) & 7) = 0) ∧ ((roff | qoff) < 0x7ffffff00) ∧ (rwi ≤ 8188) ∧ (qwi ≤ 8188)) with
-      | true -> (match pt_pair m.pt rvp qvp with
-        | (rp, qp, true) -> (
-          let (r0, r1, r2, r3) := read4_w m.w (rp + rwi);
-          let (q0, q1, q2, q3) := read4_w m.w (qp + qwi);
-          let k64 := u64 k;
-          let m1 := 0 - ((u64 1 - k64) >> 63);
-          let m2 := 0 - ((u64 2 - k64) >> 63);
-          let m3 := 0 - ((u64 3 - k64) >> 63);
-          let d := (r0 ^ q0) | ((r1 & m1) ^ q1) | ((r2 & m2) ^ q2) | ((r3 & m3) ^ q3);
-          decide_bool (d = 0)
-        )
-        | _ -> (
-          let k64 := u64 k;
-          let d0 := ld64u m r ^ ld64 m q;
-          let m1 := 0 - ((u64 1 - k64) >> 63);
-          let m2 := 0 - ((u64 2 - k64) >> 63);
-          let m3 := 0 - ((u64 3 - k64) >> 63);
-          let d1 := d0 | ((ld64u m (r + 8) & m1) ^ ld64 m (q + 8));
-          let d2 := d1 | ((ld64u m (r + 16) & m2) ^ ld64 m (q + 16));
-          let d3 := d2 | ((ld64u m (r + 24) & m3) ^ ld64 m (q + 24));
-          decide_bool (d3 = 0)
-        ))
-      | _ -> (
+    let wlen := u64 (vec.len m.w);
+    let ri := ((r - 64) >> 3) + 8192;
+    let qi := ((q - 64) >> 3) + 8192;
+    match decide_bool (((r | q) & 7) = 0) ∧ (ri < wlen) ∧ (qi < wlen) ∧ (4 ≤ wlen - ri) ∧ (4 ≤ wlen - qi) with
+      | true -> (
+        let (r0, r1, r2, r3) := read4_w m.w (u32 (ri & 0xffffffff));
+        let (q0, q1, q2, q3) := read4_w m.w (u32 (qi & 0xffffffff));
+        let k64 := u64 k;
+        let m1 := 0 - ((u64 1 - k64) >> 63);
+        let m2 := 0 - ((u64 2 - k64) >> 63);
+        let m3 := 0 - ((u64 3 - k64) >> 63);
+        let d := (r0 ^ q0) | ((r1 & m1) ^ q1) | ((r2 & m2) ^ q2) | ((r3 & m3) ^ q3);
+        decide_bool (d = 0)
+      )
+      | false -> (
         let k64 := u64 k;
         let d0 := ld64u m r ^ ld64 m q;
         let m1 := 0 - ((u64 1 - k64) >> 63);
@@ -356,40 +333,22 @@ let {pub} vec_near_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / allo
 // u64 vec::place(const vec::Key* k)  (vec.h:400)
 let {pub} vec_place : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m k -> (
-    let off := k - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    let wi := u32 ((off >> 3) & 8191);
-    match decide_bool (((k & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (wi ≤ 8185)) with
-      | true -> (match pt_one m.pt vp with
-        | (p0, true) -> (
-          let i0 := p0 + wi;
-          let (lo0, lo1, lo2, lo3) := read4_w m.w i0;
-          let (hi0, hi1, hi2, _) := read4_w m.w (i0 + 4);
-          let h0 := fast_mum (lo0 ^ hi2 ^ 0x243F6A8885A308D3) (lo1 ^ 0x13198A2E03707344);
-          let h1 := fast_mum (lo2 ^ 0xA4093822299F31D0) (lo3 ^ 0x082EFA98EC4E6C89);
-          let h2 := h0 ^ h1;
-          let h := match hi0 | hi1 with
-            | 0 -> h2
-            | _ -> h2 ^ fast_mum (hi0 ^ 0x452821E638D01377) (hi1 ^ 0xBE5466CF34E90C6C);
-          (h * 0x9E3779B97F4A7C15) >> 32
-        )
-        | _ -> (
-          let lo0 := ld64 m (k + veckey_lo + vechalf_q);
-          let lo1 := ld64 m (k + veckey_lo + vechalf_q + 8);
-          let lo2 := ld64 m (k + veckey_lo + vechalf_q + 16);
-          let lo3 := ld64 m (k + veckey_lo + vechalf_q + 24);
-          let hi0 := ld64 m (k + veckey_hi + vechalf_q);
-          let hi1 := ld64 m (k + veckey_hi + vechalf_q + 8);
-          let hi2 := ld64 m (k + veckey_hi + vechalf_q + 16);
-          let h0 := fast_mum (lo0 ^ hi2 ^ 0x243F6A8885A308D3) (lo1 ^ 0x13198A2E03707344);
-          let h1 := fast_mum (lo2 ^ 0xA4093822299F31D0) (lo3 ^ 0x082EFA98EC4E6C89);
-          let h2 := h0 ^ h1;
-          let h := match hi0 | hi1 with
-            | 0 -> h2
-            | _ -> h2 ^ fast_mum (hi0 ^ 0x452821E638D01377) (hi1 ^ 0xBE5466CF34E90C6C);
-          (h * 0x9E3779B97F4A7C15) >> 32
-        ))
-      | _ -> (
+    let wlen := u64 (vec.len m.w);
+    let ki := ((k - 64) >> 3) + 8192;
+    match decide_bool ((k & 7) = 0) ∧ (ki < wlen) ∧ (8 ≤ wlen - ki) with
+      | true -> (
+        let i0 := u32 (ki & 0xffffffff);
+        let (lo0, lo1, lo2, lo3) := read4_w m.w i0;
+        let (hi0, hi1, hi2, _) := read4_w m.w (i0 + 4);
+        let h0 := fast_mum (lo0 ^ hi2 ^ 0x243F6A8885A308D3) (lo1 ^ 0x13198A2E03707344);
+        let h1 := fast_mum (lo2 ^ 0xA4093822299F31D0) (lo3 ^ 0x082EFA98EC4E6C89);
+        let h2 := h0 ^ h1;
+        let h := match hi0 | hi1 with
+          | 0 -> h2
+          | _ -> h2 ^ fast_mum (hi0 ^ 0x452821E638D01377) (hi1 ^ 0xBE5466CF34E90C6C);
+        (h * 0x9E3779B97F4A7C15) >> 32
+      )
+      | false -> (
         let lo0 := ld64 m (k + veckey_lo + vechalf_q);
         let lo1 := ld64 m (k + veckey_lo + vechalf_q + 8);
         let lo2 := ld64 m (k + veckey_lo + vechalf_q + 16);
@@ -410,36 +369,25 @@ let {pub} vec_place : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape
 // bool vec::is_key(const u32* e, const vec::Key* k)  (vec.h:406)
 let {pub} vec_is_key : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m e k -> (
-    let eoff := e - 64;
-    let koff := k - 64;
-    let evp := u32 ((eoff >> 16) & 0x7ffff);
-    let kvp := u32 ((koff >> 16) & 0x7ffff);
-    let ewi := u32 ((eoff >> 3) & 8191);
-    let kwi := u32 ((koff >> 3) & 8191);
-    match decide_bool ((((e | k) & 7) = 0) ∧ ((eoff | koff) < 0x7ffffff00) ∧ (ewi ≤ 8185) ∧ (kwi ≤ 8185)) with
-      | true -> (match pt_pair m.pt evp kvp with
-        | (ep, kp, true) -> (
-          let ei := ep + ewi;
-          let ki := kp + kwi;
-          let (e0, e1, e2, e3) := read4_w m.w ei;
-          let (k0, k1, k2, k3) := read4_w m.w ki;
-          let d0 := (e0 ^ k0) | (e1 ^ k1) | (e2 ^ k2) | (e3 ^ k3);
-          match d0 with
-            | 0 -> (
-              let (e4, e5, e6, _) := read4_w m.w (ei + 4);
-              let (k4, k5, k6, _) := read4_w m.w (ki + 4);
-              decide_bool (((e4 ^ k4) | (e5 ^ k5) | (e6 ^ k6)) = 0)
-            )
-            | _ -> false
-        )
-        | _ -> (
-          let d := (ld64u m e ^ ld64 m k) | (ld64u m (e + 8) ^ ld64 m (k + 8))
-            | (ld64u m (e + 16) ^ ld64 m (k + 16)) | (ld64u m (e + 24) ^ ld64 m (k + 24))
-            | (ld64u m (e + 32) ^ ld64 m (k + 32)) | (ld64u m (e + 40) ^ ld64 m (k + 40))
-            | (ld64u m (e + 48) ^ ld64 m (k + 48));
-          decide_bool (d = 0)
-        ))
-      | _ -> (
+    let wlen := u64 (vec.len m.w);
+    let ei := ((e - 64) >> 3) + 8192;
+    let ki := ((k - 64) >> 3) + 8192;
+    match decide_bool (((e | k) & 7) = 0) ∧ (ei < wlen) ∧ (ki < wlen) ∧ (8 ≤ wlen - ei) ∧ (8 ≤ wlen - ki) with
+      | true -> (
+        let e0i := u32 (ei & 0xffffffff);
+        let k0i := u32 (ki & 0xffffffff);
+        let (e0, e1, e2, e3) := read4_w m.w e0i;
+        let (k0, k1, k2, k3) := read4_w m.w k0i;
+        let d0 := (e0 ^ k0) | (e1 ^ k1) | (e2 ^ k2) | (e3 ^ k3);
+        match d0 with
+          | 0 -> (
+            let (e4, e5, e6, _) := read4_w m.w (e0i + 4);
+            let (k4, k5, k6, _) := read4_w m.w (k0i + 4);
+            decide_bool (((e4 ^ k4) | (e5 ^ k5) | (e6 ^ k6)) = 0)
+          )
+          | _ -> false
+      )
+      | false -> (
         let d := (ld64u m e ^ ld64 m k) | (ld64u m (e + 8) ^ ld64 m (k + 8))
           | (ld64u m (e + 16) ^ ld64 m (k + 16)) | (ld64u m (e + 24) ^ ld64 m (k + 24))
           | (ld64u m (e + 32) ^ ld64 m (k + 32)) | (ld64u m (e + 40) ^ ld64 m (k + 40))
@@ -467,24 +415,17 @@ let {pub} vec_which : mut ram -> u64 -> u8 -> u64 / alloc, state, diverge, fail 
     let one := u64 0x0101010101010101;
     let top := one << 7;
     let pat := one * u64 t;
-    let off := p - 64;
-    let vp := u32 ((off >> 16) & 0xffffffff);
-    let wi := u32 ((off >> 3) & 8191);
+    let pi := ((p - 64) >> 3) + 8192;
     match true with
-      | _ when ((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (vp < vec.len m.pt) ∧ (wi < 8191) -> (
-        let i0 := m.pt[vp] + wi;
-        let i1 := i0 + 1;
-        match true with
-          | _ when (i0 < vec.len m.w) ∧ (i1 < vec.len m.w) -> (
-            let x0 := m.w[i0] ^ pat;
-            let f0 := ((x0 - one) & ~x0 & top) >> 7;
-            let b0 := (f0 * 0x0102040810204080) >> 56;
-            let x1 := m.w[i1] ^ pat;
-            let f1 := ((x1 - one) & ~x1 & top) >> 7;
-            let b1 := (f1 * 0x0102040810204080) >> 56;
-            b0 | (b1 << 8)
-          )
-          | _ -> fail (bug_at 2 (u64 i0))
+      | _ when ((p & 7) = 0) ∧ (pi < 0xfffffff0) ∧ (pi + 1 < u64 (vec.len m.w)) -> (
+        let i0 := u32 pi;
+        let x0 := m.w[i0] ^ pat;
+        let f0 := ((x0 - one) & ~x0 & top) >> 7;
+        let b0 := (f0 * 0x0102040810204080) >> 56;
+        let x1 := m.w[i0 + 1] ^ pat;
+        let f1 := ((x1 - one) & ~x1 & top) >> 7;
+        let b1 := (f1 * 0x0102040810204080) >> 56;
+        b0 | (b1 << 8)
       )
       | _ -> (
         let x0 := ld64u m p ^ pat;

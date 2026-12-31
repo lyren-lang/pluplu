@@ -4,50 +4,101 @@ let env.package.lay_bignum_h.(bn_d, bn_n)
 let env.package.machine.(
   escape, ld32, ld64, memcmp, ram,
 )
+let env.core.array.(slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut)
-let env.core.num.(u64)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u32, u64)
+let env.std.(vec)
+
+let bn_h_n : mut ram -> u64 -> u32 / fail escape :=
+  | m a -> (
+    let wi := ((a - 64) >> 3) + 8192;
+    match true with
+      | _ when wi < u64 (vec.len m.w) -> u32 (m.w[u32 wi] & 0xffffffff)
+      | _ -> ld32 m (a + bn_n)
+  )
+
+let bn_eq_words : ref (slice u64) -> u32 -> u32 -> u32 -> bool / diverge :=
+  | s ai bi cnt when (4 ≤ cnt) ∧ (ai < 0xfffffff0) ∧ (bi < 0xfffffff0)
+      ∧ (ai + 4 ≤ slice.len s) ∧ (bi + 4 ≤ slice.len s) -> (
+    match (s[ai] ^ s[bi]) | (s[ai + 1] ^ s[bi + 1]) | (s[ai + 2] ^ s[bi + 2]) | (s[ai + 3] ^ s[bi + 3]) with
+      | 0 -> bn_eq_words s (ai + 4) (bi + 4) (cnt - 4)
+      | _ -> false
+  )
+  | s ai bi cnt -> bn_eq_words_tail s ai bi cnt
+
+let bn_eq_words_tail : ref (slice u64) -> u32 -> u32 -> u32 -> bool / diverge :=
+  | s ai bi cnt when (0 < cnt) ∧ (ai < slice.len s) ∧ (bi < slice.len s) -> (
+    match s[ai] ^ s[bi] with
+      | 0 -> bn_eq_words_tail s (ai + 1) (bi + 1) (cnt - 1)
+      | _ -> false
+  )
+  | _ _ _ _ -> true
 
 // bool bn_is_zero(const BN* a)  (bignum.h:21)
 let {pub} bn_is_zero : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m a -> (
-    let n := ld32 m (a + bn_n);
+    let n := bn_h_n m a;
     decide_bool (n = 0)
   )
 
 // bool bn_fits_u64(const BN* a)  (bignum.h:22)
 let {pub} bn_fits_u64 : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m a -> (
-    let n := ld32 m (a + bn_n);
+    let n := bn_h_n m a;
     n ≤ 1
   )
 
 // u64 bn_low(const BN* a)  (bignum.h:23)
 let {pub} bn_low : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m a -> (
-    let n := ld32 m (a + bn_n);
-    match n with
-      | 0 -> u64 0
-      | _ -> ld64 m (a + bn_d)
+    let wi := ((a - 64) >> 3) + 8192;
+    match true with
+      | _ when (wi < 0xfffffff0) ∧ (wi + 1 < u64 (vec.len m.w)) -> (
+        let k := u32 wi;
+        match u32 (m.w[k] & 0xffffffff) with
+          | 0 -> u64 0
+          | _ -> m.w[k + 1]
+      )
+      | _ -> (
+        let n := ld32 m (a + bn_n);
+        match n with
+          | 0 -> u64 0
+          | _ -> ld64 m (a + bn_d)
+      )
   )
 
 // bool bn_eq(const BN* a, const BN* b)  (bignum.h:25)
 let {pub} bn_eq : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m a b -> (
-    let an := ld32 m (a + bn_n);
-    let bn := ld32 m (b + bn_n);
-    match decide_bool (an = bn) with
-      | false -> false
-      | true -> (
-        let c := memcmp m (a + bn_d) (b + bn_d) (u64 an * 8);
-        decide_bool (c = 0)
+    match decide_bool (a = b) with
+      | true -> true
+      | false -> (
+        let an := bn_h_n m a;
+        let bn := bn_h_n m b;
+        match decide_bool (an = bn) with
+          | false -> false
+          | true -> match an with
+            | 0 -> true
+            | _ -> (
+              let wlen := u64 (vec.len m.w);
+              let ai := ((a + bn_d - 64) >> 3) + 8192;
+              let bi := ((b + bn_d - 64) >> 3) + 8192;
+              let n := u64 an;
+              match (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
+                | true -> bn_eq_words (vec.view m.w) (u32 ai) (u32 bi) an
+                | false -> (
+                  let c := memcmp m (a + bn_d) (b + bn_d) (n * 8);
+                  decide_bool (c = 0)
+                )
+            )
       )
   )
 
 // size_t bn_bytes(const BN* a)  (bignum.h:29)
 let {pub} bn_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m a -> (
-    let n := ld32 m (a + bn_n);
+    let n := bn_h_n m a;
     u64 n * 8
   )

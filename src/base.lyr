@@ -21,14 +21,14 @@ let env.package.machine.(
   made, memcmp, memcpy, memset, mod64, pool_reserve, ram, st32, st64, st8, stack_alloc, stack_release,
   stack_top, stb, strlen, text_rest, u64_of_i64, xfree, xmalloc, zero_pages,
 )
-let env.core.array.(vec)
+let env.core.array.(slice, vec)
 let env.core.result.(err, ok)
 let env.core.text.(str)
 let env.std.(fs, vec)
 let env.std.host.(now)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, i32, i64, u8, u32, u64, u128)
 
 // void set_stack_limit(size_t stack_size)  (base.cpp:47)
@@ -477,20 +477,69 @@ let {pub} arena_release_to : mut ram -> u64 -> u64 -> () / alloc, state, diverge
         )
   )
 
-// u64 mul_fold(u64 a, u64 b)  (base.cpp:425)
-let {pub} mul_fold : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | _ a b -> (
+let mul_fold_v : u64 -> u64 -> u64 :=
+  | a b -> (
     let r := u128 a * u128 b;
     u64 (r & 0xffffffffffffffff) ^ u64 (r >> 64)
   )
+
+let mix64_v : u64 -> u64 :=
+  | x -> (
+    let a := (x ^ (x >> 32)) * 0xd6e8feb86659fd93;
+    let b := (a ^ (a >> 32)) * 0xd6e8feb86659fd93;
+    b ^ (b >> 32)
+  )
+
+let hash2_v : u64 -> u64 -> u64 :=
+  | a b -> mix64_v (a * 0x9e3779b97f4a7c15 + b + 0x7f4a7c159e3779b9)
+
+// u64 mul_fold(u64 a, u64 b)  (base.cpp:425)
+let {pub} mul_fold : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | _ a b -> mul_fold_v a b
+
+let hash_bytes_words_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 / diverge :=
+  | s i n h when (8 ≤ n) ∧ (i < slice.len s) -> (
+    let y := mix64_v (h ^ s[i]);
+    hash_bytes_words_near s (i + 1) (n - 8) (y * 0x9fb21c651e98df25)
+  )
+  | s i n h when (0 < n) ∧ (i < slice.len s) -> (
+    let mask := (u64 1 << ((u32 (n & 7) << 3) & 63)) - 1;
+    let y := mix64_v (h ^ (s[i] & mask));
+    mix64_v (y * 0x9fb21c651e98df25)
+  )
+  | _ _ _ h -> mix64_v h
+
+let hash_bytes_wide_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :=
+  | s i n a b c d when (i < 0xfffffff0) ∧ (i + 8 ≤ slice.len s) -> (
+    let x := ref s[i..i + 8];
+    let a2 := mul_fold_v (a ^ x[0]) (x[1] ^ 0xa0761d6478bd642f);
+    let b2 := mul_fold_v (b ^ x[2]) (x[3] ^ 0xe7037ed1a0b428db);
+    let c2 := mul_fold_v (c ^ x[4]) (x[5] ^ 0x8ebc6af09c88c6e3);
+    let d2 := mul_fold_v (d ^ x[6]) (x[7] ^ 0x589965cc75374cc3);
+    let rem := n - 64;
+    match 64 ≤ rem with
+      | true -> hash_bytes_wide_near s (i + 8) rem a2 b2 c2 d2
+      | false -> (
+        let h := hash2_v (hash2_v a2 b2) (hash2_v c2 d2);
+        hash_bytes_words_near s (i + 8) rem h
+      )
+  )
+  | _ _ _ a b c d -> hash2_v (hash2_v a b) (hash2_v c d)
 
 // u64 hash_bytes(const u8* p, size_t n, u64 seed)  (base.cpp:429)
 let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m p n seed -> (
     let h := seed ^ (n * 0x9e3779b97f4a7c15);
-    match 64 ≤ n with
-      | true -> hash_bytes_wide m p n h h h h
-      | false -> hash_bytes_words m p n h
+    let wlen := u64 (vec.len m.w);
+    let wi := ((p - 64) >> 3) + 8192;
+    let words := (n + 7) >> 3;
+    match decide_bool ((p & 7) = 0) ∧ (wi < wlen) ∧ (words ≤ wlen - wi) with
+      | true -> (match 64 ≤ n with
+        | true -> hash_bytes_wide_near (vec.view m.w) (u32 (wi & 0xffffffff)) n h h h h
+        | false -> hash_bytes_words_near (vec.view m.w) (u32 (wi & 0xffffffff)) n h)
+      | false -> (match 64 ≤ n with
+        | true -> hash_bytes_wide m p n h h h h
+        | false -> hash_bytes_words m p n h)
   )
 
 // the do-while over 64 bytes, then the rest
