@@ -59,13 +59,13 @@ let env.package.store_h.(
   node_sup, row_get_b, row_get_u64, row_get_w, row_get_wa, row_get_wab,
 )
 let env.core.arith.(div)
-let env.core.array.(array, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(i32, u32, u64)
 let env.core.result.(err, ok)
-let env.std.(vec)
+let env.std.(slice, vec)
 
 // void stop()  (closed.cpp:14)
 let {pub} stop : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -570,17 +570,90 @@ let cm_collect_slots : mut cmach -> u32 -> () / alloc, state, diverge, fail esca
       cm_collect_slots cm (j + 1)
     )
 
-let cm_collect_rest : mut ram -> mut cmach -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m cm i -> match i < cm.c1 with
-    | false -> ()
-    | true -> (
-      let c := match true with | _ when i < vec.len cm.h1 -> cm.h1[i] | _ -> 0;
-      let c2 := cm_collect_move m cm c;
-      (match c2 ^ c with
-        | 0 -> ()
-        | _ -> match true with | _ when i < vec.len cm.h1 -> (cm.h1[i] := c2;) | _ -> ());
-      cm_collect_rest m cm (i + 1)
+let cm_collect_rest_write :
+  mut (slice u64) -> mut (slice u64) -> u32 -> u64 -> u32 -> (u32, u32) / state, diverge :=
+  | h0 h1 i c2 c1 -> (
+    (match true with | _ when i < slice.len h1 -> (h1[i] := c2;) | _ -> ());
+    cm_collect_rest_slice h0 h1 (i + 1) c1
+  )
+
+let cm_collect_rest_copy_x :
+  mut (slice u64) -> mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | h0 h1 i e2 0 c1 -> cm_collect_rest_write h0 h1 i (0x6000000000000000 | (u64 e2 << 32)) c1
+  | h0 h1 i e2 x c1 -> match true with
+    | _ when x < slice.len h0 -> (
+      let cx := h0[x];
+      match cx >> 60 with
+        | 9 -> cm_collect_rest_write h0 h1 i (0x6000000000000000 | (u64 e2 << 32) | (cx & 0xffffffff)) c1
+        | _ -> match true with
+          | _ when (c1 < slice.len h1) ∧ (x < slice.len h0) -> (
+            h1[c1] := cx;
+            h0[x] := 0x9000000000000000 | u64 c1;
+            cm_collect_rest_write h0 h1 i (0x6000000000000000 | (u64 e2 << 32) | u64 c1) (c1 + 1)
+          )
+          | _ -> (i, c1)
     )
+    | _ -> (i, c1)
+
+let cm_collect_rest_after_e :
+  mut (slice u64) -> mut (slice u64) -> u32 -> u64 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | h0 h1 i c e2 c1 -> match c >> 60 with
+    | 6 -> cm_collect_rest_copy_x h0 h1 i e2 (u32 (c & 0xffffffff)) c1
+    | 5 -> (i, c1)
+    | _ -> cm_collect_rest_write h0 h1 i ((c & 0xf0000000ffffffff) | (u64 e2 << 32)) c1
+
+let cm_collect_rest_copy_e :
+  mut (slice u64) -> mut (slice u64) -> u32 -> u64 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | h0 h1 i c 0 c1 -> cm_collect_rest_after_e h0 h1 i c 0 c1
+  | h0 h1 i c e c1 -> match true with
+    | _ when e < slice.len h0 -> (
+      let ce := h0[e];
+      match ce >> 60 with
+        | 9 -> cm_collect_rest_after_e h0 h1 i c (u32 (ce & 0xffffffff)) c1
+        | _ -> match true with
+          | _ when (c1 < slice.len h1) ∧ (e < slice.len h0) -> (
+            h1[c1] := ce;
+            h0[e] := 0x9000000000000000 | u64 c1;
+            cm_collect_rest_after_e h0 h1 i c c1 (c1 + 1)
+          )
+          | _ -> (i, c1)
+    )
+    | _ -> (i, c1)
+
+let cm_collect_rest_slice :
+  mut (slice u64) -> mut (slice u64) -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | h0 h1 i c1 -> match true with
+    | _ when (i < c1) ∧ (i < slice.len h1) -> (
+      let c := h1[i];
+      cm_collect_rest_copy_e h0 h1 i c (u32 ((c >> 32) & 0xfffffff)) c1
+    )
+    | _ -> (i, c1)
+
+let cm_collect_rest_vecs :
+  mut (vec u64) -> mut (vec u64) -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | v0 v1 i c1 -> (
+    let l0 := vec.len v0;
+    let l1 := vec.len v1;
+    let s0 := mut v0[0..l0];
+    let s1 := mut v1[0..l1];
+    cm_collect_rest_slice s0 s1 i c1
+  )
+
+let cm_collect_rest : mut ram -> mut cmach -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m cm i -> (
+    let (i2, c1) := cm_collect_rest_vecs cm.h0 cm.h1 i cm.c1;
+    cm.c1 := c1;
+    match i2 < c1 with
+      | false -> ()
+      | true -> (
+        let c := match true with | _ when i2 < vec.len cm.h1 -> cm.h1[i2] | _ -> 0;
+        let c2 := cm_collect_move m cm c;
+        (match c2 ^ c with
+          | 0 -> ()
+          | _ -> match true with | _ when i2 < vec.len cm.h1 -> (cm.h1[i2] := c2;) | _ -> ());
+        cm_collect_rest m cm (i2 + 1)
+      )
+  )
 
 let cm_collect : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m cm c -> (
@@ -631,11 +704,11 @@ let cm_extend : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u32 / alloc, state,
       )
   )
 
-// 2x-unrolled environment lookup directly over ref (vec u64).
+// 2x-unrolled environment lookup directly over ref (slice u64).
 // h0[0] == 0 (kind 0 != bind 6), so checking (c >> 60) == 6 also catches e == 0.
-let cm_lookup_h0 : ref (vec u64) -> u32 -> u32 -> u32 / diverge, fail escape :=
+let cm_lookup_slice : ref (slice u64) -> u32 -> u32 -> u32 / diverge, fail escape :=
   | h0 e i -> (
-    let n := vec.len h0;
+    let n := slice.len h0;
     match true with
       | _ when e < n -> (
         let c0 := h0[e];
@@ -659,7 +732,7 @@ let cm_lookup_h0 : ref (vec u64) -> u32 -> u32 -> u32 / diverge, fail escape :=
                 | _ when e1 < n -> (
                   let c1 := h0[e1];
                   match c1 >> 60 with
-                    | 6 -> cm_lookup_h0 h0 (u32 ((c1 >> 32) & 0xfffffff)) (i - 2)
+                    | 6 -> cm_lookup_slice h0 (u32 ((c1 >> 32) & 0xfffffff)) (i - 2)
                     | _ -> fail unknown
                 )
                 | _ -> fail unknown
@@ -667,6 +740,13 @@ let cm_lookup_h0 : ref (vec u64) -> u32 -> u32 -> u32 / diverge, fail escape :=
           | _ -> fail unknown
       )
       | _ -> fail unknown
+  )
+
+let cm_lookup_h0 : ref (vec u64) -> u32 -> u32 -> u32 / diverge, fail escape :=
+  | h0 e i -> (
+    let n := vec.len h0;
+    let s := ref h0[0..n];
+    cm_lookup_slice s e i
   )
 
 let cm_lookup : mut cmach -> u32 -> u32 -> u32 / diverge, fail escape :=
@@ -1632,7 +1712,234 @@ let cm_force_loop : mut ram -> mut cmach -> u64 -> u32 -> u64 / alloc, state, di
             | _ -> fail unknown
     )
 
-let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+// Zero-call, purely self-tail-recursive inner spine walker over pre-sliced
+// nodes/h0/stk with budget/c0/sp in registers.
+// Returns (status, rx, rce, rc0, rsp, rbudget):
+//   0 = lambda value (cell_of lambda rx rce) ready (2 turns accounted for)
+//   1 = value already in h0[rx] at sp == base (2 turns accounted for)
+//   2 = bail out BEFORE consuming budget for (rx, rce)
+//   3 = T_BVAR hit thunk id = rx (1 turn accounted for; outer forces thunk)
+//   4 = T_CONST hit cached non-def slot (name = rx, idx = rce; 1 turn accounted for)
+//   5 = ctor value (cell_of ctor rx rce) ready at sp == base (2 turns accounted for)
+let cm_force_row_fast :
+  ref (slice u32) -> mut (slice u64) -> mut (slice u32) -> mut (vec u64) -> ref (vec u64)
+  -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32, u32) / state, diverge :=
+  | _ _ _ _ _ x ce _ c0 sp 0 -> (2, x, ce, c0, sp, 0)
+  | nodes h0 stk cl decls x ce base c0 sp budget -> (
+    let ni := x << 1;
+    match true with
+      | _ when (ni < 0xfffffffd) ∧ (ni + 3 < slice.len nodes) -> (
+        let w := nodes[ni];
+        let a := nodes[ni + 1];
+        let b := nodes[ni + 2];
+        let r := nodes[ni + 3];
+        let b1 := budget - 1;
+        match w & 15 with
+          | 3 -> (
+            let bi := b << 1;
+            match true with
+              | _ when (bi < 0xffffffff) ∧ (bi + 1 < slice.len nodes) -> (
+                let bw := nodes[bi];
+                let ba := nodes[bi + 1];
+                match bw & 15 with
+                  | 0 -> (
+                    let c0_ := match true with | _ when ce < slice.len h0 -> h0[ce] | _ -> 0;
+                    let ok0 := c0_ >> 60;
+                    let id := match ba with
+                      | 0 -> (match ok0 with | 6 -> u32 (c0_ & 0xffffffff) | _ -> 0)
+                      | 1 -> (
+                        let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
+                        let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
+                        match c1_ >> 60 with | 6 -> u32 (c1_ & 0xffffffff) | _ -> 0
+                      )
+                      | 2 -> (
+                        let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
+                        let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
+                        let e2 := match c1_ >> 60 with | 6 -> u32 ((c1_ >> 32) & 0xfffffff) | _ -> 0;
+                        let c2_ := match true with | _ when e2 < slice.len h0 -> h0[e2] | _ -> 0;
+                        match c2_ >> 60 with | 6 -> u32 (c2_ & 0xffffffff) | _ -> 0
+                      )
+                      | _ -> 0;
+                    match true with
+                      | _ when (0 < id) ∧ (sp < slice.len stk) -> (
+                        stk[sp] := id;
+                        cm_force_row_fast nodes h0 stk cl decls a ce base c0 (sp + 1) b1
+                      )
+                      | _ -> (2, x, ce, c0, sp, budget)
+                  )
+                  | _ -> match bw < 512 with
+                    | true -> (match bw & f_lparam with
+                      | 0 -> (
+                        let s := b & 127;
+                        match true with
+                          | _ when s < vec.len cl -> (
+                            let entry := cl[s];
+                            let had := u32 (entry & 0xffffffff);
+                            let id := u32 (entry >> 32);
+                            match true with
+                              | _ when (had = b) ∧ (0 < id) ∧ (sp < slice.len stk) -> (
+                                stk[sp] := id;
+                                cm_force_row_fast nodes h0 stk cl decls a ce base c0 (sp + 1) b1
+                              )
+                              | _ when (had = b) ∧ (0 < id) -> (2, x, ce, c0, sp, budget)
+                              | _ when (c0 < slice.len h0) ∧ (sp < slice.len stk) ∧ (s < vec.len cl) -> (
+                                cl[s] := u64 b | (u64 c0 << 32);
+                                h0[c0] := u64 b;
+                                stk[sp] := c0;
+                                cm_force_row_fast nodes h0 stk cl decls a ce base (c0 + 1) (sp + 1) b1
+                              )
+                              | _ -> (2, x, ce, c0, sp, budget)
+                          )
+                          | _ -> (2, x, ce, c0, sp, budget)
+                      )
+                      | _ -> match true with
+                        | _ when (c0 < slice.len h0) ∧ (sp < slice.len stk) -> (
+                          h0[c0] := u64 b;
+                          stk[sp] := c0;
+                          cm_force_row_fast nodes h0 stk cl decls a ce base (c0 + 1) (sp + 1) b1
+                        )
+                        | _ -> (2, x, ce, c0, sp, budget))
+                    | false -> match true with
+                      | _ when (c0 < slice.len h0) ∧ (sp < slice.len stk) -> (
+                        h0[c0] := (u64 ce << 32) | u64 b;
+                        stk[sp] := c0;
+                        cm_force_row_fast nodes h0 stk cl decls a ce base (c0 + 1) (sp + 1) b1
+                      )
+                      | _ -> (2, x, ce, c0, sp, budget)
+              )
+              | _ -> (2, x, ce, c0, sp, budget)
+          )
+          | 4 -> (match base < sp with
+            | true -> (
+              let sp1 := sp - 1;
+              match true with
+                | _ when sp1 < slice.len stk -> (
+                  let arg := stk[sp1];
+                  let bi := b << 1;
+                  let bw := match true with | _ when bi < slice.len nodes -> nodes[bi] | _ -> 0;
+                  match bw < 512 with
+                    | true -> cm_force_row_fast nodes h0 stk cl decls b 0 base c0 sp1 b1
+                    | false -> match true with
+                      | _ when c0 < slice.len h0 -> (
+                        let ex := match bw & 512 with | 0 -> u32 0 | _ -> arg;
+                        let ee := match 1024 ≤ bw with | true -> ce | false -> u32 0;
+                        h0[c0] := 0x6000000000000000 | (u64 ee << 32) | u64 ex;
+                        cm_force_row_fast nodes h0 stk cl decls b c0 base (c0 + 1) sp1 b1
+                      )
+                      | _ -> (2, x, ce, c0, sp, budget)
+                )
+                | _ -> (2, x, ce, c0, sp, budget)
+            )
+            | false -> match 0 < b1 with
+              | true -> (0, b, ce, c0, sp, b1 - 1)
+              | false -> (2, x, ce, c0, sp, budget))
+          | 2 -> (
+            let lv := u64 b | (u64 r << 32);
+            let idx := (a & 255) << 3;
+            match true with
+              | _ when (idx < 0xfffffff0) ∧ (idx + 3 < vec.len decls) -> (
+                let hd := decls[idx];
+                let seen := decls[idx + 1];
+                match true with
+                  | _ when (hd = (u64 a | (u64 2 << 32))) ∧ (seen = lv) -> (
+                    let w2 := decls[idx + 2];
+                    cm_force_row_fast nodes h0 stk cl decls (u32 (w2 & 0xffffffff)) 0 base c0 sp b1
+                  )
+                  | _ when (hd = (u64 a | (u64 7 << 32))) ∧ (seen = lv) ∧ (0 < b1) -> (
+                    let w3 := decls[idx + 3];
+                    let n3 := u32 (w3 & 0xffffffff);
+                    let n4 := u32 (w3 >> 32);
+                    let cnt := sp - base;
+                    match true with
+                      | _ when (u64 n3 + u64 n4 = u64 cnt) ∧ (n4 = 0) -> (5, a, 0, c0, base, b1 - 1)
+                      | _ when (u64 n3 + u64 n4 = u64 cnt) ∧ (n4 = 1) ∧ (c0 < slice.len h0) ∧ (base < slice.len stk) -> (
+                        h0[c0] := 0x6000000000000000 | u64 stk[base];
+                        (5, a, c0, c0 + 1, base, b1 - 1)
+                      )
+                      | _ when (u64 n3 + u64 n4 = u64 cnt) ∧ (n4 = 2) ∧ (c0 < 0xffffffff) ∧ (c0 + 1 < slice.len h0) ∧ (base < 0xffffffff) ∧ (base + 1 < slice.len stk) -> (
+                        h0[c0] := 0x6000000000000000 | u64 stk[base];
+                        h0[c0 + 1] := 0x6000000000000000 | (u64 c0 << 32) | u64 stk[base + 1];
+                        (5, a, c0 + 1, c0 + 2, base, b1 - 1)
+                      )
+                      | _ -> (4, a, idx, c0, sp, b1)
+                  )
+                  | _ when (u32 (hd & 0xffffffff) = a) ∧ (0 < (hd >> 32)) ∧ (seen = lv) ->
+                    (4, a, idx, c0, sp, b1)
+                  | _ -> (2, x, ce, c0, sp, budget)
+              )
+              | _ -> (2, x, ce, c0, sp, budget)
+          )
+          | 0 -> (
+            let c0_ := match true with | _ when ce < slice.len h0 -> h0[ce] | _ -> 0;
+            let ok0 := c0_ >> 60;
+            let id := match a with
+              | 0 -> (match ok0 with | 6 -> u32 (c0_ & 0xffffffff) | _ -> 0)
+              | 1 -> (
+                let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
+                let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
+                match c1_ >> 60 with | 6 -> u32 (c1_ & 0xffffffff) | _ -> 0
+              )
+              | 2 -> (
+                let e1 := match ok0 with | 6 -> u32 ((c0_ >> 32) & 0xfffffff) | _ -> 0;
+                let c1_ := match true with | _ when e1 < slice.len h0 -> h0[e1] | _ -> 0;
+                let e2 := match c1_ >> 60 with | 6 -> u32 ((c1_ >> 32) & 0xfffffff) | _ -> 0;
+                let c2_ := match true with | _ when e2 < slice.len h0 -> h0[e2] | _ -> 0;
+                match c2_ >> 60 with | 6 -> u32 (c2_ & 0xffffffff) | _ -> 0
+              )
+              | _ -> 0;
+            match true with
+              | _ when (0 < id) ∧ (id < slice.len h0) -> (
+                let vc := h0[id];
+                let vk := u32 (vc >> 60);
+                match true with
+                  | _ when ((vk - 2 < 4) ∨ (vk = 7)) ∧ (sp = base) ∧ (0 < b1) -> (1, id, 0, c0, sp, b1 - 1)
+                  | _ when (vk = 2) ∧ (base < sp) ∧ (0 < b1) -> (
+                    let sp1 := sp - 1;
+                    match true with
+                      | _ when sp1 < slice.len stk -> (
+                        let arg := stk[sp1];
+                        let lb := u32 (vc & 0xffffffff);
+                        let le := u32 ((vc >> 32) & 0xfffffff);
+                        let bi := lb << 1;
+                        let bw := match true with | _ when bi < slice.len nodes -> nodes[bi] | _ -> 0;
+                        match bw < 512 with
+                          | true -> cm_force_row_fast nodes h0 stk cl decls lb 0 base c0 sp1 (b1 - 1)
+                          | false -> match true with
+                            | _ when c0 < slice.len h0 -> (
+                              let ex := match bw & 512 with | 0 -> u32 0 | _ -> arg;
+                              let ee := match 1024 ≤ bw with | true -> le | false -> u32 0;
+                              h0[c0] := 0x6000000000000000 | (u64 ee << 32) | u64 ex;
+                              cm_force_row_fast nodes h0 stk cl decls lb c0 base (c0 + 1) sp1 (b1 - 1)
+                            )
+                            | _ -> (2, x, ce, c0, sp, budget)
+                      )
+                      | _ -> (2, x, ce, c0, sp, budget)
+                  )
+                  | _ when vk < 2 -> (3, id, 0, c0, sp, b1)
+                  | _ -> (2, x, ce, c0, sp, budget)
+              )
+              | _ -> (2, x, ce, c0, sp, budget)
+          )
+          | 11 -> cm_force_row_fast nodes h0 stk cl decls a ce base c0 sp b1
+          | _ -> (2, x, ce, c0, sp, budget)
+      )
+      | _ -> (2, x, ce, c0, sp, budget)
+  )
+
+let cm_force_row_vecs :
+  ref (vec u32) -> mut (vec u64) -> mut (vec u32) -> mut (vec u64) -> ref (vec u64)
+  -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32, u32) / state, diverge :=
+  | nodes h0 stk cl decls x ce base c0 sp budget -> (
+    let nl := vec.len nodes;
+    let hl := vec.len h0;
+    let sl := vec.len stk;
+    let ns := ref nodes[0..nl];
+    let hs := mut h0[0..hl];
+    let ss := mut stk[0..sl];
+    cm_force_row_fast ns hs ss cl decls x ce base c0 sp budget
+  )
+
+let cm_force_row_step : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m cm x0 ce0 base -> (
     let fuel := cm.fuel;
     let steps := cm.steps;
@@ -1724,6 +2031,39 @@ let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, sta
       | 11 -> cm_force_row m cm a ce base
       | _ -> (let v := cm_force_lit m cm w x; cm_force_after_val m cm v base)
   )
+
+let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm x0 ce0 base -> match true with
+    | _ when (cm.steps < cm.last) ∧ (0 < cm.fuel) ∧ ((cm.flags & 4) = 0) -> (
+      let rem := cm.last - cm.steps;
+      let f64 := u64 cm.fuel;
+      let b0 := match rem < f64 with | true -> u32 (rem & 0xffffffff) | false -> cm.fuel;
+      let (st, rx, rce, rc0, rsp, rb) :=
+        cm_force_row_vecs (ref m.nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0;
+      let used := b0 - rb;
+      cm.steps := cm.steps + u64 used;
+      cm.fuel := cm.fuel - used;
+      cm.c0 := rc0;
+      cm.sp := rsp;
+      match st with
+        | 0 -> cell_of lambda rx rce
+        | 1 -> (match true with | _ when rx < vec.len cm.h0 -> cm.h0[rx] | _ -> 0)
+        | 5 -> cell_of ctor rx rce
+        | 3 -> (
+          let vc := match true with | _ when rx < vec.len cm.h0 -> cm.h0[rx] | _ -> 0;
+          let v := cm_force_thunk m cm rx vc;
+          cm_force_after_val m cm v base
+        )
+        | 4 -> (
+          let word := match true with | _ when rce < vec.len cm.decls -> u32 (cm.decls[rce] >> 32) | _ -> 0;
+          let v := cm_constant_slot m cm rx rce word (cm.sp - base);
+          match v >> 60 with
+            | 0 -> cm_force_row m cm (cell_x v) (cell_env v) base
+            | _ -> cm_force_after_val m cm v base
+        )
+        | _ -> cm_force_row_step m cm rx rce base
+    )
+    | _ -> cm_force_row_step m cm x0 ce0 base
 
 let cm_force_thunk : mut ram -> mut cmach -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m cm id c -> (
