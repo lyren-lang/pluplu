@@ -1081,7 +1081,7 @@ let {pub} rstore_get_app_rev_args : mut ram -> u64 -> u32 -> u64 -> u32 / alloc,
   )
 
 // Register-based rebuild (no virtual stack copy of Node)
-let rstore_rebuild_vals :
+let {pub} rstore_rebuild_vals :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self e w xa xb xc a b c -> match w & 15 with
     | 3 -> (match decide_bool (a = xa) ∧ decide_bool (b = xb) with   // T_APP

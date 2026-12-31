@@ -143,20 +143,18 @@ let {pub} row_get_wa_copy : mut ram -> u32 -> (u32, u32, u32) :=
 let {pub} row_get_u64 : mut ram -> u32 -> u64 :=
   | m row -> (
     let i1 := (row << 1) + 1;
-    let i2 := i1 + 1;
     match true with
-      | _ when (i1 < vec.len m.nodes) ∧ (i2 < vec.len m.nodes) ->
-        (u64 m.nodes[i1] | (u64 m.nodes[i2] << 32))
+      | _ when (i1 < 0xffffffff) ∧ (i1 + 1 < vec.len m.nodes) ->
+        (u64 m.nodes[i1] | (u64 m.nodes[i1 + 1] << 32))
       | _ -> 0
   )
 
 let {pub} row_get_const_levels : mut ram -> u32 -> u64 :=
   | m row -> (
     let i2 := (row << 1) + 2;
-    let i3 := i2 + 1;
     match true with
-      | _ when (i2 < vec.len m.nodes) ∧ (i3 < vec.len m.nodes) ->
-        (u64 m.nodes[i2] | (u64 m.nodes[i3] << 32))
+      | _ when (i2 < 0xffffffff) ∧ (i2 + 1 < vec.len m.nodes) ->
+        (u64 m.nodes[i2] | (u64 m.nodes[i2 + 1] << 32))
       | _ -> 0
   )
 
