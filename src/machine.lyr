@@ -700,16 +700,6 @@ let st_near_part : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> () / state :=
   )
   | _ _ _ _ _ -> ()
 
-// Fast fused 9..16 byte copy in near m.w (reads all source words before writing any destination word).
-let copy_near_9_16 : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> () / state :=
-  | w di da si sa n -> (
-    let rem := n - 8;
-    let x0 := ld_near_part w si sa 8;
-    let x1 := ld_near_part w (si + 1) sa rem;
-    st_near_part w di da 8 x0;
-    st_near_part w (di + 1) da rem x1
-  )
-
 // Copy nw aligned destination words from unaligned source (sa in 1..7), keeping prev in register.
 let copy_near_shift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> () / state, diverge :=
   | w di si end_ ssh prev when (di < end_) ∧ (di < vec.len w) ∧ (si < 0xffffffff) ∧ (si + 1 < vec.len w) -> (
@@ -752,16 +742,6 @@ let copy_near_long : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
         st_near_part m.w (di + nw) 0 rem x
       )
   )
-
-let copy_up_near : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
-  | m d s n when n ≤ 8 -> (
-    let n32 := u32 (n & 15);
-    let x := ld_near_part m.w (u32 (word_of s & 0xffffffff)) (u32 (s & 7)) n32;
-    st_near_part m.w (u32 (word_of d & 0xffffffff)) (u32 (d & 7)) n32 x
-  )
-  | m d s n when n ≤ 16 ->
-    copy_near_9_16 m.w (u32 (word_of d & 0xffffffff)) (u32 (d & 7)) (u32 (word_of s & 0xffffffff)) (u32 (s & 7)) (u32 (n & 31))
-  | m d s n -> copy_near_long m d s n
 
 // The k bytes at s, 1 to 8 of them, in one word with junk above them. They may
 // lie in two words; the second is read only when they do.
@@ -861,16 +841,77 @@ let copy_up_far : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fa
   | m d s n when (((d | s) & 7) = 0) ∧ (8 ≤ n) -> copy_up_aligned m d s n
   | m d s n -> copy_up_bytes m d s n
 
+// Branchless 3-word masked blend into a mutable slice (issue #49).
+let blend3 : mut (slice u64) -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> () / state :=
+  | dst v0 v1 v2 dm0 dm1 dm2 when 3 ≤ slice.len dst -> (
+    let w0 := dst[0];
+    let w1 := dst[1];
+    let w2 := dst[2];
+    dst[0] := w0 ^ ((w0 ^ v0) & dm0);
+    dst[1] := w1 ^ ((w1 ^ v1) & dm1);
+    dst[2] := w2 ^ ((w2 ^ v2) & dm2);
+  )
+  | _ _ _ _ _ _ _ -> ()
+
+// Branchless 1..16 byte copy in near m.w; safe for overlapping memmove because all source
+// words are read before any destination word is written. Returns false near the end of m.w.
+let copy_near_1_16_fast : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / state :=
+  | w di da si sa n -> (
+    let diff := sa - da;
+    let base_s := si - (diff >> 31);
+    match true with
+      | _ when (base_s < 0xfffffffc) ∧ (di < 0xfffffffd) ∧ (base_s + 4 ≤ vec.len w) ∧ (di + 3 ≤ vec.len w) -> (
+        let sh := (diff & 7) << 3;
+        let rsh := (63 ^ sh) & 63;
+        let s0 := w[base_s];
+        let s1 := w[base_s + 1];
+        let s2 := w[base_s + 2];
+        let a0 := s0 >> sh;
+        let a1 := s1 >> sh;
+        let a2 := s2 >> sh;
+        let s3 := w[base_s + 3];
+        let v0 := a0 | ((s1 << 1) << rsh);
+        let v1 := a1 | ((s2 << 1) << rsh);
+        let v2 := a2 | ((s3 << 1) << rsh);
+        let partial : u64 := u64 0xffffffffffffffff >> ((0 - (n << 3)) & 63);
+        let hi_mask : u64 := 0 - u64 ((n - 1) >> 3);
+        let m0 := partial | hi_mask;
+        let m1 := partial & hi_mask;
+        let dsh := (da << 3) & 63;
+        let drsh := (63 ^ dsh) & 63;
+        let dm0 := m0 << dsh;
+        let dm1a := m1 << dsh;
+        let dm1 := dm1a | ((m0 >> 1) >> drsh);
+        let dm2 := (m1 >> 1) >> drsh;
+        blend3 w[di..di + 3] v0 v1 v2 dm0 dm1 dm2;
+        true
+      )
+      | _ -> false
+  )
+
 let copy_up : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ _ _ 0 -> ()
   | m d s n -> (
-    let di0 := word_of d;
+    let doff := d - 64;
+    let soff := s - 64;
+    let di0 := (doff >> 3) + 8192;
+    let si0 := (soff >> 3) + 8192;
+    match true with
+      | _ when (n ≤ 16) ∧ ((di0 | si0) < 0x40000000) -> (
+        match copy_near_1_16_fast m.w (u32 (di0 & 0xffffffff)) (u32 (doff & 7)) (u32 (si0 & 0xffffffff)) (u32 (soff & 7)) (u32 (n & 31)) with
+          | true -> ()
+          | false -> copy_up_far m d s n
+      )
+      | _ -> copy_up_slow m d s n di0 si0
+  )
+
+let copy_up_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s n di0 si0 -> (
     let di1 := word_of (d + n - 1);
-    let si0 := word_of s;
     let si1 := word_of (s + n - 1);
     let wlen := u64 (vec.len m.w);
     match true with
-      | _ when (di0 ≤ di1) ∧ (di1 < wlen) ∧ (si0 ≤ si1) ∧ (si1 < wlen) -> copy_up_near m d s n
+      | _ when (16 < n) ∧ (di0 ≤ di1) ∧ (di1 < wlen) ∧ (si0 ≤ si1) ∧ (si1 < wlen) -> copy_near_long m d s n
       | _ -> copy_up_far m d s n
   )
 
@@ -898,13 +939,16 @@ let {pub} memmove : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, 
     match n ≤ 16 with
       | false -> copy_down m d s n
       | true -> (
-        let di0 := word_of d;
-        let di1 := word_of (d + n - 1);
-        let si0 := word_of s;
-        let si1 := word_of (s + n - 1);
-        let wlen := u64 (vec.len m.w);
+        let doff := d - 64;
+        let soff := s - 64;
+        let di0 := (doff >> 3) + 8192;
+        let si0 := (soff >> 3) + 8192;
         match true with
-          | _ when (di0 ≤ di1) ∧ (di1 < wlen) ∧ (si0 ≤ si1) ∧ (si1 < wlen) -> copy_up_near m d s n
+          | _ when (di0 | si0) < 0x40000000 -> (
+            match copy_near_1_16_fast m.w (u32 (di0 & 0xffffffff)) (u32 (doff & 7)) (u32 (si0 & 0xffffffff)) (u32 (soff & 7)) (u32 (n & 31)) with
+              | true -> ()
+              | false -> copy_down m d s n
+          )
           | _ -> copy_down m d s n
       )
   )
@@ -1339,8 +1383,8 @@ let stack_release_slow : mut ram -> u64 -> () / alloc, state, diverge, fail esca
 
 let {pub} stack_release : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m top -> (
-    let base := m.sb + 32;
-    match (top - base) ≤ (m.sl - base) with
+    let b := m.sb;
+    match (top - b) ≤ (m.sl - b) with
       | true -> (m.sp := top;)
       | false -> stack_release_slow m top
   )

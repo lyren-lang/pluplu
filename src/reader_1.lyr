@@ -1,6 +1,6 @@
 // Port of pluplu's reader.cpp (lines 40 to 596).
 let env.core.arith.(div)
-let env.core.array.(array, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
@@ -1961,6 +1961,168 @@ let finish_quick : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / a
         )
   )
 
+// Direct slice-based fast path for finish_k / worker_finish_rows (issue #45).
+// Returns 0 = not same, 1 = same, 2 = needs ram fallback.
+let same_in_slice : slice u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | nodes tag q ca cb x y -> (
+    let i := q << 1;
+    match true with
+      | _ when (i < 0xfffffffa) ∧ (i + 5 < slice.len nodes) -> (
+        let rw := nodes[i];
+        match decide_bool ((rw & 15) = tag) with
+          | false -> 0
+          | true -> (
+            let a := nodes[i + 1];
+            let ia := a << 1;
+            let (v, ka) := match true with
+              | _ when (ia < 0xfffffffa) ∧ (ia + 5 < slice.len nodes) -> (
+                let w0 := nodes[ia];
+                let c0 := match w0 & 15 with
+                  | 0 -> 0xffffffff
+                  | _ -> match w0 & f_copy with | 0 -> a | _ -> nodes[ia + 5];
+                (w0, c0)
+              )
+              | _ -> (0, 0);
+            let b := nodes[i + 2];
+            let ib := b << 1;
+            let (w, kb) := match true with
+              | _ when (ib < 0xfffffffa) ∧ (ib + 5 < slice.len nodes) -> (
+                let w1 := nodes[ib];
+                let c1 := match w1 & 15 with
+                  | 0 -> 0xffffffff
+                  | _ -> match w1 & f_copy with | 0 -> b | _ -> nodes[ib + 5];
+                (w1, c1)
+              )
+              | _ -> (0, 0);
+            match (ka ^ ca) | (kb ^ cb) with
+              | 0 -> (match (v | w) < 0x80000000 with
+                | false -> 2
+                | true -> (
+                  let p := v >> 9;
+                  let o := w >> 9;
+                  let same := match tag with
+                    | 3 -> same_order_reg (u64 x) (u64 y) 0 (u64 p) (u64 o) 0
+                    | _ -> match (y ^ o) & 1 with
+                      | 0 -> same_order_reg (u64 x) (u64 (y >> 1)) 0 (u64 p) (u64 (o >> 1)) 0
+                      | _ -> false;
+                  match same with | true -> 1 | false -> 0
+                ))
+              | _ -> 0
+          )
+      )
+      | _ -> 0
+  )
+
+let finish_slice_link : mut (slice u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | nodes id kind a b v w word -> (
+    let i0 := id << 1;
+    match true with
+      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len nodes) -> (
+        let ia := (a << 1) + 5;
+        let ca := match v & 15 with
+          | 0 -> 0xffffffff
+          | _ -> match v & f_copy with
+            | 0 -> a
+            | _ when ia < slice.len nodes -> nodes[ia]
+            | _ -> 0;
+        let ib := (b << 1) + 5;
+        let cb := match w & 15 with
+          | 0 -> 0xffffffff
+          | _ -> match w & f_copy with
+            | 0 -> b
+            | _ when ib < slice.len nodes -> nodes[ib]
+            | _ -> 0;
+        let hang := newest_u32 ca cb;
+        match decide_bool (hang = none_) with
+          | true -> 2
+          | false -> (
+            let x := v >> 9;
+            let y := w >> 9;
+            let inner := match kind with | 3 -> u32 0 | _ -> (y & 1);
+            let py := match kind with | 3 -> u64 y | _ -> u64 (y >> 1);
+            let mine := ((id - hang + link_middle) << 6) | parts_mark_pure kind ca cb 0 inner (u64 x) py;
+            let hi := (hang << 1) + 5;
+            let act := match true with
+              | _ when hi < slice.len nodes -> (
+                let q := nodes[hi];
+                match q with
+                  | 0 when (id - hang + link_middle - 1) < 0x3FFFFFF -> (nodes[hi] := mine; id)
+                  | 0 -> none_
+                  | _ when ((q ^ mine) & 63) = 0 -> (
+                    let r := hang - link_middle + (q >> 6);
+                    match decide_bool (r = id) with
+                      | true -> id
+                      | false -> match same_in_slice nodes[0..slice.len nodes] kind r ca cb x y with
+                        | 1 -> r
+                        | _ -> none_
+                  )
+                  | _ -> none_
+              )
+              | _ -> none_;
+            match true with
+              | _ when act = none_ -> 2
+              | _ when act = id -> (nodes[i0] := word; 1)
+              | _ -> (nodes[i0 + 5] := act; nodes[i0] := word | f_copy; 1)
+          )
+      )
+      | _ -> 2
+  )
+
+// Pure slice-based finish for one row: returns 0 = not ready, 1 = finished, 2 = needs ram fallback.
+let finish_slice_one : mut (slice u32) -> u32 -> u32 / state, diverge :=
+  | nodes id -> (
+    let i0 := id << 1;
+    match true with
+      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len nodes) -> (
+        let kind := nodes[i0];
+        let a := nodes[i0 + 1];
+        let b := nodes[i0 + 2];
+        match (kind - t_app) ≤ (t_pi - t_app) with
+          | false -> (match kind with
+            | 0 when a < sup_bits -> (nodes[i0] := ((u32 1 << ((9 + a) & 31)) | f_ready); 1)
+            | 1 when a = 0 -> (nodes[i0] := (kind | f_ready); 1)
+            | 2 when (b = u32 (gv_no_levels & 0xffffffff)) ∧ (nodes[i0 + 3] = u32 (gv_no_levels >> 32)) -> (nodes[i0] := (kind | f_ready); 1)
+            | _ -> 2)
+          | true -> (
+            let ia := a << 1;
+            let ib := b << 1;
+            match true with
+              | _ when (ia < slice.len nodes) ∧ (ib < slice.len nodes) -> (
+                let v := nodes[ia];
+                let w := nodes[ib];
+                match v & w & f_ready with
+                  | 0 -> 0
+                  | _ -> match (v | w) < 0x80000000 with
+                    | false -> 2
+                    | true -> (
+                      let x := v >> 9;
+                      let y := w >> 9;
+                      let reads := match kind with | 3 -> (x | y) | _ -> (x | (y >> 1));
+                      let word := ((v | w) & f_lparam) | (reads << 9) | kind | f_ready;
+                      match reads with
+                        | 0 -> (nodes[i0] := word; 1)
+                        | _ -> finish_slice_link nodes id kind a b v w word
+                    )
+              )
+              | _ -> 0
+          )
+      )
+      | _ -> 2
+  )
+
+let worker_finish_rows_slice : mut (slice u32) -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | nodes row_ limit -> match row_ < limit with
+    | false -> (limit, 1)
+    | true -> (
+      let st := finish_slice_one nodes row_;
+      match st with
+        | 1 -> worker_finish_rows_slice nodes (row_ + 3) limit
+        | _ -> (row_, st)
+    )
+
+let worker_finish_rows_vec : mut (vec u32) -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | nodes row_ limit -> worker_finish_rows_slice nodes[0..vec.len nodes] row_ limit
+
 // Direct native m.nodes fast path for finish_k / copy_in (issue #45)
 let same_in_fast : ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
   | nodes tag q ca cb x y -> (
@@ -2693,11 +2855,20 @@ let worker_finish_rows_from : mut ram -> u64 -> u32 -> u32 -> () / alloc, state,
   | m ck row_ limit -> match row_ < limit with
     | false -> ()
     | true -> (
-      let ready := finish_fast_one m row_;
-      (match ready with
-        | true -> ()
-        | false -> vec_push32 m (ck + chunk_late) row_);
-      worker_finish_rows_from m ck (row_ + 3) limit
+      let (stop_, st) := worker_finish_rows_vec m.nodes row_ limit;
+      match stop_ < limit with
+        | false -> ()
+        | true -> (
+          (match st with
+            | 0 -> vec_push32 m (ck + chunk_late) stop_
+            | _ -> (
+              let ready := finish_fast_one m stop_;
+              match ready with
+                | true -> ()
+                | false -> vec_push32 m (ck + chunk_late) stop_
+            ));
+          worker_finish_rows_from m ck (stop_ + 3) limit
+        )
     )
 
 // void Worker::finish_rows()  (reader.cpp:932)

@@ -435,18 +435,9 @@ let {pub} worker_decl_inductive : mut ram -> u64 -> () / alloc, state, diverge, 
 // void Worker::emit_single(Decl* d)  (reader.cpp:1898)
 let {pub} worker_emit_single : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self d -> (
-    let top := stack_top m;
-    let t := stack_alloc m task_sizeof;
-    memset m t 0 task_sizeof;
     let ck := ld64 m (self + worker_ck);
     let first := ld32 m (ck + chunk_decls + vec_n);
-    st32 m (t + task_first) first;
-    st32 m (t + task_nrecs) 0;
-    st32 m (t + task_nctors) 0;
-    st32 m (t + task_ntypes) 0;
-    st8 m (t + task_kind) tk_decl;
     let rows_end := worker_rows_end m ck;
-    st32 m (t + task_rows_end) rows_end;
     let ntasks := ld32 m (ck + chunk_tasks + vec_n);
     st32 m (d + decl_task) ntasks;
     let quot := ldb m (ck + chunk_quot);
@@ -460,8 +451,14 @@ let {pub} worker_emit_single : mut ram -> u64 -> u64 -> () / alloc, state, diver
       | false -> quot;
     stb m (ck + chunk_quot) quot2;
     vec_push m (ck + chunk_decls) decl_sizeof d;
-    vec_push m (ck + chunk_tasks) task_sizeof t;
-    stack_release m top
+    let t := vec_new m (ck + chunk_tasks) task_sizeof;
+    st32 m (t + task_first) first;
+    st32 m (t + task_ntypes) 0;
+    st32 m (t + task_nctors) 0;
+    st32 m (t + task_nrecs) 0;
+    st32 m (t + task_rows_end) rows_end;
+    st32 m (t + task_kind) (u32 tk_decl);
+    st32 m (t + 24) 0
   )
 
 // ---- one line, general form ------------------------------------------------
