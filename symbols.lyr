@@ -12,8 +12,8 @@ let env.std.host.(
 )
 
 let room := arena 64000000
-let dir : string := "build/functions"
-let tools : string := "build/functions/tools"
+let dir : str := "build/functions"
+let tools : str := "build/functions/tools"
 
 let arg : u32 -> string -> string / io :=
   | i fallback -> match argument i with
@@ -76,17 +76,18 @@ let make_wide : string -> ref string -> bool / async, process, fs.read, fs.write
 let filter_file : string -> string -> string -> bool / async, process, alloc, fail oom :=
   | file from to -> run (program file |> with_input_from from |> with_output_to to)
 
+let wide_finish : ref string -> bool / async, process, fs.read, fs.write, alloc, state, fail oom :=
+  | boot -> match filter_file "${boot}/workspace-tools/x64_linux" "${dir}/lower.in" "${tools}/x64_linux" with
+    | true -> identify "x64_linux"
+    | false -> false
+
 let wide : ref string -> bool / async, process, fs.read, fs.write, alloc, state, fail oom :=
   | boot -> (
     match filter_file "${boot}/workspace-tools/lift" "${dir}/lift.in" "${dir}/wide.cw" with
       | false -> false
       | true -> match joined "" "${dir}/wide.cw" "[1152000000]" "${dir}/lower.in" with
         | false -> false
-        | true -> (
-          match filter_file "${boot}/workspace-tools/x64_linux" "${dir}/lower.in" "${tools}/x64_linux" with
-            | true -> identify "x64_linux"
-            | false -> false
-        )
+        | true -> wide_finish boot
   )
 
 // Spelling every private name overflows the optimizer on large programs.
@@ -151,7 +152,7 @@ let verify : () -> bool / async, process, fs.read, alloc, fail oom :=
     | _ -> false
 
 let compile_pair : string -> string -> bool / async, process, fs.read, alloc, fail oom :=
-  | boot src -> match fs.canonicalize dir with
+  | boot src -> match fs.canonicalize "${dir}" with
     | err _ -> false
     | ok path -> match build "${boot}/lyr" src "${path}/plain" with
       | false -> false
@@ -186,9 +187,9 @@ let prepare : ref string -> bool / async, process, fs.read, fs.write, alloc, fai
   | boot -> (
     let _ := fs.remove_file "${dir}/named";
     let _ := fs.remove_file "${dir}/ranges.tsv";
-    let _ := fs.remove_dir_all tools;
+    let _ := fs.remove_dir_all "${tools}";
     run (tool "cp" |> with_argument "-a" |> with_argument "${boot}/workspace-tools"
-      |> with_argument tools)
+      |> with_argument "${tools}")
   )
 
 let reject : string -> exit / io, fs.write, alloc, fail oom :=
@@ -213,7 +214,7 @@ let start : string -> exit / async, process, io, fs.read, fs.write, alloc, state
             | false -> reject "no usable Coda symbols"
 
 let run_main : () -> exit / async, process, io, fs.read, fs.write, alloc, state, fail oom, diverge :=
-  | () -> match fs.create_dir_all dir with
+  | () -> match fs.create_dir_all "${dir}" with
     | err _ -> failure 1
     | ok _ -> match fs.read_to_string "build/fresh/lyr-path" with
       | err _ -> failure 2

@@ -62,7 +62,7 @@ let compare : ref string -> bool / async, process, alloc, fail oom :=
     |> with_argument "${dir}/cpp" |> with_argument "${dir}/lyr"
     |> with_output_to "${dir}/costs.tsv")
 
-let reference : () -> string / io :=
+let reference : () -> string / io, alloc, fail oom :=
   | () -> arg 4 ".vendor/pluplu/pluplu"
 
 let digest : ref string -> ref string -> ref string -> command / io, alloc, fail oom :=

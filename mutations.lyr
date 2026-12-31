@@ -7,7 +7,7 @@ let env.core.(
   option.(none, some),
   result.(err, ok),
   task.(async),
-  text.(string),
+  text.(str, string),
 )
 let env.std.(fs, process)
 let env.std.host.(
@@ -19,7 +19,7 @@ let arg : u32 -> string -> string / io :=
     | some value -> value
     | none -> fallback
 
-let header : string := "{\"meta\":{\"exporter\":{\"name\":\"lean4export\",\"version\":\"3.2.0\"},\"format\":{\"version\":\"3.2.0\"},\"lean\":{\"version\":\"4.38.0-rc1\",\"githash\":\"0000000000000000000000000000000000000000\"}}}\n{\"in\":1,\"str\":{\"pre\":0,\"str\":\"example\"}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n{\"ie\":1,\"sort\":0}\n"
+let header : str := "{\"meta\":{\"exporter\":{\"name\":\"lean4export\",\"version\":\"3.2.0\"},\"format\":{\"version\":\"3.2.0\"},\"lean\":{\"version\":\"4.38.0-rc1\",\"githash\":\"0000000000000000000000000000000000000000\"}}}\n{\"in\":1,\"str\":{\"pre\":0,\"str\":\"example\"}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n{\"ie\":1,\"sort\":0}\n"
 
 let decl : u32 -> u32 -> string / alloc, fail oom :=
   | value ty -> "{\"def\":{\"all\":[1],\"levelParams\":[],\"name\":1,\"safety\":\"safe\",\"hints\":\"opaque\",\"type\":${ty},\"value\":${value}}}\n"
@@ -48,7 +48,7 @@ let expected : u32 -> u8 :=
   | i when i < 8 -> 1
   | _ -> 2
 
-let mode_name : u32 -> string :=
+let mode_name : u32 -> str :=
   | 0 -> "--ref"
   | 1 -> "--fast"
   | 2 -> "--dual"
@@ -90,7 +90,7 @@ let run_main :=
 
 // The previous prototype declined four malformed or expensive inputs.
 // The current reference rejects all four. Keep both contracts executable.
-let target : u32 -> u8 / io :=
+let target : u32 -> u8 / io, alloc, fail oom :=
   | i -> match arg 2 "current" with
     | "legacy" -> expected i
     | _ -> match expected i with
@@ -108,7 +108,7 @@ let invoke : u32 -> ref string -> command / io, alloc, fail oom :=
       |> with_argument "-j" |> with_argument "1" |> with_argument path
   | mode path -> (match arg 2 "current" with
     | "legacy" -> tool "timeout" |> with_argument "3" |> with_argument (arg 0 "./build/check")
-        |> with_argument path |> with_argument (mode_name mode)
+        |> with_argument path |> with_argument "${mode_name mode}"
     | _ -> tool "timeout" |> with_argument "3" |> with_argument (arg 0 "./build/pluplu")
         |> with_argument "-j" |> with_argument "1" |> with_argument path |> setting mode)
 

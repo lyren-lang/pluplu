@@ -20,13 +20,13 @@ let arg : u32 -> string -> string / io :=
     | some value -> value
     | none -> fallback
 
-let label : u32 -> string :=
+let label : u32 -> str :=
   | 0 -> "ref"
   | 1 -> "fast"
   | 2 -> "both"
   | _ -> "pluplu"
 
-let counter : ref string -> command / io, alloc, fail oom :=
+let counter : str -> command / io, alloc, fail oom :=
   | name -> tool (arg 0 "perf") |> with_argument "stat"
     |> with_argument "-r" |> with_argument "5" |> with_argument "-e"
     |> with_argument "instructions:u,cycles:u,branch-misses:u,cache-misses:u"
@@ -46,7 +46,7 @@ let sample : u32 -> command / io, alloc, fail oom :=
   | mode -> counter (label mode) |> config mode |> with_argument "-j"
     |> with_argument "1" |> with_argument (arg 3 "build/defs-1000.ndjson")
 
-let show_line : ref string -> () -> str -> () / log, alloc, fail oom :=
+let show_line : str -> () -> str -> () / log, alloc, fail oom :=
   | name () line -> (
     let trimmed := text.trim line;
     match text.has "instructions:u" trimmed with

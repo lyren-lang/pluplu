@@ -11,7 +11,7 @@ let env.core.(
   option.(none, some),
   result.(err, ok),
   task.(async),
-  text.(string),
+  text.(str, string),
 )
 let env.std.(fs, process, text)
 let env.std.host.(
@@ -19,14 +19,14 @@ let env.std.host.(
   with_argument,
 )
 
-let repo_url : string := "https://github.com/lyren-lang/lyren"
+let repo_url : str := "https://github.com/lyren-lang/lyren"
 
 let for_bench : () -> bool / io :=
   | () -> match argument 0 with
     | some "bench" -> true
     | _ -> false
 
-let home : () -> string / io :=
+let home : () -> str / io :=
   | () -> match for_bench () with
     | true -> "build/fresh"
     | false -> ".vendor"
@@ -47,7 +47,7 @@ let ensure_clone : () -> u8 / async, process, io, fs.read, log, alloc, fail oom 
     | true -> 0
     | false -> (
       let cmd := tool "git" |> with_argument "clone" |> with_argument "--quiet"
-        |> with_argument repo_url |> with_argument (clone_dir ());
+        |> with_argument "${repo_url}" |> with_argument (clone_dir ());
       match process.run cmd with
         | ok 0 -> 0
         | _ -> (println "lyren: git clone failed"; 1)
@@ -106,7 +106,7 @@ let boot_and_record : () -> u8 / async, process, io, fs.read, fs.write, alloc, l
   )
 
 let run : () -> u8 / async, process, fs.read, fs.write, io, alloc, log, fail oom :=
-  | () -> match fs.create_dir_all (home ()) with
+  | () -> match fs.create_dir_all "${home ()}" with
     | err _ -> (println "lyren: cannot create ${home ()}"; 1)
     | ok _ -> match ensure_clone () with
       | 0 -> (match ensure_clean () with
