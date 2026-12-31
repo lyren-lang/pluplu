@@ -1,7 +1,7 @@
 // Native Lyren implementation of SHA-256 (with compatibility wrappers for ram callers).
 let env.package.lay_sha256_h.(sha256_buf, sha256_fill, sha256_h, sha256_total)
 let env.package.machine.(
-  bswap32, bswap64, escape, ld32, ld32u, ld64, memcpy, memset, ram, st32, st64, st8,
+  bswap32, bswap64, escape, ld32, ld32u, ld64, memcpy, memset, ram, st32, st64, st64u, st8,
 )
 let env.core.array.(array)
 let env.core.bool.(false, true)
@@ -194,14 +194,11 @@ let sha256_finish_out : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diver
   | m self out_ i -> match i < 8 with
     | false -> ()
     | true -> (
-      let hi := ld32 m (self + sha256_h + u64 i * 4);
-      let x := bswap32 hi;
-      let dst := out_ + 4 * u64 i;
-      st8 m dst (u8 (x & 0xff));
-      st8 m (dst + 1) (u8 ((x >> 8) & 0xff));
-      st8 m (dst + 2) (u8 ((x >> 16) & 0xff));
-      st8 m (dst + 3) (u8 ((x >> 24) & 0xff));
-      sha256_finish_out m self out_ (i + 1)
+      let hi := ld64 m (self + sha256_h + u64 i * 4);
+      let x := bswap32 (u32 (hi & 0xffffffff));
+      let y := bswap32 (u32 (hi >> 32));
+      st64u m (out_ + 4 * u64 i) (u64 x | (u64 y << 32));
+      sha256_finish_out m self out_ (i + 2)
     )
 
 // void Sha256::finish(u8* out)  (sha256.cpp:93)

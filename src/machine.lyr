@@ -582,11 +582,47 @@ let cmp_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
   )
   | _ _ _ k -> k
 
+// The k bytes at s, 1 to 8 of them, in one word with junk above them. They may
+// lie in two words; the second is read only when they do.
+let ld_part : mut ram -> u64 -> u64 -> u64 / fail escape :=
+  | m s k -> (
+    let at := s & 7;
+    let sh := at << 3;
+    let lo := ld64 m (s - at) >> (sh & 63);
+    match at + k ≤ 8 with
+      | true -> lo
+      | false -> (
+        let hi := ld64 m (s - at + 8);
+        lo | (hi << ((64 - sh) & 63))
+      )
+  )
+
+// Writes the low k bytes of x at d, 1 to 8 of them in one word.
+let st_part : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d x k -> match k with
+    | 8 -> st64 m d x
+    | _ -> (
+      let at := d & 7;
+      let sh := at << 3;
+      let mask := u64 0xffffffffffffffff >> ((64 - (k << 3)) & 63);
+      let was := ld64 m (d - at);
+      let part := mask << (sh & 63);
+      st64 m (d - at) (was ^ ((was ^ (x << (sh & 63))) & part))
+    )
+
+// How many of the n bytes at d lie in its first word.
+let part_len : u64 -> u64 -> u64 :=
+  | d n -> (
+    let room := 8 - (d & 7);
+    match n < room with | true -> n | false -> room
+  )
+
 let copy_up_bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n when 0 < n -> (
-    let x := ld8 m s;
-    st8 m d x;
-    copy_up_bytes m (d + 1) (s + 1) (n - 1)
+    let k := part_len d n;
+    let x := ld_part m s k;
+    st_part m d x k;
+    copy_up m (d + k) (s + k) (n - k)
   )
   | _ _ _ _ -> ()
 
@@ -624,6 +660,16 @@ let copy_up_aligned : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge
   )
   | m d s n -> copy_up_bytes m d s n
 
+// memcpy of 8 bytes from a register, for an address of any alignment.
+let {pub} st64u : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d x -> match d & 7 with
+    | 0 -> st64 m d x
+    | at -> (
+      let k := 8 - at;
+      st_part m d x k;
+      st_part m (d + k) (x >> ((k << 3) & 63)) at
+    )
+
 let copy_up : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n when (((d | s) & 7) = 0) ∧ (8 ≤ n) -> copy_up_aligned m d s n
   | m d s n -> copy_up_bytes m d s n
@@ -652,8 +698,9 @@ let {pub} memmove : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, 
 
 let memset_bytes : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d x n when 0 < n -> (
-    st8 m d x;
-    memset_bytes m (d + 1) x (n - 1)
+    let k := part_len d n;
+    st_part m d (u64 x * 0x0101010101010101) k;
+    memset_bytes m (d + k) x (n - k)
   )
   | _ _ _ _ -> ()
 
@@ -686,8 +733,9 @@ let memset_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> () / alloc, state, di
 let memset_head : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d x n when ((d & 7) = 0) ∧ (8 ≤ n) -> memset_aligned m d x (u64 x * 0x0101010101010101) n
   | m d x n when 0 < n -> (
-    st8 m d x;
-    memset_head m (d + 1) x (n - 1)
+    let k := part_len d n;
+    st_part m d (u64 x * 0x0101010101010101) k;
+    memset_head m (d + k) x (n - k)
   )
   | _ _ _ _ -> ()
 
@@ -734,11 +782,12 @@ let {pub} memcmp : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
 
 let memcmp_bytes : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
   | m a b n when 0 < n -> (
-    let x := ld8 m a;
-    let y := ld8 m b;
-    match decide_bool (x = y) with
-      | true -> memcmp_bytes m (a + 1) (b + 1) (n - 1)
-      | false -> match x < y with
+    let k := match n < 8 with | true -> n | false -> u64 8;
+    let x := ld_part m a k;
+    let y := ld_part m b k;
+    match (x ^ y) << ((64 - (k << 3)) & 63) with
+      | 0 -> memcmp_bytes m (a + k) (b + k) (n - k)
+      | _ -> match bswap64 x < bswap64 y with      // the first byte in memory that differs decides
         | true -> 0 - 1
         | false -> 1
   )

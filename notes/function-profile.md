@@ -46,7 +46,7 @@
 ## 再現手順
 
 1. [README](../README.md) の手順で tasks を作り、`./tasks tools` と `./tasks test-profile` を実行する。後者では異常系の確認のため invalid という診断も出る。Linux x86-64、GNU coreutils、nm、perf、Callgrind が必要。比較にはシンボルを残した C++ 実行ファイルを使う。
-2. `.vendor/lyr-path` に boot の lyr の絶対パスを置く。boot を作った版と同じ Lyren ソースを用意し、`build/symbols /path/to/lyren-cb06f71396 src 36 75` を実行する。引数は順に Lyren ソース（既定 .vendor/lyren）、entry.lyr のあるディレクトリ（既定 src）、非公開名を詳しく残すモジュール番号 2 個（省略可）。この版の 36 は bignum、75 は closed。番号はビルドによって変わる。ソースだけを更新した既存の boot との混用は避ける。
+2. `.vendor/lyr-path` に boot の lyr の絶対パスを置く。boot を作った版と同じ Lyren ソースを用意し、`build/symbols /path/to/lyren src 36 75` を実行する。引数は順に Lyren ソース（既定 .vendor/lyren）、entry.lyr のあるディレクトリ（既定 src）、非公開名をつづるモジュール番号（何個でも可、省略可）。この版の 36 は bignum、75 は closed。番号はビルドによって変わる。ソースだけを更新した既存の boot との混用は避ける。
 3. `build/sample .vendor/arena/good/perf/grind-field-kernel-cancel.ndjson build/functions/grind` で採取する。出力先は未作成のディレクトリを指定する。末尾に perf、valgrind、C++ 実行ファイルのパスをこの順に指定できる。既定の参照版は `.vendor/pluplu/pluplu`。両者で `-j 1` と終了値 0 を前提にする。計測前後に実行ファイルと入力の SHA-256 を照合する。
 4. 出力先の costs.tsv を見る。names はアドレス順の nm 出力、cpp と lyr の各接頭辞で .perf が perf record、.pmu が perf report、.pc が命令位置付き Callgrind 出力。再集計は `build/costs build/functions/grind/names build/functions/grind/cpp build/functions/grind/lyr` で標準出力に出る。
 5. `./tasks hot` の後、例えば `build/hot ld32` を実行する。grind の Lyr 自己 Ir 上位順に ld32、fk_eval、fk_value_miss、take_pair_fr、val_get_u32、st64、nl_vec_put、ld64、loose_write_key、ctz64 を指定できる。各モード 100 万回、準備と結果確認は時間外。非公開関数は公開経路を通す。ループと分岐を含む固定入力なので、同じモードの変更前後を比較する。
@@ -54,7 +54,7 @@
 
 ## シンボルと計測の限界
 
-[シンボル生成](../symbols.lyr) は Lyren の既存ターゲット x64_linux_named を利用し、pluplu の規模に合わせて boot 相当の処理上限を与える。build/functions/tools に隔離したツールで非公開名の出力を拡張する。コンパイラの上限を避けるため各モジュールの先頭 32 件と指定モジュールを対象にし、残りには番号が残る。boot 本体と通常の build/pluplu は変更しない。coda_finish 内の記法に依存し、未対応の版では停止する。
+[シンボル生成](../symbols.lyr) は Lyren の既存ターゲット x64_linux_named を利用し、pluplu の規模に合わせて boot 相当の処理上限を与える。build/functions/tools に隔離したツールで非公開名の出力を拡張する。コンパイラの上限を避けるため指定モジュールだけを対象にし、残りには番号が残る。boot 本体と通常の build/pluplu は変更しない。coda_finish 内の記法に依存し、未対応の版では停止する。
 
 build/functions/plain と named の ELF 先頭 40 バイトと、64 バイト目から通常版末尾までを照合する。named は perf でシンボルを解決できる。ranges.tsv は開始番地・次の開始番地・シンボルを持つ。今回 2,128 件。番地は 16 進数、末尾の上限は不明なので ? とする。ソース行、インライン元、スタック巻き戻し用の DWARF は出力していない。
 
@@ -103,3 +103,19 @@ perf stat の instructions:u、1 ワーカー、各 1 回。基準版は dee1ee9
 |magma|163,239,674|899,645,239|754,799,037|−16.1%|4.62 倍|
 
 単体テスト 8 種と変異テスト 13 件は合格。Arena と追加ケースの計 497 件では args-before-unfold-tree の 1 件だけが終了値 3 で C++ と異なる。待機中のフレームの領域が 8 MiB に固定されているため。
+
+## closed の抽象機械とバイト単位のメモリ操作
+
+同日、上の移行版を基準に magma の関数別プロファイルから上位の経路を直した。
+
+- [closed.lyr](../src/closed.lyr) のセルを u32 三つから 1 語に詰めた（kind 4 ビット、env 28 ビット、x 32 ビット）。env はセル番号で machine_limit（0x80000）未満なので収まる。ヒープとスタックは余白付きで確保し、要素ごとの vec.push をなくした。
+- 1 ステップごとに 7 語の組を返していた cm_force_step と cm_force_row を cm_force_loop にまとめた。宣言の記録は 256 件に広げ、種類・値・引数の数も持つ。
+- [machine.lyr](../src/machine.lyr) の memcpy、memset、memcmp は、境界がそろわない範囲も 1 バイトずつではなく最大 8 バイトずつ扱う。[テスト](../src/test/native_test.lyr) では先頭のずれ 8 × 8 通りと長さ 0 から 24 をページ境界の上で 1 バイトずつの結果と比べる。
+
+|入力|C++|移行後|今回|変化|今回 / C++|
+|---|---:|---:|---:|---:|---:|
+|grind|1,840,932,340|5,543,587,742|5,522,702,929|−0.4%|3.00 倍|
+|gf3|1,860,068,040|7,273,492,239|7,195,731,891|−1.1%|3.87 倍|
+|magma|163,239,674|754,799,037|566,895,063|−24.9%|3.47 倍|
+
+シンボル生成の引数は、非公開名をつづるモジュール番号の並びに変えた（例 `build/symbols .vendor/lyren src 59 73 75 78`）。指定しないモジュールの非公開関数は番号だけになる。全モジュールを指定すると optimize の上限を超える。

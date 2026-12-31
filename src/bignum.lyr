@@ -2189,7 +2189,10 @@ let bn_shr_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -
     let xi1 := xi + 1;
     match true with
       | _ when (ri < vec.len w) ∧ (xi < vec.len w) ∧ (xi1 < vec.len w) ∧ (mi < vec.len w) -> (
-        w[ri] := ((w[xi] >> (sh & 63)) | (w[xi1] << (rs & 63))) & w[mi];
+        let lo := w[xi] >> (sh & 63);
+        let hi := w[xi1] << (rs & 63);
+        let mask := w[mi];
+        w[ri] := (lo | hi) & mask;
         bn_shr_and_words w (ri + 1) xi1 (mi + 1) (cnt - 1) sh rs last_next
       )
       | _ -> ()

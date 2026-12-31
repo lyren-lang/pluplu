@@ -3,7 +3,7 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
 let env.core.io.(println)
 let env.core.mem.(alloc, mut)
-let env.core.num.(u32, u64)
+let env.core.num.(i32, u32, u64, u8)
 let env.core.result.(err, ok)
 let env.package.base.(arena_free_all)
 let env.package.base_h.(arena_ctor)
@@ -14,7 +14,7 @@ let env.package.fk_val.(val_is_value_native, val_write_3)
 let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n)
 let env.package.machine.(
-  bug, escape, failure_text, ld32, ld64, ram, ram_new, st64, xmalloc,
+  bug, escape, failure_text, ld32, ld64, ld8, memcmp, memcpy, memset, ram, ram_new, st64, st8, xmalloc,
 )
 let env.package.vec_h.(vec_hash_words)
 let env.std.(vec)
@@ -83,10 +83,86 @@ let sizes : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, f
   )
   | _ _ _ _ _ -> ()
 
+// memcpy, memset and memcmp work on words. Compare every alignment and short
+// length with single bytes, and look one byte past both ends.
+let byte_at : u64 -> u8 :=
+  | i -> u8 ((i * 37 + 11) & 0xff)
+
+let pattern : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m p n when 0 < n -> (st8 m (p + n - 1) (byte_at n); pattern m p (n - 1))
+  | _ _ _ -> ()
+
+// Bytes 0 to 47 at d: want is 'copied from s' or 'set to 7' inside at to at + n, 0xee outside.
+let expect : mut ram -> u64 -> u64 -> u64 -> u64 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
+  | _ _ _ _ _ _ 48 -> ()
+  | m d s at n copied i -> (
+    let want := match true with
+      | _ when (at ≤ i) ∧ (i < at + n) -> (match copied with
+        | true -> ld8 m (s + i - at)
+        | false -> 7)
+      | _ -> 0xee;
+    let got := ld8 m (d + i);
+    match decide_bool (got = want) with
+      | true -> expect m d s at n copied (i + 1)
+      | false -> fail (bug m "bytes")
+  )
+
+let clear : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d n when 0 < n -> (st8 m (d + n - 1) 0xee; clear m d (n - 1))
+  | _ _ _ -> ()
+
+// One byte of the copy is changed at k: memcmp must see it, and its order.
+let orders : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m a b n k when k < n -> (
+    let was := ld8 m (a + k);
+    st8 m (a + k) (was ^ 0x80);
+    let c := memcmp m a b n;
+    let c2 := memcmp m b a n;
+    st8 m (a + k) was;
+    let up : i32 := 1;
+    let down : i32 := 0 - 1;
+    let more := was < 0x80;
+    let want := match more with | true -> up | false -> down;
+    match decide_bool (c = want) with
+      | false -> fail (bug m "order")
+      | true -> match decide_bool (c2 = 0 - want) with
+        | false -> fail (bug m "reverse order")
+        | true -> orders m a b n (k + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let bytes_case : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s at from n -> (
+    let a := d + at;
+    clear m d 48;
+    memcpy m a (s + from) n;
+    expect m d (s + from) at n true 0;
+    let zero : i32 := 0;
+    let same := memcmp m a (s + from) n;
+    (match decide_bool (same = zero) with
+      | true -> ()
+      | false -> fail (bug m "equal bytes"));
+    orders m a (s + from) n 0;
+    memset m a 7 n;
+    expect m d s at n false 0
+  )
+
+let bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m d s i when i < 1600 -> (
+    bytes_case m d s (8 + (i & 7)) ((i >> 3) & 7) (i >> 6);
+    bytes m d s (i + 1)
+  )
+  | _ _ _ _ -> ()
+
 let test : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     value m false 16;
     value m true (open_ + 16);
+    let area := xmalloc m 200000;
+    // the destination and the source both lie across the end of a page
+    let edge := ((area + 65535) & 0xffffffffffff0000) + 64;
+    pattern m (edge + 65536 - 24) 48;
+    bytes m (edge - 24) (edge + 65536 - 24) 0;
     let ar := xmalloc m arena_sizeof;
     arena_ctor m ar 1048576;
     let buf := xmalloc m 200000;

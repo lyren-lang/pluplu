@@ -90,22 +90,16 @@ let wide : ref string -> bool / async, process, fs.read, fs.write, alloc, state,
   )
 
 // Spelling every private name overflows the optimizer on large programs.
-// Keep the first 32 per module and all the names in two selected modules.
-let selected : u32 -> string / io, alloc, fail oom :=
-  | i -> (
-    let raw := arg i "0";
-    match parse.natural 65535 (string.view raw) with
-      | ok n -> "${n}"
-      | err _ -> "0"
-  )
+// Spell them in the modules that the arguments select; the others keep numbers.
+let selected : u32 -> string -> string / io, alloc, fail oom, diverge :=
+  | i cases -> match argument i with
+    | none -> cases
+    | some raw -> match parse.natural 65535 (string.view raw) with
+      | ok n -> selected (i + 1) "${cases} | _ when mod_id = ${n} -> (let _ := out_say o \"_\"; out_spelling b e o index)"
+      | err _ -> selected (i + 1) cases
 
-let extension : () -> string / io, alloc, fail oom :=
-  | () -> (
-    let suffix := "(let _ := out_say o \"_\"; out_spelling b e o index)";
-    let test := "match true with | _ when mod_id = ${selected 2} -> ${suffix}";
-    let more := "| _ when mod_id = ${selected 3} -> ${suffix} | _ when 33 < mode -> 0";
-    "let _ := out_decimal o (mode - 2); ${test} ${more} | _ -> ${suffix}"
-  )
+let extension : () -> string / io, alloc, fail oom, diverge :=
+  | () -> "let _ := out_decimal o (mode - 2); match true with${selected 2 ""} | _ -> 0"
 
 // Specialize the private-name writer of the installed S0 unit in memory.
 // Keep the numeric ID for uniqueness. Never rewrite constructors or imports.
