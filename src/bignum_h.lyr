@@ -14,8 +14,9 @@ let env.std.(vec)
 let bn_h_n : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
     let wi := ((a - 64) >> 3) + 8192;
+    let k := u32 (wi & 0xffffffff);
     match true with
-      | _ when wi < u64 (vec.len m.w) -> u32 (m.w[u32 wi] & 0xffffffff)
+      | _ when (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> u32 (m.w[k] & 0xffffffff)
       | _ -> ld32 m (a + bn_n)
   )
 
@@ -54,9 +55,9 @@ let {pub} bn_fits_u64 : mut ram -> u64 -> bool / alloc, state, diverge, fail esc
 let {pub} bn_low : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m a -> (
     let wi := ((a - 64) >> 3) + 8192;
+    let k := u32 (wi & 0xffffffff);
     match true with
-      | _ when (wi < 0xfffffff0) ∧ (wi + 1 < u64 (vec.len m.w)) -> (
-        let k := u32 wi;
+      | _ when (wi < 0x7ffffff0) ∧ (k < 0x7ffffff0) ∧ (k + 1 < vec.len m.w) -> (
         match u32 (m.w[k] & 0xffffffff) with
           | 0 -> u64 0
           | _ -> m.w[k + 1]

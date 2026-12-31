@@ -39,7 +39,7 @@ let bn_ld_hdr : mut ram -> u64 -> u64 / fail escape :=
     let wi := ((a - 64) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
-      | _ when (wi < 0x100000000) ∧ (k < vec.len m.w) -> m.w[k]
+      | _ when (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> m.w[k]
       | _ -> ld64 m a
   )
 
@@ -48,7 +48,7 @@ let bn_st_hdr : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape
     let wi := ((a - 64) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
-      | _ when (wi < 0x100000000) ∧ (k < vec.len m.w) -> (m.w[k] := v;)
+      | _ when (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> (m.w[k] := v;)
       | _ -> st64 m a v
   )
 
@@ -98,24 +98,27 @@ let bn_zero_slice_tail : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
   )
   | _ _ _ -> ()
 
-let bn_zero_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
-  | avx w di cnt when (64 ≤ cnt) ∧ (di < 0xffffffc0) ∧ (di + 64 ≤ slice.len w) -> (
-    simd.store (simd.splat 64 (u64 0)) w[di..di + 64];
-    bn_zero_slice_avx2 avx w (di + 64) (cnt - 64)
-  )
-  | avx w di cnt when (16 ≤ cnt) ∧ (di < 0xfffffff0) ∧ (di + 16 ≤ slice.len w) -> (
+let bn_zero_slice_16 : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
+  | w di cnt when (16 ≤ cnt) ∧ (di < 0xfffffff0) ∧ (di + 16 ≤ slice.len w) -> (
     simd.store (simd.splat 16 (u64 0)) w[di..di + 16];
-    bn_zero_slice_avx2 avx w (di + 16) (cnt - 16)
+    bn_zero_slice_16 w (di + 16) (cnt - 16)
   )
-  | _ w di cnt -> bn_zero_slice_tail w di cnt
+  | w di cnt -> bn_zero_slice_tail w di cnt
+
+let bn_zero_slice_256 : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
+  | w di cnt when (256 ≤ cnt) ∧ (di < 0xffffff00) ∧ (di + 256 ≤ slice.len w) -> (
+    simd.store (simd.splat 256 (u64 0)) w[di..di + 256];
+    bn_zero_slice_256 w (di + 256) (cnt - 256)
+  )
+  | w di cnt -> bn_zero_slice_16 w di cnt
 
 let bn_zero_words : mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
   | w di cnt -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    match cpu.find avx2 with
-      | some avx -> bn_zero_slice_avx2 avx s di cnt
-      | none -> bn_zero_slice_tail s di cnt
+    match (0 < cnt) ∧ (0 < (di & 1)) with
+      | true when di < slice.len s -> (s[di] := 0; bn_zero_slice_256 s (di + 1) (cnt - 1))
+      | _ -> bn_zero_slice_256 s di cnt
   )
 
 let bn_zero_pages_slow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -146,42 +149,38 @@ let bn_copy_slice_tail : mut (slice u64) -> u32 -> u32 -> u32 -> () / state, div
   )
   | _ _ _ _ -> ()
 
-let bn_copy_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | avx w di dend si when (di < 0xffffffa0) ∧ (di + 96 ≤ dend) ∧ (di + 96 ≤ slice.len w)
-      ∧ (si < 0xffffffa0) ∧ (si + 96 ≤ slice.len w) -> (
-    let di1 := di + 24; let di2 := di + 48; let di3 := di + 72;
-    let si1 := si + 24; let si2 := si + 48; let si3 := si + 72;
-    let b0 := simd.load w[si..si + 24];
-    simd.store b0 w[di..di + 24];
-    let b1 := simd.load w[si1..si1 + 24];
-    simd.store b1 w[di1..di1 + 24];
-    let b2 := simd.load w[si2..si2 + 24];
-    simd.store b2 w[di2..di2 + 24];
-    let b3 := simd.load w[si3..si3 + 24];
-    simd.store b3 w[di3..di3 + 24];
-    bn_copy_slice_avx2 avx w (di + 96) dend (si + 96)
-  )
-  | avx w di dend si when (di < 0xffffffe0) ∧ (di + 24 ≤ dend) ∧ (di + 24 ≤ slice.len w)
-      ∧ (si < 0xffffffe0) ∧ (si + 24 ≤ slice.len w) -> (
-    let b0 := simd.load w[si..si + 24];
-    simd.store b0 w[di..di + 24];
-    bn_copy_slice_avx2 avx w (di + 24) dend (si + 24)
-  )
-  | avx w di dend si when (di < 0xfffffff8) ∧ (di + 8 ≤ dend) ∧ (di + 8 ≤ slice.len w)
+let bn_copy_slice_8 : mut (slice u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w di dend si when (di < 0xfffffff8) ∧ (di + 8 ≤ dend) ∧ (di + 8 ≤ slice.len w)
       ∧ (si < 0xfffffff8) ∧ (si + 8 ≤ slice.len w) -> (
-    let b0 := simd.load w[si..si + 8];
-    simd.store b0 w[di..di + 8];
-    bn_copy_slice_avx2 avx w (di + 8) dend (si + 8)
+    simd.store (simd.load w[si..si + 8]) w[di..di + 8];
+    bn_copy_slice_8 w (di + 8) dend (si + 8)
   )
-  | _ w di dend si -> bn_copy_slice_tail w di dend si
+  | w di dend si -> bn_copy_slice_tail w di dend si
+
+let bn_copy_slice_48 : mut (slice u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w di dend si when (di < 0xffffffd0) ∧ (di + 48 ≤ dend) ∧ (di + 48 ≤ slice.len w)
+      ∧ (si < 0xffffffd0) ∧ (si + 48 ≤ slice.len w) -> (
+    simd.store (simd.load w[si..si + 12]) w[di..di + 12];
+    let d1 := di + 12; let s1 := si + 12;
+    simd.store (simd.load w[s1..s1 + 12]) w[d1..d1 + 12];
+    let d2 := di + 24; let s2 := si + 24;
+    simd.store (simd.load w[s2..s2 + 12]) w[d2..d2 + 12];
+    let d3 := di + 36; let s3 := si + 36;
+    simd.store (simd.load w[s3..s3 + 12]) w[d3..d3 + 12];
+    bn_copy_slice_48 w (di + 48) dend (si + 48)
+  )
+  | w di dend si -> bn_copy_slice_8 w di dend si
 
 let bn_copy_words : mut (vec u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
   | w di dend si -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    match cpu.find avx2 with
-      | some avx -> bn_copy_slice_avx2 avx s di dend si
-      | none -> bn_copy_slice_tail s di dend si
+    match (di < dend) ∧ (0 < (di & 1)) with
+      | true when (di < slice.len s) ∧ (si < slice.len s) -> (
+        s[di] := s[si];
+        bn_copy_slice_48 s (di + 1) dend (si + 1)
+      )
+      | _ -> bn_copy_slice_48 s di dend si
   )
 
 let bn_copy_pages_slow : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -506,9 +505,7 @@ let add_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 / state, dive
         | true -> ()
         | false -> (
           let done := n - rem;
-          match cpu.find avx2 with
-            | some avx -> bn_copy_slice_avx2 avx s (ri + done) (ri + n) (ai + done)
-            | none -> bn_copy_slice_tail s (ri + done) (ri + n) (ai + done)
+          bn_copy_slice_48 s (ri + done) (ri + n) (ai + done)
         ));
     c
   )
@@ -574,9 +571,7 @@ let sub_1_words : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 / state, dive
         | true -> ()
         | false -> (
           let done := n - rem;
-          match cpu.find avx2 with
-            | some avx -> bn_copy_slice_avx2 avx s (ri + done) (ri + n) (ai + done)
-            | none -> bn_copy_slice_tail s (ri + done) (ri + n) (ai + done)
+          bn_copy_slice_48 s (ri + done) (ri + n) (ai + done)
         ));
     c
   )
@@ -1236,7 +1231,7 @@ let mul_shifts_idx_near_avx2 :
           | false -> (
             let ri := r_p + i32;
             (match s with
-              | 0 -> bn_copy_slice_avx2 avx w ri (ri + bn32) b_p
+              | 0 -> bn_copy_slice_48 w ri (ri + bn32) b_p
               | _ -> (
                 let prev := match true with | _ when ri < slice.len w -> w[ri] | _ -> u64 0;
                 let top := bn_lshift_disj_avx2 avx w ri b_p bn32 (s & 63) prev;
@@ -2595,23 +2590,21 @@ let bn_and_slice_tail : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / stat
   )
   | _ _ _ _ _ -> ()
 
-let bn_and_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | avx w ri rend ai bi when (ri < 0xffffffd0) ∧ (ri + 48 ≤ rend) ∧ (ri + 48 ≤ slice.len w) ∧ (ai < 0xffffffd0)
-      ∧ (ai + 48 ≤ slice.len w) ∧ (bi < 0xffffffd0) ∧ (bi + 48 ≤ slice.len w) -> (
-    let ai1 := ai + 24; let bi1 := bi + 24; let ri1 := ri + 24;
-    simd.store (simd.load w[ai..ai + 24] & simd.load w[bi..bi + 24]) w[ri..ri + 24];
-    simd.store (simd.load w[ai1..ai1 + 24] & simd.load w[bi1..bi1 + 24]) w[ri1..ri1 + 24];
-    bn_and_slice_avx2 avx w (ri + 48) rend (ai + 48) (bi + 48)
+let bn_and_slice_16 : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri rend ai bi when (ri < 0xfffffff0) ∧ (ri + 16 ≤ rend) ∧ (ri + 16 ≤ slice.len w) ∧ (ai < 0xfffffff0)
+      ∧ (ai + 16 ≤ slice.len w) ∧ (bi < 0xfffffff0) ∧ (bi + 16 ≤ slice.len w) -> (
+    simd.store (simd.load w[ai..ai + 8] & simd.load w[bi..bi + 8]) w[ri..ri + 8];
+    let a1 := ai + 8; let b1 := bi + 8; let r1 := ri + 8;
+    simd.store (simd.load w[a1..a1 + 8] & simd.load w[b1..b1 + 8]) w[r1..r1 + 8];
+    bn_and_slice_16 w (ri + 16) rend (ai + 16) (bi + 16)
   )
-  | _ w ri rend ai bi -> bn_and_slice_tail w ri rend ai bi
+  | w ri rend ai bi -> bn_and_slice_tail w ri rend ai bi
 
 let bn_and_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | w ri rend ai bi -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    match cpu.find avx2 with
-      | some avx -> bn_and_slice_avx2 avx s ri rend ai bi
-      | none -> bn_and_slice_tail s ri rend ai bi
+    bn_and_slice_16 s ri rend ai bi
   )
 
 let bn_or_slice_tail : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
@@ -2621,23 +2614,21 @@ let bn_or_slice_tail : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state
   )
   | _ _ _ _ _ -> ()
 
-let bn_or_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | avx w ri rend ai bi when (ri < 0xffffffd0) ∧ (ri + 48 ≤ rend) ∧ (ri + 48 ≤ slice.len w) ∧ (ai < 0xffffffd0)
-      ∧ (ai + 48 ≤ slice.len w) ∧ (bi < 0xffffffd0) ∧ (bi + 48 ≤ slice.len w) -> (
-    let ai1 := ai + 24; let bi1 := bi + 24; let ri1 := ri + 24;
-    simd.store (simd.load w[ai..ai + 24] | simd.load w[bi..bi + 24]) w[ri..ri + 24];
-    simd.store (simd.load w[ai1..ai1 + 24] | simd.load w[bi1..bi1 + 24]) w[ri1..ri1 + 24];
-    bn_or_slice_avx2 avx w (ri + 48) rend (ai + 48) (bi + 48)
+let bn_or_slice_16 : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri rend ai bi when (ri < 0xfffffff0) ∧ (ri + 16 ≤ rend) ∧ (ri + 16 ≤ slice.len w) ∧ (ai < 0xfffffff0)
+      ∧ (ai + 16 ≤ slice.len w) ∧ (bi < 0xfffffff0) ∧ (bi + 16 ≤ slice.len w) -> (
+    simd.store (simd.load w[ai..ai + 8] | simd.load w[bi..bi + 8]) w[ri..ri + 8];
+    let a1 := ai + 8; let b1 := bi + 8; let r1 := ri + 8;
+    simd.store (simd.load w[a1..a1 + 8] | simd.load w[b1..b1 + 8]) w[r1..r1 + 8];
+    bn_or_slice_16 w (ri + 16) rend (ai + 16) (bi + 16)
   )
-  | _ w ri rend ai bi -> bn_or_slice_tail w ri rend ai bi
+  | w ri rend ai bi -> bn_or_slice_tail w ri rend ai bi
 
 let bn_or_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | w ri rend ai bi -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    match cpu.find avx2 with
-      | some avx -> bn_or_slice_avx2 avx s ri rend ai bi
-      | none -> bn_or_slice_tail s ri rend ai bi
+    bn_or_slice_16 s ri rend ai bi
   )
 
 let bn_xor_slice_tail : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
@@ -2647,23 +2638,21 @@ let bn_xor_slice_tail : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / stat
   )
   | _ _ _ _ _ -> ()
 
-let bn_xor_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | avx w ri rend ai bi when (ri < 0xffffffd0) ∧ (ri + 48 ≤ rend) ∧ (ri + 48 ≤ slice.len w) ∧ (ai < 0xffffffd0)
-      ∧ (ai + 48 ≤ slice.len w) ∧ (bi < 0xffffffd0) ∧ (bi + 48 ≤ slice.len w) -> (
-    let ai1 := ai + 24; let bi1 := bi + 24; let ri1 := ri + 24;
-    simd.store (simd.load w[ai..ai + 24] ^ simd.load w[bi..bi + 24]) w[ri..ri + 24];
-    simd.store (simd.load w[ai1..ai1 + 24] ^ simd.load w[bi1..bi1 + 24]) w[ri1..ri1 + 24];
-    bn_xor_slice_avx2 avx w (ri + 48) rend (ai + 48) (bi + 48)
+let bn_xor_slice_16 : mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w ri rend ai bi when (ri < 0xfffffff0) ∧ (ri + 16 ≤ rend) ∧ (ri + 16 ≤ slice.len w) ∧ (ai < 0xfffffff0)
+      ∧ (ai + 16 ≤ slice.len w) ∧ (bi < 0xfffffff0) ∧ (bi + 16 ≤ slice.len w) -> (
+    simd.store (simd.load w[ai..ai + 8] ^ simd.load w[bi..bi + 8]) w[ri..ri + 8];
+    let a1 := ai + 8; let b1 := bi + 8; let r1 := ri + 8;
+    simd.store (simd.load w[a1..a1 + 8] ^ simd.load w[b1..b1 + 8]) w[r1..r1 + 8];
+    bn_xor_slice_16 w (ri + 16) rend (ai + 16) (bi + 16)
   )
-  | _ w ri rend ai bi -> bn_xor_slice_tail w ri rend ai bi
+  | w ri rend ai bi -> bn_xor_slice_tail w ri rend ai bi
 
 let bn_xor_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | w ri rend ai bi -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    match cpu.find avx2 with
-      | some avx -> bn_xor_slice_avx2 avx s ri rend ai bi
-      | none -> bn_xor_slice_tail s ri rend ai bi
+    bn_xor_slice_16 s ri rend ai bi
   )
 
 let combine_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=

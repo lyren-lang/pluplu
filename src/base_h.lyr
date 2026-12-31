@@ -20,6 +20,7 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u8, u32, u64)
+let env.core.option.(none, option, some)
 let env.std.(vec)
 
 let mix64_val : u64 -> u64 :=
@@ -60,27 +61,27 @@ let arena_alloc_far : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail
       )
   )
 
-let arena_bump_near : mut (vec u64) -> u32 -> u64 -> u64 / state :=
-  | w k n when (k < 0xfffffff0) ∧ (k + 1 < vec.len w) -> (
+let arena_bump_near : mut (vec u64) -> u32 -> u64 -> option u64 / state :=
+  | w k n when (k < 0x7ffffff0) ∧ (k + 1 < vec.len w) -> (
     let cur := w[k];
     let lim := w[k + 1];
     match (lim - cur) < n with
-      | true -> 0
+      | true -> none
       | false -> (
         w[k] := cur + n;
-        cur
+        some cur
       )
   )
-  | _ _ _ -> 0
+  | _ _ _ -> none
 
 let {pub} arena_alloc : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self n -> (
     let n := (n + 7) & 0xfffffffffffffff8;
     let wi := ((self - 64) >> 3) + 8192;
-    match wi < 0xfffffff0 with
+    match wi < 0x7ffffff0 with
       | true -> (match arena_bump_near m.w (u32 (wi & 0xffffffff)) n with
-        | 0 -> arena_alloc_far m self n
-        | cur -> cur)
+        | some cur -> cur
+        | none -> arena_alloc_far m self n)
       | false -> arena_alloc_far m self n
   )
 
@@ -201,27 +202,28 @@ let {pub} map64_slot : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diver
 // u32 Map64::get(u64 k, u32 dflt) (base.h:255)
 let {pub} map64_get : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self k dflt -> (
+    let s := vec.view m.w;
     let si := ((self - 64) >> 3) + 8192;
+    let sk := u32 (si & 0xffffffff);
     match true with
-      | _ when (si < 0xfffffff0) ∧ (si + 1 < u64 (vec.len m.w)) -> (
-        let sk := u32 si;
-        let t := m.w[sk];
+      | _ when (si < 0x7ffffff0) ∧ (sk < 0x7ffffff0) ∧ (sk + 1 < slice.len s) -> (
+        let t := s[sk];
         match t with
           | 0 -> dflt
           | _ -> (
-            let mask := u32 (m.w[sk + 1] & 0xffffffff);
+            let mask := u32 (s[sk + 1] & 0xffffffff);
             let h := mix64_val k;
             let i0 := u32 (h & 0xffffffff) & mask;
-            let wlen := u64 (vec.len m.w);
+            let wlen := u64 (slice.len s);
             let tw := ((t - 64) >> 3) + 8192;
             let nwords := (u64 mask + 1) << 1;
             match (tw < wlen) ∧ (nwords ≤ wlen - tw) with
-              | true -> map64_get_near (vec.view m.w) (u32 (tw & 0xffffffff)) mask k dflt i0
+              | true -> map64_get_near s (u32 (tw & 0xffffffff)) mask k dflt i0
               | false -> (
-                let s := map64_probe m t mask k i0;
-                let key := ld64 m (s + map64slot_k);
+                let sp := map64_probe m t mask k i0;
+                let key := ld64 m (sp + map64slot_k);
                 match decide_bool (key = k) with
-                  | true -> ld32 m (s + map64slot_v)
+                  | true -> ld32 m (sp + map64slot_v)
                   | false -> dflt
               )
           )
@@ -231,10 +233,10 @@ let {pub} map64_get : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverg
         | t -> (
           let mask := ld32 m (self + map64_mask);
           let h := mix64_val k;
-          let s := map64_probe m t mask k (u32 (h & 0xffffffff) & mask);
-          let key := ld64 m (s + map64slot_k);
+          let sp := map64_probe m t mask k (u32 (h & 0xffffffff) & mask);
+          let key := ld64 m (sp + map64slot_k);
           match decide_bool (key = k) with
-            | true -> ld32 m (s + map64slot_v)
+            | true -> ld32 m (sp + map64slot_v)
             | false -> dflt
         )
   )
@@ -284,7 +286,7 @@ let genmap_find_near : ref (slice u64) -> u64 -> u32 -> u32 -> u32 -> u64 -> u32
   | s t tw mask gen k i -> (
     let idx := tw + (i << 1);
     match true with
-      | _ when (idx < 0xfffffff0) ∧ (idx + 1 < slice.len s) -> (
+      | _ when (idx < 0x7ffffff0) ∧ (idx + 1 < slice.len s) -> (
         let sk := s[idx];
         let sgen := s[idx + 1];
         match u32 (sgen & 0xffffffff) ^ gen with
@@ -299,24 +301,33 @@ let genmap_find_near : ref (slice u64) -> u64 -> u32 -> u32 -> u32 -> u64 -> u32
 // u32* GenMap::find(u64 k)  (base.h:291)
 let {pub} genmap_find : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self k -> (
+    let s := vec.view m.w;
     let si := ((self - 64) >> 3) + 8192;
+    let sk := u32 (si & 0xffffffff);
     match true with
-      | _ when (si < 0xfffffff0) ∧ (si + 2 < u64 (vec.len m.w)) -> (
-        let sk := u32 si;
-        let t := m.w[sk];
+      | _ when (si < 0x7ffffff0) ∧ (sk < 0x7ffffff0) ∧ (sk + 2 < slice.len s) -> (
+        let t := s[sk];
         match t with
           | 0 -> 0
           | _ -> (
-            let mask := u32 (m.w[sk + 1] & 0xffffffff);
-            let gen := u32 (m.w[sk + 2] & 0xffffffff);
+            let mask := u32 (s[sk + 1] & 0xffffffff);
+            let gen := u32 (s[sk + 2] & 0xffffffff);
             let h := mix64_val k;
             let i0 := u32 (h & 0xffffffff) & mask;
-            let wlen := u64 (vec.len m.w);
             let tw := ((t - 64) >> 3) + 8192;
-            let nwords := (u64 mask + 1) << 1;
-            match (tw < wlen) ∧ (nwords ≤ wlen - tw) with
-              | true -> genmap_find_near (vec.view m.w) t (u32 (tw & 0xffffffff)) mask gen k i0
-              | false -> genmap_find_from m t mask gen k i0
+            let tw32 := u32 (tw & 0xffffffff);
+            let idx0 := tw32 + (i0 << 1);
+            match true with
+              | _ when (tw < 0x7ffffff0) ∧ (idx0 < 0x7ffffff0) ∧ (idx0 + 1 < slice.len s) -> (
+                let k0 := s[idx0];
+                let g0 := s[idx0 + 1];
+                match u32 (g0 & 0xffffffff) ^ gen with
+                  | 0 -> (match k0 ^ k with
+                    | 0 -> t + (u64 i0 << 4) + genmapslot_v
+                    | _ -> genmap_find_near s t tw32 mask gen k ((i0 + 1) & mask))
+                  | _ -> 0
+              )
+              | _ -> genmap_find_from m t mask gen k i0
           )
       )
       | _ -> (
@@ -372,12 +383,12 @@ let genmap_slot_near_loop :
             | _ -> genmap_slot_near_loop s sk t tw sizes gen k ((i + 1) & u32 (sizes & 0xffffffff)))
           | _ -> (
             (match true with
-              | _ when (idx < slice.len s) ∧ (idx1 < slice.len s) -> (
+              | _ when (idx < slice.len s) ∧ (idx1 < slice.len s) ∧ (sk + 1 < slice.len s) -> (
                 s[idx] := k;
                 s[idx1] := (sgen & 0xffffffff00000000) | u64 gen;
+                s[sk + 1] := sizes + 0x100000000;
               )
               | _ -> ());
-            (match true with | _ when sk + 1 < slice.len s -> (s[sk + 1] := sizes + 0x100000000;) | _ -> ());
             (t + (u64 i << 4) + genmapslot_v, false)
           )
       )
@@ -395,9 +406,9 @@ let genmap_slot_near :
 let {pub} genmap_slot : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self k found -> (
     let si := ((self - 64) >> 3) + 8192;
+    let sk := u32 (si & 0xffffffff);
     match true with
-      | _ when (si < 0xfffffff0) ∧ (si + 2 < u64 (vec.len m.w)) -> (
-        let sk := u32 si;
+      | _ when (si < 0x7ffffff0) ∧ (sk < 0x7ffffff0) ∧ (sk + 2 < vec.len m.w) -> (
         let t0 := m.w[sk];
         let sizes0 := m.w[sk + 1];
         let (t, sizes, gen) := match (sizes0 & 0xffffffff) < u64 (u32 (sizes0 >> 32) + 1) * 2 with
@@ -463,15 +474,13 @@ let genmap_put_near_loop :
           | 0 -> (match cur_k ^ k with
             | 0 -> (match true with | _ when idx1 < slice.len s -> (s[idx1] := u64 gen | (u64 v << 32);) | _ -> ())
             | _ -> genmap_put_near_loop s sk tw sizes gen k v ((i + 1) & u32 (sizes & 0xffffffff)))
-          | _ -> (
-            (match true with
-              | _ when (idx < slice.len s) ∧ (idx1 < slice.len s) -> (
-                s[idx] := k;
-                s[idx1] := u64 gen | (u64 v << 32);
-              )
-              | _ -> ());
-            match true with | _ when sk + 1 < slice.len s -> (s[sk + 1] := sizes + 0x100000000;) | _ -> ()
-          )
+          | _ -> match true with
+            | _ when (idx < slice.len s) ∧ (idx1 < slice.len s) ∧ (sk + 1 < slice.len s) -> (
+              s[idx] := k;
+              s[idx1] := u64 gen | (u64 v << 32);
+              s[sk + 1] := sizes + 0x100000000;
+            )
+            | _ -> ()
       )
       | _ -> ()
   )
@@ -504,9 +513,9 @@ let genmap_put_from :
 let {pub} genmap_put : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self k v -> (
     let si := ((self - 64) >> 3) + 8192;
+    let sk := u32 (si & 0xffffffff);
     match true with
-      | _ when (si < 0xfffffff0) ∧ (si + 2 < u64 (vec.len m.w)) -> (
-        let sk := u32 si;
+      | _ when (si < 0x7ffffff0) ∧ (sk < 0x7ffffff0) ∧ (sk + 2 < vec.len m.w) -> (
         let t0 := m.w[sk];
         let sizes0 := m.w[sk + 1];
         let (t, sizes, gen) := match (sizes0 & 0xffffffff) < u64 (u32 (sizes0 >> 32) + 1) * 2 with
@@ -840,28 +849,36 @@ let vec_push32_slow : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail 
     st32 m (v + vec_n) (n + 1)
   )
 
+let put_u32_in_u64 : u64 -> u64 -> u32 -> u64 :=
+  | was addr x -> match addr & 7 with
+    | 0 -> ((was & 0xffffffff00000000) | u64 x)
+    | 4 -> ((was & 0xffffffff) | (u64 x << 32))
+    | _ -> (
+      let sh := (u32 (addr & 7) << 3) & 63;
+      (was & ~(u64 0xffffffff << sh)) | (u64 x << sh)
+    )
+
 let vec_push32_near : mut (vec u64) -> u64 -> u32 -> bool / state :=
   | w v x -> (
+    let len := vec.len w;
+    let s := mut w[0..len];
     let vi := ((v - 64) >> 3) + 8192;
-    let wl := u64 (vec.len w);
+    let vk := u32 (vi & 0xffffffff);
     match true with
-      | _ when (vi < 0xfffffff0) ∧ (vi + 1 < wl) -> (
-        let vk := u32 vi;
-        let vk1 := vk + 1;
-        let d := w[vk];
-        let nc := w[vk1];
+      | _ when (vi < 0x7ffffff0) ∧ (vk < 0x7ffffff0) ∧ (vk + 1 < slice.len s) -> (
+        let d := s[vk];
+        let nc := s[vk + 1];
         let n := u32 (nc & 0xffffffff);
         match u32 (nc >> 32) ^ n with
           | 0 -> false
           | _ -> (
             let addr := d + (u64 n << 2);
             let di := ((addr - 64) >> 3) + 8192;
+            let dk := u32 (di & 0xffffffff);
             match true with
-              | _ when (di < u64 (vec.len w)) ∧ (vk1 < vec.len w) -> (
-                let dk := u32 di;
-                w[vk1] := nc + 1;
-                let s := (u32 (addr & 7) << 3) & 63;
-                w[dk] := (w[dk] & ~(u64 0xffffffff << s)) | (u64 x << s);
+              | _ when (di < 0x7ffffff0) ∧ (dk < slice.len s) -> (
+                s[vk + 1] := nc + 1;
+                s[dk] := put_u32_in_u64 s[dk] addr x;
                 true
               )
               | _ -> false
