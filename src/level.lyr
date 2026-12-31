@@ -2,7 +2,7 @@
 let env.package.base.(hash_bytes, populate_pages, reserve_pages)
 let env.package.base_h.(
   arena_alloc, hash2, hash3, vec_append, vec_at, vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32,
-  vec_len, vec_push, vec_push32, vec_resize, vec_resize_zero, vec_set32,
+  vec_len, vec_new, vec_push, vec_push32, vec_resize, vec_resize_zero, vec_set32,
 )
 let env.package.const_base_h.(none_)
 let env.package.const_level.(max_depth)
@@ -110,43 +110,36 @@ let {pub} names_grow : mut ram -> u64 -> () / alloc, state, diverge, fail escape
     names_grow_from m self 0
   )
 
-// the probe loop of add, level.cpp:39-47: the id found, or NONE with the free slot at `at`
-let names_add_probe : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self pre len_kind s v j at -> (
-    let d := ld64 m (self + names_tab + vec_d);
-    let x := ld32 m (d + u64 j * 4);
+// the probe loop of add, level.cpp:39-47: (id or NONE, slot j)
+let names_add_probe :
+  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+  | m tab loc mask pre len_kind s v j -> (
+    let x := ld32 m (tab + u64 j * 4);
     match x with
-      | 0 -> (
-        st32 m at j;
-        0xFFFFFFFF
-      )
+      | 0 -> (0xFFFFFFFF, j)
       | _ -> (
-        let e := vec_at m (self + names_loc) nameent_sizeof (x - 1);
-        let epre := ld32 m (e + nameent_pre);
-        let elk := ld32 m (e + nameent_len_kind);
-        let same := match decide_bool (epre = pre) with
-          | false -> false
-          | true -> match decide_bool (elk = len_kind) with
-            | false -> false
-            | true -> match decide_bool ((len_kind >> 30) = nk_num) with
-              | true -> (
-                let en := ld64 m (e + nameent_num);
-                decide_bool (en = v)
-              )
-              | false -> (
-                let es := ld64 m (e + nameent_str);
-                let r := memcmp m es s (u64 (len_kind & 0x3FFFFFFF));
-                decide_bool (r = 0)
-              );
+        let e := loc + u64 (x - 1) * nameent_sizeof;
+        let pk := ld64 m e;
+        let epre := u32 (pk & 0xffffffff);
+        let elk := u32 (pk >> 32);
+        let same := match (epre ^ pre) | (elk ^ len_kind) with
+          | 0 -> (match decide_bool ((len_kind >> 30) = nk_num) with
+            | true -> (
+              let en := ld64 m (e + nameent_num);
+              decide_bool (en = v)
+            )
+            | false -> (
+              let es := ld64 m (e + nameent_str);
+              let r := memcmp m es s (u64 (len_kind & 0x3FFFFFFF));
+              decide_bool (r = 0)
+            ))
+          | _ -> false;
         match same with
           | true -> (
             let nnames := ld32 m (gv_g + store_nnames);
-            nnames + x - 1
+            (nnames + x - 1, j)
           )
-          | false -> (
-            let mask := ld32 m (self + names_mask);
-            names_add_probe m self pre len_kind s v ((j + 1) & mask) at
-          )
+          | false -> names_add_probe m tab loc mask pre len_kind s v ((j + 1) & mask)
       )
   )
 
@@ -161,29 +154,25 @@ let {pub} names_add : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 /
     (match full with
       | true -> names_grow m self
       | false -> ());
-    let kind := len_kind >> 30;
-    let len_ := len_kind & 0x3FFFFFFF;
-    let top := stack_top m;
-    let at := stack_alloc m 4;
     let mask := ld32 m (self + names_mask);
-    let found := names_add_probe m self pre len_kind s v (u32 (h & 0xffffffff) & mask) at;
-    let r := match decide_bool (found = 0xFFFFFFFF) with
+    let tab := ld64 m (self + names_tab + vec_d);
+    let loc := ld64 m (self + names_loc + vec_d);
+    let (found, j) := names_add_probe m tab loc mask pre len_kind s v (u32 (h & 0xffffffff) & mask);
+    match decide_bool (found = 0xFFFFFFFF) with
       | false -> found
       | true -> (
-        let j := ld32 m at;
-        let e := stack_alloc m nameent_sizeof;
-        st32 m (e + nameent_pre) pre;
-        st32 m (e + nameent_len_kind) len_kind;
-        (match decide_bool (kind = nk_num) with
-          | true -> st64 m (e + nameent_num) v
+        let kind := len_kind >> 30;
+        let len_ := len_kind & 0x3FFFFFFF;
+        let payload := match decide_bool (kind = nk_num) with
+          | true -> v
           | false -> (
             let arena := ld64 m (self + names_arena);
             let k := arena_alloc m arena (u64 (len_ + 1));
             (match len_ with
               | 0 -> ()
               | _ -> memcpy m k s (u64 len_));
-            st64 m (e + nameent_str) k
-          ));
+            k
+          );
         let nnames := ld32 m (gv_g + store_nnames);
         let locn := ld32 m (self + names_loc + vec_n);
         (match 0x3FFFFFFE ≤ (u64 nnames + u64 locn) with
@@ -192,14 +181,14 @@ let {pub} names_add : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 /
             fail x
           )
           | false -> ());
-        vec_push m (self + names_loc) nameent_sizeof e;
-        let newn := ld32 m (self + names_loc + vec_n);
+        let e := vec_new m (self + names_loc) nameent_sizeof;
+        st64 m e (u64 pre | (u64 len_kind << 32));
+        st64 m (e + nameent_num) payload;
+        let newn := locn + 1;
         let d := ld64 m (self + names_tab + vec_d);
         st32 m (d + u64 j * 4) newn;
-        nnames + newn - 1
-      );
-    stack_release m top;
-    r
+        nnames + locn
+      )
   )
 
 // u32 Names::str(u32 pre, const u8* s, size_t n)  (level.cpp:64)
@@ -592,81 +581,61 @@ let {pub} levels_grow : mut ram -> u64 -> () / alloc, state, diverge, fail escap
     levels_grow_from m self 0
   )
 
-// the probe loop of mk, level.cpp:227-233: the level found, or NONE with the free slot at `at`
-let levels_mk_probe : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self kind a b j at -> (
-    let d := ld64 m (self + levels_tab + vec_d);
-    let x := ld32 m (d + u64 j * 4);
+// the probe loop of mk, level.cpp:227-233: (level found or NONE, free slot j)
+let levels_mk_probe :
+  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge, fail escape :=
+  | m tab vd mask kind a b j -> (
+    let x := ld32 m (tab + u64 j * 4);
     match x with
-      | 0 -> (
-        st32 m at j;
-        0xFFFFFFFF
-      )
+      | 0 -> (0xFFFFFFFF, j)
       | _ -> (
-        let e := vec_at m (self + levels_v) lent_sizeof (x - 1);
-        let ek := ld32 m (e + lent_kind);
-        let ea := ld32 m (e + lent_a);
+        let e := vd + u64 (x - 1) * lent_sizeof;
+        let ka := ld64 m e;
         let eb := ld32 m (e + lent_b);
-        match (decide_bool (ek = kind)) ∧ (decide_bool (ea = a)) ∧ (decide_bool (eb = b)) with
-          | true -> x - 1
-          | false -> (
-            let mask := ld32 m (self + levels_mask);
-            levels_mk_probe m self kind a b ((j + 1) & mask) at
-          )
+        match (u32 (ka & 0xffffffff) ^ kind) | (u32 (ka >> 32) ^ a) | (eb ^ b) with
+          | 0 -> (x - 1, j)
+          | _ -> levels_mk_probe m tab vd mask kind a b ((j + 1) & mask)
       )
   )
 
 // v[l].info
 let levels_info : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self l -> (
-    let e := vec_at m (self + levels_v) lent_sizeof l;
-    ld32 m (e + lent_info)
+    let vd := ld64 m (self + levels_v + vec_d);
+    ld32 m (vd + u64 l * lent_sizeof + lent_info)
   )
 
 // the rest of mk when the level is new, level.cpp:234-257
-let levels_mk_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self kind a b j e -> (
-    st32 m (e + lent_kind) kind;
-    st32 m (e + lent_a) a;
-    st32 m (e + lent_b) b;
-    let d := mut (u32 0);
-    let p := mut (u32 0);
-    (match kind with
+let levels_mk_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self kind a b j -> (
+    let vd := ld64 m (self + levels_v + vec_d);
+    let (d, p) := match kind with
       | 1 -> (                                  // L_SUCC
-        let da := levels_depth m self a;
-        d := da + 1;
-        let ia := levels_info m self a;
-        p := ia & 1;
+        let ia := ld32 m (vd + u64 a * lent_sizeof + lent_info);
+        ((ia >> 8) + 1, ia & 1)
       )
       | 2 -> (                                  // L_MAX
-        let da := levels_depth m self a;
-        let db := levels_depth m self b;
-        d := (match db < da with
-          | true -> da
-          | false -> db) + 1;
-        let ia := levels_info m self a;
-        let ib := levels_info m self b;
-        p := (ia | ib) & 1;
+        let ia := ld32 m (vd + u64 a * lent_sizeof + lent_info);
+        let ib := ld32 m (vd + u64 b * lent_sizeof + lent_info);
+        let da := ia >> 8;
+        let db := ib >> 8;
+        ((match db < da with | true -> da | false -> db) + 1, (ia | ib) & 1)
       )
       | 3 -> (                                  // L_IMAX
-        let da := levels_depth m self a;
-        let db := levels_depth m self b;
-        d := (match db < da with
-          | true -> da
-          | false -> db) + 1;
-        let ia := levels_info m self a;
-        let ib := levels_info m self b;
-        p := (ia | ib) & 1;
+        let ia := ld32 m (vd + u64 a * lent_sizeof + lent_info);
+        let ib := ld32 m (vd + u64 b * lent_sizeof + lent_info);
+        let da := ia >> 8;
+        let db := ib >> 8;
+        ((match db < da with | true -> da | false -> db) + 1, (ia | ib) & 1)
       )
-      | 4 -> (p := 1;)                          // L_PARAM
-      | _ -> ());
+      | 4 -> (u32 0, u32 1)                     // L_PARAM
+      | _ -> (u32 0, u32 0);
     (match max_depth < d with
       | true -> (
         let x := decline m "universe level too deep";
         fail x
       )
       | false -> ());
-    st32 m (e + lent_info) (p | (d << 8));
     // The table has twice as many places at least, and counts them in 32 bits.
     let vn := ld32 m (self + levels_v + vec_n);
     (match 0x3FFFFFF0 ≤ vn with
@@ -675,16 +644,17 @@ let levels_mk_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / a
         fail x
       )
       | false -> ());
-    vec_push m (self + levels_v) lent_sizeof e;
-    let newn := ld32 m (self + levels_v + vec_n);
+    let e := vec_new m (self + levels_v) lent_sizeof;
+    st64 m e (u64 kind | (u64 a << 32));
+    st64 m (e + lent_b) (u64 b | (u64 (p | (d << 8)) << 32));
+    let newn := vn + 1;
     let tab := ld64 m (self + levels_tab + vec_d);
     st32 m (tab + u64 j * 4) newn;
     let tn := ld32 m (self + levels_tab + vec_n);
     (match u64 tn < u64 newn * 2 with
       | true -> levels_grow m self
       | false -> ());
-    let last := ld32 m (self + levels_v + vec_n);
-    last - 1
+    vn
   )
 
 // Lv Levels::mk(u32 kind, u32 a, u32 b)  (level.cpp:225)
@@ -692,18 +662,12 @@ let {pub} levels_mk : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state,
   | m self kind a b -> (
     let h := hash3 m (u64 kind) (u64 a) (u64 b);
     let mask := ld32 m (self + levels_mask);
-    let top := stack_top m;
-    let at := stack_alloc m 4;
-    let found := levels_mk_probe m self kind a b (u32 (h & 0xffffffff) & mask) at;
-    let r := match decide_bool (found = 0xFFFFFFFF) with
+    let tab := ld64 m (self + levels_tab + vec_d);
+    let vd := ld64 m (self + levels_v + vec_d);
+    let (found, j) := levels_mk_probe m tab vd mask kind a b (u32 (h & 0xffffffff) & mask);
+    match decide_bool (found = 0xFFFFFFFF) with
       | false -> found
-      | true -> (
-        let j := ld32 m at;
-        let e := stack_alloc m lent_sizeof;
-        levels_mk_new m self kind a b j e
-      );
-    stack_release m top;
-    r
+      | true -> levels_mk_new m self kind a b j
   )
 
 // Lv Levels::import(u32 gid)  (level.cpp:262)

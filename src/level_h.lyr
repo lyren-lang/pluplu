@@ -3,6 +3,7 @@
 let env.package.base_h.(vec_at, vec_ctor, vec_dtor)
 let env.package.const_store_h.(l_param, l_succ)
 let env.package.globals.(gv_g)
+let env.package.lay_base_h.(vec_d)
 let env.package.lay_level_h.(
   lent_a, lent_info, lent_kind, lent_sizeof, levels_gen, levels_imp, levels_imp_touched, levels_mask,
   levels_names, levels_norm, levels_one, levels_sub_gen, levels_sub_n, levels_sub_names, levels_sub_val,
@@ -87,23 +88,23 @@ let {pub} levels_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escap
 // u32 Levels::kind(Lv l)  (level.h:85)
 let {pub} levels_kind : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self l -> (
-    let e := vec_at m (self + levels_v) lent_sizeof l;
-    ld32 m (e + lent_kind)
+    let vd := ld64 m (self + levels_v + vec_d);
+    ld32 m (vd + u64 l * lent_sizeof + lent_kind)
   )
 
 // bool Levels::has_param(Lv l)  (level.h:86)
 let {pub} levels_has_param : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self l -> (
-    let e := vec_at m (self + levels_v) lent_sizeof l;
-    let info := ld32 m (e + lent_info);
+    let vd := ld64 m (self + levels_v + vec_d);
+    let info := ld32 m (vd + u64 l * lent_sizeof + lent_info);
     decide_bool ((info & 1) = 1)
   )
 
 // u32 Levels::depth(Lv l)  (level.h:87)
 let {pub} levels_depth : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self l -> (
-    let e := vec_at m (self + levels_v) lent_sizeof l;
-    let info := ld32 m (e + lent_info);
+    let vd := ld64 m (self + levels_v + vec_d);
+    let info := ld32 m (vd + u64 l * lent_sizeof + lent_info);
     info >> 8
   )
 
@@ -115,35 +116,36 @@ let {pub} levels_succ : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fa
 let {pub} levels_param : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name -> levels_mk m self l_param name 0
 
+let levels_base_loop : mut ram -> u64 -> u32 -> u32 / diverge, fail escape :=
+  | m vd l -> (
+    let ka := ld64 m (vd + u64 l * lent_sizeof);
+    match decide_bool (u32 (ka & 0xffffffff) = l_succ) with
+      | false -> l
+      | true -> levels_base_loop m vd (u32 (ka >> 32))
+  )
+
 // Lv Levels::base(Lv l)  (level.h:99)
 let {pub} levels_base : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self l -> (
-    let e := vec_at m (self + levels_v) lent_sizeof l;
-    let kind := ld32 m (e + lent_kind);
-    match decide_bool (kind = l_succ) with
-      | false -> l
-      | true -> (
-        let a := ld32 m (e + lent_a);
-        levels_base m self a
-      )
+    let vd := ld64 m (self + levels_v + vec_d);
+    levels_base_loop m vd l
   )
 
 // the loop of offset (level.h:103), with k counted so far
-let levels_offset_from : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self l k -> (
-    let e := vec_at m (self + levels_v) lent_sizeof l;
-    let kind := ld32 m (e + lent_kind);
-    match decide_bool (kind = l_succ) with
+let levels_offset_loop : mut ram -> u64 -> u32 -> u64 -> u64 / diverge, fail escape :=
+  | m vd l k -> (
+    let ka := ld64 m (vd + u64 l * lent_sizeof);
+    match decide_bool (u32 (ka & 0xffffffff) = l_succ) with
       | false -> k
-      | true -> (
-        let a := ld32 m (e + lent_a);
-        levels_offset_from m self a (k + 1)
-      )
+      | true -> levels_offset_loop m vd (u32 (ka >> 32)) (k + 1)
   )
 
 // u64 Levels::offset(Lv l)  (level.h:103)
 let {pub} levels_offset : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self l -> levels_offset_from m self l 0
+  | m self l -> (
+    let vd := ld64 m (self + levels_v + vec_d);
+    levels_offset_loop m vd l 0
+  )
 
 // Lv Levels::add_offset(Lv l, u64 k)  (level.h:108)
 let {pub} levels_add_offset : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
