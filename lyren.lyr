@@ -1,4 +1,6 @@
 // Prepare the stock Lyren toolchain in .vendor/lyren and record .vendor/lyr-path.
+// With "bench" it uses build/fresh instead, and stops when it cannot get the newest main:
+// a measurement never runs with an old compiler.
 let env.core.(
   bool.(bool, false, true),
   effect.(attempt, fail, log),
@@ -17,70 +19,85 @@ let env.std.host.(
   with_argument,
 )
 
-let repo_url : string := "https://github.com/ubugeeei-prod/lyren"
-let clone_dir : string := ".vendor/lyren"
+let repo_url : string := "https://github.com/lyren-lang/lyren"
+
+let for_bench : () -> bool / io :=
+  | () -> match argument 0 with
+    | some "bench" -> true
+    | _ -> false
+
+let home : () -> string / io :=
+  | () -> match for_bench () with
+    | true -> "build/fresh"
+    | false -> ".vendor"
+
+let clone_dir : () -> string / io, alloc, fail oom :=
+  | () -> "${home ()}/lyren"
 
 let is_offline : () -> bool / io, process :=
   | () -> match argument 0 with
     | some "offline" -> true
+    | some "bench" -> false
     | _ -> match variable "LYREN_OFFLINE" with
       | ok (some "1") -> true
       | _ -> false
 
-let ensure_clone : () -> u8 / async, process, fs.read, log, alloc, fail oom :=
-  | () -> match fs.exists ".vendor/lyren/.git" with
+let ensure_clone : () -> u8 / async, process, io, fs.read, log, alloc, fail oom :=
+  | () -> match fs.exists "${clone_dir ()}/.git" with
     | true -> 0
     | false -> (
       let cmd := tool "git" |> with_argument "clone" |> with_argument "--quiet"
-        |> with_argument repo_url |> with_argument clone_dir;
+        |> with_argument repo_url |> with_argument (clone_dir ());
       match process.run cmd with
         | ok 0 -> 0
         | _ -> (println "lyren: git clone failed"; 1)
     )
 
-let ensure_clean : () -> u8 / async, process, log, alloc, fail oom :=
+let ensure_clean : () -> u8 / async, process, io, log, alloc, fail oom :=
   | () -> (
-    let cmd := tool "git" |> in_directory clone_dir |> with_argument "status"
+    let cmd := tool "git" |> in_directory (clone_dir ()) |> with_argument "status"
       |> with_argument "--porcelain";
     match process.output cmd with
       | ok out when out.status = 0 -> (
         match text.byte_len (text.trim (string.view out.text)) with
           | 0 -> 0
           | _ -> (
-            println "lyren: .vendor/lyren has local changes. A clean stock checkout is required.";
+            println "lyren: ${clone_dir ()} has local changes. A clean stock checkout is required.";
             3
           )
       )
       | _ -> (println "lyren: git status failed"; 1)
   )
 
-let maybe_pull : () -> () / async, process, io, log, alloc, fail oom :=
+let maybe_pull : () -> u8 / async, process, io, log, alloc, fail oom :=
   | () -> match is_offline () with
-    | true -> ()
+    | true -> 0
     | false -> (
-      let cmd := tool "git" |> in_directory clone_dir |> with_argument "pull"
+      let cmd := tool "git" |> in_directory (clone_dir ()) |> with_argument "pull"
         |> with_argument "--ff-only" |> with_argument "--quiet";
       match process.run cmd with
-        | ok 0 -> ()
-        | _ -> println "lyren: pull failed, using current checkout"
+        | ok 0 -> 0
+        | _ -> match for_bench () with
+          | true -> (println "lyren: pull failed, no measurement without the newest compiler"; 1)
+          | false -> (println "lyren: pull failed, using current checkout"; 0)
     )
 
-let boot_and_record : () -> u8 / async, process, fs.read, fs.write, alloc, log, fail oom :=
+let boot_and_record : () -> u8 / async, process, io, fs.read, fs.write, alloc, log, fail oom :=
   | () -> (
-    let cmd := tool "./x" |> in_directory clone_dir |> with_argument "boot";
+    let cmd := tool "./x" |> in_directory (clone_dir ()) |> with_argument "boot";
     match process.run cmd with
       | ok 0 -> (
-        match fs.read_to_string ".vendor/lyren/.work/boot-path" with
+        match fs.read_to_string "${clone_dir ()}/.work/boot-path" with
           | err _ -> (println "lyren: missing .work/boot-path"; 2)
           | ok raw -> (
             let path := text.trim (string.view raw);
             match text.byte_len path with
               | 0 -> (println "lyren: empty .work/boot-path"; 2)
               | _ -> (
-                match fs.write_text ".vendor/lyr-path.new" "${path}\n" with
-                  | err _ -> (println "lyren: cannot write .vendor/lyr-path.new"; 2)
-                  | ok _ -> match fs.rename ".vendor/lyr-path.new" ".vendor/lyr-path" with
-                    | err _ -> (println "lyren: cannot update .vendor/lyr-path"; 2)
+                match fs.write_text "${home ()}/lyr-path.new" "${path}\n" with
+                  | err _ -> (println "lyren: cannot write ${home ()}/lyr-path.new"; 2)
+                  | ok _ -> match fs.rename "${home ()}/lyr-path.new" "${home ()}/lyr-path" with
+                    | err _ -> (println "lyren: cannot update ${home ()}/lyr-path"; 2)
                     | ok _ -> (println "${path}"; 0)
               )
           )
@@ -89,13 +106,14 @@ let boot_and_record : () -> u8 / async, process, fs.read, fs.write, alloc, log, 
   )
 
 let run : () -> u8 / async, process, fs.read, fs.write, io, alloc, log, fail oom :=
-  | () -> match fs.create_dir_all ".vendor" with
-    | err _ -> 1
+  | () -> match fs.create_dir_all (home ()) with
+    | err _ -> (println "lyren: cannot create ${home ()}"; 1)
     | ok _ -> match ensure_clone () with
       | 0 -> (match ensure_clean () with
         | 0 -> (
-          maybe_pull ();
-          boot_and_record ()
+          match maybe_pull () with
+            | 0 -> boot_and_record ()
+            | code -> code
         )
         | code -> code)
       | code -> code

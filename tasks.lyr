@@ -18,18 +18,23 @@ let env.std.host.(
 let compiler : () -> string / io, fs.read, alloc, fail oom :=
   | () -> match argument 1 with
     | some path -> path
-    | none -> match fs.read_to_string ".vendor/lyr-path" with
-      | ok raw -> (
-        let path := text.trim (string.view raw);
-        match text.byte_len path with
-          | 0 -> "lyr"
-          | _ -> "${path}"
-      )
-      | err _ -> "lyr"
+    | none -> recorded ".vendor/lyr-path"
+
+let recorded : string -> string / fs.read, alloc, fail oom :=
+  | path -> match fs.read_to_string path with
+    | ok raw -> (
+      let found := text.trim (string.view raw);
+      match text.byte_len found with
+        | 0 -> "lyr"
+        | _ -> "${found}"
+    )
+    | err _ -> "lyr"
 
 let build : string -> string -> command / io, fs.read, alloc, log, fail oom :=
-  | source target -> (
-    let lyr := compiler ();
+  | source target -> build_with (compiler ()) source target
+
+let build_with : string -> string -> string -> command / alloc, log, fail oom :=
+  | lyr source target -> (
     println "build ${source}";
     tool lyr |> in_directory "src" |> with_argument "build"
       |> with_argument "--dialect" |> with_argument "full" |> with_argument source
@@ -181,9 +186,26 @@ let profile_test : () -> u8 / async, process, io, fs.read, log, alloc, fail oom 
     )
     | _ -> 1
 
+// Pull and boot the newest Lyren in build/fresh, build with it and measure.
+let bench : () -> u8 / async, process, io, fs.read, log, alloc, fail oom :=
+  | () -> match passed (compile_helper "lyren") with
+    | 0 -> (match passed (program "./build/lyren" |> with_argument "bench") with
+      | 0 -> (
+        let _ := passed (tool "git" |> in_directory "build/fresh/lyren" |> with_argument "log"
+          |> with_argument "-1" |> with_argument "--format=compiler %H %cI");
+        match passed (build_with (recorded "build/fresh/lyr-path") "entry.lyr" "pluplu") with
+          | 0 -> (match passed (compile_helper "bench") with
+            | 0 -> passed (program "./build/bench")
+            | _ -> 1)
+          | _ -> 1
+      )
+      | _ -> 1)
+    | _ -> 1
+
 let dispatch :=
   | () -> match arg 0 "test" with
     | "tools" -> tools 0
+    | "bench" -> bench ()
     | "hot" -> passed (build "test/hot.lyr" "hot")
     | "test-profile" -> profile_test ()
     | "test" -> tests 0 8
@@ -191,7 +213,7 @@ let dispatch :=
     | "test-isolated" -> tests 6 7
     | "test-level" -> tests 6 7
     | "all" -> passed (build "entry.lyr" "pluplu")
-    | _ -> (println "expected all, tools, hot, test, test-profile, test-stock, test-isolated or test-level"; 2)
+    | _ -> (println "expected all, bench, tools, hot, test, test-profile, test-stock, test-isolated or test-level"; 2)
 
 let run_main :=
   | () -> match fs.create_dir_all "build" with

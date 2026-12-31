@@ -8,7 +8,7 @@ Lean 4 のエクスポートを検査する Lyr（Lyren full dialect）の試作
 
 ## ビルドとテスト
 
-Linux で [Lyren](https://github.com/ubugeeei-prod/lyren) の `lyr` を用意し、リポジトリ直下で実行する。最初に `lyr build --dialect full tasks.lyr --out tasks` で [タスク実行プログラム](tasks.lyr) を作る。`.vendor/lyr-path` がある場合は既定のコンパイラとして自動参照し、ない場合は PATH の `lyr` を使う。
+Linux で [Lyren](https://github.com/lyren-lang/lyren) の `lyr` を用意し、リポジトリ直下で実行する。最初に `lyr build --dialect full tasks.lyr --out tasks` で [タスク実行プログラム](tasks.lyr) を作る。`.vendor/lyr-path` がある場合は既定のコンパイラとして自動参照し、ない場合は PATH の `lyr` を使う。
 
 |コマンド|内容|
 |---|---|
@@ -18,6 +18,7 @@ Linux で [Lyren](https://github.com/ubugeeei-prod/lyren) の `lyr` を用意し
 |`./tasks test-level` または `./tasks test-isolated`|level のペア比較のみ検証|
 |`./tasks tools`|下記の比較・計測用プログラムをビルド|
 |`./tasks test-profile`|関数別集計の境界、末尾ジャンプ、不正な入力を検証|
+|`./tasks bench`|最新の Lyren を `build/fresh/lyren` に取得して boot し、そのコンパイラで本体をビルドして計測|
 |`./tasks hot`|grind 上位 10 関数の計測用プログラムをビルド|
 
 level のテストではコンパイラの制限を避けるため、必要なモジュールを `build/level-src` にコピーし、グローバルな名前検索を[呼び出すと失敗するテスト用モジュール](tests/level_reader.lyr)に置き換える。本体では実際のリーダーを使う。
@@ -29,6 +30,8 @@ level のテストではコンパイラの制限を避けるため、必要な�
 `./tasks tools` で関数別計測のツールも作る。`build/symbols` で通常版と機械語が一致するシンボル付き ELF を作り、`build/sample 入力 新規出力先` で C++ と Lyr の差を集計する。事前に boot と同じ版の Lyren ソース、perf、Valgrind が必要。[再現手順・指標の読み方・3 入力の計測結果](notes/function-profile.md) を参照。
 
 ### 比較と計測
+
+計測の前には毎回 `./tasks bench` を実行し、最新の Lyren でビルドした `build/pluplu` を使う。専用の clone は Git の対象外の `build/fresh/lyren` に置き、2 回目からは pull して boot し直す。最新版を取得できないときや boot に失敗したときは計測しない。コンパイラの場所は `build/fresh/lyr-path` に記録し、コミットは標準出力に出る。計測結果にはこのコミットを添える。`build/counters` や `build/sample` も、この後で実行する。最小の再現例を計測するときも `build/fresh/lyr-path` のコンパイラを使う。
 
 `./tasks all` と `./tasks tools` の実行後、以下を利用できる。比較には別途用意した pluplu（比較基準は bc3f25c）の実行ファイルを使う。既定の配置先は `.vendor/pluplu/pluplu`。角括弧内の引数は左から順に省略できる。
 
