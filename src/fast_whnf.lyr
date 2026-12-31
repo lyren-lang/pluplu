@@ -18,8 +18,8 @@ let env.package.bignum_h.(bn_eq, bn_fits_u64, bn_is_zero, bn_low)
 let env.package.const_base_h.(none_)
 let env.package.const_closed.(ctor, moved, row)
 let env.package.const_fast_h.(
-  vf_core, vf_delta, vf_nat,
-  fk_cell, op_add, op_get, op_mul, op_size, op_sub, op_succ, ph, v_app, v_bytes, v_const, v_lam, v_nat,
+  vf_big, vf_core, vf_delta, vf_nat,
+  fk_cell, op_add, op_get, op_mul, op_size, op_sub, op_succ, open_, ph, v_app, v_bytes, v_const, v_lam, v_nat,
   v_proj, v_str, vsub_shift,
 )
 let env.package.const_fast_whnf.(fast_whnf_max_fields, fast_whnf_nat_max_size)
@@ -27,7 +27,7 @@ let env.package.const_prelude.(get_d, set_)
 let env.package.const_prelude_h.(prelude_h_op_add, str_ok)
 let env.package.const_ref_tc.(beq, sub)
 let env.package.const_store_h.(
-  dk_ctor, dk_def, dk_induct, dk_rec, if_eta, if_large_elim, rf_k, t_app, t_bvar, t_const, t_lam, t_let,
+  dk_ctor, dk_def, dk_induct, dk_rec, if_eta, if_large_elim, rf_k, sup_shift, t_app, t_bvar, t_const, t_lam, t_let,
   t_pi, t_proj,
 )
 let env.package.const_wk_h.(
@@ -39,7 +39,7 @@ let env.package.fast_eval.(
   fk_nat_bn, fk_open_frame, fk_out_of_steps, fk_sub_of, fk_value,
 )
 let env.package.fast_h.(
-  fk_arg, fk_body_row, fk_closed_row, fk_decl_of, fk_dom, fk_eval, fk_eval_decl, fk_fetch_decl,
+  fk_arg, fk_body_row, fk_closed_row, fk_decl_of, fk_dom, fk_eval, fk_eval_decl, fk_eval_more, fk_fetch_decl,
   fk_field, fk_field_fn, fk_field_row, fk_find, fk_get, fk_head, fk_is_const, fk_is_const0, fk_is_delta,
   fk_is_field_call, fk_is_nat_lit_ext, fk_is_nat_op, fk_is_nat_zero, fk_is_open, fk_keep, fk_lit, fk_lvls,
   fk_may_unfold, fk_mk_app1, fk_mk_app2, fk_mk_const, fk_mk_nat, fk_mk_proj, fk_nargs,
@@ -47,13 +47,13 @@ let env.package.fast_h.(
   fk_tick, fk_type_of, fk_whnf_core, fk_wk,
 )
 let env.package.fast_tc.(fk_close_locals, fk_def_eq, fk_is_proof, fk_open_local)
-let env.package.fk_frame.(fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_push, fkf_push3, fkf_set)
+let env.package.fk_frame.(fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push3, fkf_set)
 let env.package.fk_map.(fkm_open_len)
 let env.package.fk_val.(
-  val_get_u32, val_get_w_core, val_get_w_done, val_get_w_pass_a, val_get_wa, val_get_wdab, val_set_u32,
+  val_get_u32, val_get_u64, val_get_w_core, val_get_w_done, val_get_w_pass_a, val_get_wa, val_get_wab, val_get_wdab, val_set_u32,
 )
 let env.package.globals.(gv_g, gv_p, gv_wk)
-let env.package.lay_base_h.(arenamark_sizeof, str_len, str_s, vec_n)
+let env.package.lay_base_h.(arenamark_sizeof, str_len, str_s, vec_d, vec_n)
 let env.package.lay_bignum_h.(bn_n)
 let env.package.lay_fast_h.(
   fk_arena, fk_bigs, fk_c_major, fk_field_rows_used, fk_format, fk_hidden_at, fk_l, fk_left_out, fk_list_size,
@@ -726,6 +726,30 @@ let fast_whnf_copy_cells : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, st
       fast_whnf_copy_cells m dst src (i + 1) n
     )
 
+// extra == 1 arm of ind_reduce_apply, kept out of line so ind_reduce_apply stays lean
+let ind_reduce_extra1 : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v cheap_proj rhs -> (
+    let x := val_get_u32 m v 7;
+    let tr := match cheap_proj with
+      | true -> u32 0
+      | false -> (
+        let tg := fk_tag m self rhs;
+        match decide_bool (tg = v_lam) with
+          | false -> u32 0
+          | true -> (
+            let top := stack_top m;
+            let out_ := stack_alloc m 4;
+            let ok_ := fk_nat_translation m self rhs x out_;
+            let rv := match ok_ with | true -> ld32 m out_ | false -> u32 0;
+            stack_release m top;
+            rv
+          )
+      );
+    match tr with
+      | 0 -> fk_mk_app1 m self rhs x
+      | _ -> tr
+  )
+
 // the right side applied to the arguments  (fast_whnf.cpp:229-247); returns 0 if none, else V
 let ind_reduce_apply :
   mut ram -> u64 -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -735,8 +759,12 @@ let ind_reduce_apply :
     let nrhs := nfixed + nfields;
     let save := m.fk_fsp_v;
     let t := fkf_alloc m nrhs;
-    fkf_copy_val_rest m major 0 t nfields;
-    fkf_copy_val_rest m v (na - nfixed) (t - nfields) nfixed;
+    (match nfields with
+      | 0 -> ()
+      | _ -> fkf_copy_val_rest m major 0 t nfields);
+    (match nfixed with
+      | 0 -> ()
+      | _ -> fkf_copy_val_rest m v (na - nfixed) (t - nfields) nfixed);
     let sub := fk_sub_of m self rec_fn;
     let (rhs, u) := fk_eval_call m self rrow sub t nrhs;
     m.fk_fsp_v := save;
@@ -746,67 +774,57 @@ let ind_reduce_apply :
         let why := lit m "recursor rule is not a function of its arguments";
         fast_fail m why
       ));
-    let tr := match decide_bool (extra = 1) with
-      | false -> u32 0
-      | true -> (
-        let tg := fk_tag m self rhs;
-        match decide_bool (tg = v_lam) with
-          | false -> u32 0
-          | true -> (match cheap_proj with
-            | true -> u32 0
-            | false -> (
-              let x := fk_arg m self v (na - 1);
-              let top := stack_top m;
-              let out_ := stack_alloc m 4;
-              let ok_ := fk_nat_translation m self rhs x out_;
-              let rv := match ok_ with | true -> ld32 m out_ | false -> u32 0;
-              stack_release m top;
-              rv
-            ))
-      );
-    match tr with
-      | 0 -> fast_whnf_mk_app_rest m self rhs v 0 extra
-      | _ -> tr
+    match extra with
+      | 0 -> rhs
+      | 1 -> ind_reduce_extra1 m self v cheap_proj rhs
+      | 2 -> (
+        let x0 := val_get_u32 m v 7;
+        let x1 := val_get_u32 m v 8;
+        fk_mk_app2 m self rhs x1 x0
+      )
+      | _ -> fast_whnf_mk_app_rest m self rhs v 0 extra
   )
 
 // get_rec_rule_for  (fast_whnf.cpp:214-228)
 let ind_reduce_with_major :
-  mut ram -> u64 -> u32 -> bool -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v cheap_proj rec_ hidden rec_fn lvs major na extra -> (
-    let (jw, ja) := val_get_wa m major;
-    let is_app := decide_bool ((jw & 15) = v_app);
-    let mfn := match is_app with | true -> ja | false -> major;
-    let nmajor := match is_app with | true -> jw >> (vsub_shift & 31) | false -> u32 0;
-    let (fw, mname) := val_get_wa m mfn;
+  mut ram -> u64 -> u32 -> bool -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v cheap_proj rec_ slot hidden rec_fn lvs major jw ja na extra -> (
+    let (fw, mname, nmajor) := match decide_bool ((jw & 15) = v_app) with
+      | true -> (
+        let (fw0, mname0) := val_get_wa m ja;
+        (fw0, mname0, jw >> (vsub_shift & 31))
+      )
+      | false -> (jw, ja, u32 0);
     match decide_bool ((fw & 15) = v_const) with
       | false -> 0
       | true -> (
-        let (at_, nf, rhs) := ind_rule m self rec_ hidden mname lvs;
+        let (at_, nf, rhs) := ind_rule m self rec_ slot hidden mname lvs;
         match at_ with
           | 0 -> 0
           | _ -> match nmajor < nf with
             | true -> 0
-            | false -> ind_reduce_apply m self v cheap_proj (at_ >> 8) rec_fn major rhs nf na extra
+            | false -> ind_reduce_apply m self v cheap_proj (at_ - 1) rec_fn major rhs nf na extra
         )
   )
 
-// The rule for the constructor mname: 1 | the number of fixed arguments << 8, the
-// number of fields and the right side; 0 if there is none or lvs has not nlp levels.
+// The rule for the constructor mname: fixed + 1, the number of fields and
+// the right side; 0 if there is none or lvs has not nlp levels.
 // The major premise may have put another recursor into the slot meanwhile.
-let ind_rule : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
-  | m self rec_ hidden mname lvs -> (
-    let i := rec_slot rec_;
+let ind_rule : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self rec_ i hidden mname lvs -> (
     match true with
       | _ when (i < vec.len m.fk_rec) ∧ (rec_ = m.fk_rec[i].decl)
-        ∧ (self = m.fk_rec[i].owner) ∧ (hidden = m.fk_rec[i].hidden) ∧ (lvs = m.fk_rec[i].lvs) -> (
-        let fixed := (m.fk_rec[i].fixed << 8) | 1;
+        ∧ (lvs = m.fk_rec[i].lvs) ∧ (hidden = m.fk_rec[i].hidden) ∧ (self = m.fk_rec[i].owner) -> (
+        let fixed := m.fk_rec[i].fixed + 1;
         let name0 := m.fk_rec[i].name0;
-        let name1 := m.fk_rec[i].name1;
         match decide_bool (mname = name0) with
           | true -> (fixed, m.fk_rec[i].nf0, m.fk_rec[i].rhs0)
-          | false -> match decide_bool (mname = name1) with
-            | true -> (fixed, m.fk_rec[i].nf1, m.fk_rec[i].rhs1)
-            | false -> ind_rule_far m rec_ mname fixed
+          | false -> (
+            let name1 := m.fk_rec[i].name1;
+            match decide_bool (mname = name1) with
+              | true -> (fixed, m.fk_rec[i].nf1, m.fk_rec[i].rhs1)
+              | false -> ind_rule_far m rec_ mname fixed
+          )
       )
       | _ -> ind_rule_new m self rec_ hidden mname lvs
   )
@@ -839,25 +857,14 @@ let ind_rule_new : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32, u32)
           (match i < vec.len m.fk_rec with
             | true -> (m.fk_rec[i].lvs := lvs;)
             | false -> ());
-          let fixed := (info.fixed << 8) | 1;
+          let fixed := info.fixed + 1;
           ind_rule_far m rec_ mname fixed
         )
     )
 
 // the major premise made a constructor application  (fast_whnf.cpp:204-213)
-let ind_reduce_major : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self rec_ hidden major0 -> (
-    let i := rec_slot rec_;
-    // iflags | flags << 8, and 1 << 16 for a format before 32
-    let marks := match true with
-      | _ when i < vec.len m.fk_rec -> (
-        let old_ := match i32_of_u32 m.fk_rec[i].format < 32 with | true -> u32 0x10000 | false -> u32 0;
-        u32 m.fk_rec[i].iflags | (u32 m.fk_rec[i].flags << 8) | old_
-      )
-      | _ -> 0;
-    let induct := match true with
-      | _ when i < vec.len m.fk_rec -> m.fk_rec[i].induct
-      | _ -> 0;
+let ind_reduce_major : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self rec_ induct marks major0 -> (
     let major1 := match (marks >> 8) & u32 rf_k with
       | 0 -> major0
       | _ -> (
@@ -868,25 +875,40 @@ let ind_reduce_major : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state
     let major := match proof with
       | true -> major1
       | false -> fk_whnf m self major1;
-    let tg := fk_tag m self major;
+    let (jw, ja) := val_get_wa m major;
+    let tg := jw & 15;
     let natlit := match decide_bool (tg = v_nat) with
       | false -> false
       | true -> ldb m (gv_p + prelude_nat_ok);
     match natlit with
-      | true -> fk_nat_lit_to_ctor m self major
+      | true -> (
+        let r := fk_nat_lit_to_ctor m self major;
+        let (rw, ra) := val_get_wa m r;
+        (r, rw, ra)
+      )
       | false -> match decide_bool (tg = v_str) ∧ decide_bool ((marks >> 16) = 1) with
         | true -> (
           let expand := ldb m (gv_p + prelude_str_expand);
           match expand with
             | true -> (
               let s := fk_string_lit_to_ctor m self major;
-              fk_whnf m self s
+              let r := fk_whnf m self s;
+              let (rw, ra) := val_get_wa m r;
+              (r, rw, ra)
             )
-            | false -> major
+            | false -> (major, jw, ja)
         )
         | false -> match marks & u32 if_eta with
-          | 0 -> major
-          | _ -> fk_to_ctor_when_structure m self induct rec_ major
+          | 0 -> (major, jw, ja)
+          | _ -> (
+            let r := fk_to_ctor_when_structure m self induct rec_ major;
+            match decide_bool (r = major) with
+              | true -> (major, jw, ja)
+              | false -> (
+                let (rw, ra) := val_get_wa m r;
+                (r, rw, ra)
+              )
+          )
   )
 
 // Decl is 64 bytes. The full key is checked on lookup, so a collision
@@ -996,28 +1018,36 @@ let {pub} fk_ind_reduce : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, d
       | _ -> (
         let rec_ := m.fk_decls_p + u64 (di - 1) * decl_sizeof;
         let hidden := ld64 m (self + fk_hidden_at);
-        let ready := ind_ready m self rec_ hidden;
-        match ready with
-          | true -> ind_reduce_at m self v na rec_fn lvs rec_ hidden cheap_proj
-          | false -> 0
+        let i := rec_slot rec_;
+        match true with
+          | _ when (i < vec.len m.fk_rec) ∧ (rec_ = m.fk_rec[i].decl)
+            ∧ (hidden = m.fk_rec[i].hidden) ∧ (self = m.fk_rec[i].owner) -> (
+            let old_ := match i32_of_u32 m.fk_rec[i].format < 32 with | true -> u32 0x10000 | false -> u32 0;
+            let mk := u32 m.fk_rec[i].iflags | (u32 m.fk_rec[i].flags << 8) | old_;
+            ind_reduce_at_info m self v na rec_fn lvs rec_ i hidden cheap_proj m.fk_rec[i].major_idx mk m.fk_rec[i].induct
+          )
+          | _ -> match ind_lookup m self rec_ hidden with
+            | none -> 0
+            | some info -> (
+              let old_ := match i32_of_u32 info.format < 32 with | true -> u32 0x10000 | false -> u32 0;
+              let mk := u32 info.iflags | (u32 info.flags << 8) | old_;
+              ind_reduce_at_info m self v na rec_fn lvs rec_ i hidden cheap_proj info.major_idx mk info.induct
+            )
       )
   )
 
-// v = rec_fn a_1 .. a_na for the recursor rec_, whose slot is its own.
-let ind_reduce_at : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m self v na rec_fn lvs rec_ hidden cheap_proj -> (
-    let i := rec_slot rec_;
-    let major_idx := match true with
-      | _ when i < vec.len m.fk_rec -> m.fk_rec[i].major_idx
-      | _ -> 0xffffffff;
+// v = rec_fn a_1 .. a_na for the recursor rec_, with major_idx/marks/induct already loaded.
+let ind_reduce_at_info :
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 -> u64 -> bool -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v na rec_fn lvs rec_ slot hidden cheap_proj major_idx marks induct -> (
     match u64 na ≤ major_idx with
       | true -> 0
       | false -> (
         let at_ := u32 (major_idx & 0xffffffff);
         let major0 := val_get_u32 m v (7 + (na - 1 - at_));
         // Reducing the major premise can recursively replace the slot.
-        let major := ind_reduce_major m self rec_ hidden major0;
-        ind_reduce_with_major m self v cheap_proj rec_ hidden rec_fn lvs major na (na - 1 - at_)
+        let (major, jw, ja) := ind_reduce_major m self rec_ induct marks major0;
+        ind_reduce_with_major m self v cheap_proj rec_ slot hidden rec_fn lvs major jw ja na (na - 1 - at_)
       )
   )
 
@@ -1082,17 +1112,24 @@ let reduce_rec_at : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool ->
     | _ -> (
       let rec_ := m.fk_decls_p + u64 (di - 1) * decl_sizeof;
       let hidden := ld64 m (self + fk_hidden_at);
-      match ind_known m self rec_ hidden with
-        | true -> ind_reduce_at m self v na rec_fn lvs rec_ hidden cheap_proj
-        | false -> (
+      let i := rec_slot rec_;
+      match true with
+        | _ when (i < vec.len m.fk_rec) ∧ (rec_ = m.fk_rec[i].decl)
+          ∧ (hidden = m.fk_rec[i].hidden) ∧ (self = m.fk_rec[i].owner) -> (
+          let old_ := match i32_of_u32 m.fk_rec[i].format < 32 with | true -> u32 0x10000 | false -> u32 0;
+          let mk := u32 m.fk_rec[i].iflags | (u32 m.fk_rec[i].flags << 8) | old_;
+          ind_reduce_at_info m self v na rec_fn lvs rec_ i hidden cheap_proj m.fk_rec[i].major_idx mk m.fk_rec[i].induct
+        )
+        | _ -> (
           let q := reduce_quot_first m self v;
           match q with
-            | 0 -> (
-              let ready := ind_ready m self rec_ hidden;
-              match ready with
-                | true -> ind_reduce_at m self v na rec_fn lvs rec_ hidden cheap_proj
-                | false -> 0
-            )
+            | 0 -> (match ind_lookup m self rec_ hidden with
+              | none -> 0
+              | some info -> (
+                let old_ := match i32_of_u32 info.format < 32 with | true -> u32 0x10000 | false -> u32 0;
+                let mk := u32 info.iflags | (u32 info.flags << 8) | old_;
+                ind_reduce_at_info m self v na rec_fn lvs rec_ i hidden cheap_proj info.major_idx mk info.induct
+              ))
             | _ -> q
         )
     )
@@ -1282,60 +1319,55 @@ let {pub} dropping_second : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge
     target
   )
 
-// do { row = G.nodes[row].b; k++; } while (...)  (fast_whnf.cpp:368-371); gives (row, k)
-let apply_binders : mut ram -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
-  | m row k n -> (
-    let row2 := row_get_b m row;
-    let k2 := k + 1;
-    match k2 < n with
-      | false -> (row2, k2)
-      | true -> match decide_bool ((row_get_w m row2 & 15) = t_lam) with
-        | true -> apply_binders m row2 k2 n
-        | false -> (row2, k2)
-  )
+// do { row = G.nodes[row].b; k++; } while (...)  (fast_whnf.cpp:368-371)
+// Returns (row, k, w, a, b) where w,a,b are valid if k < n.
+let apply_binders_from : mut ram -> u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m row k n -> match k < n with
+    | false -> (row, k, 0, 0, 0)
+    | true -> (
+      let (w, a, b) := row_get_wab m row;
+      match decide_bool ((w & 15) = t_lam) with
+        | true -> apply_binders_from m b (k + 1) n
+        | false -> (row, k, w, a, b)
+    )
 
 // Keep extending the frame while the next beta step is visible in
 // the body. Closing over the entire prefix at each step is quadratic.
-// (fast_whnf.cpp:386-397); gives (row, top, cx)
-let apply_extend : mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
-  | m self row top cx -> (
-    let (rw, aa, ab) := row_get_wab m row;
-    match decide_bool ((rw & 15) = t_app) with
-      | false -> (row, top, cx)
-      | true -> (
-        let (fw, _, fb) := row_get_wab m aa;
-        match decide_bool ((fw & 15) = t_lam) with
-          | false -> (row, top, cx)
-          | true -> (
-            fk_tick m self;
-            let r0 := fk_reads0 m fb;
-            let x := match r0 with
-              | true -> fk_value m self ab top cx
-              | false -> ph;
-            let g := fk_grow_frame m self top cx 1;
-            let t := fkf_push m g x;
-            apply_extend m self fb t (cx + fk_cell)
-          )
-      )
-  )
+// (fast_whnf.cpp:386-397); gives (rw, aa, row, top, cx)
+let apply_extend_w : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> (u32, u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self rw aa ab row top cx -> match decide_bool ((rw & 15) = t_app) with
+    | false -> (rw, aa, row, top, cx)
+    | true -> (
+      let (fw, _, fb) := row_get_wab m aa;
+      match decide_bool ((fw & 15) = t_lam) with
+        | false -> (rw, aa, row, top, cx)
+        | true -> (
+          fk_tick m self;
+          let r0 := fk_reads0 m fb;
+          let x := match r0 with
+            | true -> fk_value m self ab top cx
+            | false -> ph;
+          let g := fk_grow_frame m self top cx 1;
+          let t := fkf_push m g x;
+          let (rw2, aa2, ab2) := row_get_wab m fb;
+          apply_extend_w m self rw2 aa2 ab2 fb t (cx + fk_cell)
+        )
+    )
 
 // the frame: top and cx  (fast_whnf.cpp:372-383)
-let apply_frame : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u64) / alloc, state, diverge, fail escape :=
-  | m self f w row as_ n k -> (
-    let closed := fk_closed_row m row;
-    match closed with
-      | true -> (
-        let top := as_ - (n - k);
-        let cx := u64 k << 32 | u64 (w >> (vsub_shift & 31));
-        (top, cx)
-      )
-      | false -> (
-        let (o, cx0) := fk_open_frame m self f k;
-        let t := o + k;
-        fkf_copy_cells m t (as_ - (n - k)) k;
-        (t, cx0 + u64 k * fk_cell)
-      )
-  )
+let apply_frame_w : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m self f w w0 as_ n k -> match w0 < (u32 1 << (sup_shift & 31)) with
+    | true -> (
+      let top := as_ - (n - k);
+      let cx := u64 k << 32 | u64 (w >> (vsub_shift & 31));
+      (top, cx)
+    )
+    | false -> (
+      let (o, cx0) := fk_open_frame m self f k;
+      let t := o + k;
+      fkf_copy_cells m t (as_ - (n - k)) k;
+      (t, cx0 + u64 k * fk_cell)
+    )
 
 // V FK::apply(V f, const V* as, u32 n)  (fast_whnf.cpp:359)
 let {pub} fk_apply : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -1361,25 +1393,66 @@ let {pub} fk_apply : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, 
       )
   )
 
-// The function value f, whose word is w and whose row is row0, applied to n arguments.
-let apply_to : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self f w row0 as_ n -> (
-    let (row1, k) := apply_binders m row0 0 n;
+// The open-closure or beta-extending slow path of apply_to.
+let apply_to_slow :
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self f w w0 as_ n k row1 rw aa ab -> (
     let save := m.fk_fsp_v;
-    let (top0, cx0) := apply_frame m self f w row0 as_ n k;
-    let (row2, top, cx) := apply_extend m self row1 top0 cx0;
-    let r := fk_eval m self row2 top cx;
+    let (top0, cx0) := apply_frame_w m self f w w0 as_ n k;
+    let (rw2, ra2, row2, top, cx) := match decide_bool ((rw & 15) = t_app) with
+      | true -> apply_extend_w m self rw aa ab row1 top0 cx0
+      | false -> (rw, aa, row1, top0, cx0);
+    let r := match rw2 & 15 with
+      | 0 -> fkf_get m top ra2
+      | _ -> fk_eval_more m self rw2 row2 top cx;
     m.fk_fsp_v := save;
     match n - k with
       | 0 -> r
       | more -> fk_mk_app m self r as_ more
   )
 
+// The function value f, whose word is w and whose row is row0, applied to n arguments.
+let apply_to : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self f w row0 as_ n -> (
+    let (w0, _, b0) := row_get_wab m row0;
+    let (row1, k, rw, aa, ab) := match n with
+      | 1 -> (
+        let (rw0, aa0, ab0) := row_get_wab m b0;
+        (b0, u32 1, rw0, aa0, ab0)
+      )
+      | _ -> (
+        let (r1, k1, rw1, aa1, ab1) := apply_binders_from m b0 1 n;
+        match k1 < n with
+          | true -> (r1, k1, rw1, aa1, ab1)
+          | false -> (
+            let (rw0, aa0, ab0) := row_get_wab m r1;
+            (r1, k1, rw0, aa0, ab0)
+          )
+      );
+    match w0 < (u32 1 << (sup_shift & 31)) with
+      | false -> apply_to_slow m self f w w0 as_ n k row1 rw aa ab
+      | true -> (
+        let tg := rw & 15;
+        match decide_bool (tg = t_app) with
+          | true -> apply_to_slow m self f w w0 as_ n k row1 rw aa ab
+          | false -> (
+            let top := as_ - (n - k);
+            let cx := (u64 k << 32) | u64 (w >> (vsub_shift & 31));
+            let r := match tg with
+              | 0 -> fkf_get m top aa
+              | _ -> fk_eval_more m self rw row1 top cx;
+            match n - k with
+              | 0 -> r
+              | more -> fk_mk_app m self r as_ more
+          )
+      )
+  )
+
 // the V_PROJ arm  (fast_whnf.cpp:411-417); 0: break
-let whnf_core_miss_proj : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m self v h0 cheap_proj -> (
+let whnf_core_miss_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m self v w h0 cheap_proj -> (
     let s := val_get_u32 m v 7;
-    let idx := fk_field m self v;
+    let idx := w >> (vsub_shift & 31);
     match cheap_proj with
       | true -> (
         let c := fk_whnf_core m self s true;
@@ -1392,18 +1465,16 @@ let whnf_core_miss_proj : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, s
 let whnf_core_miss_app : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self v w h0 cheap_proj -> (
     let (hw, di, _, lvs) := val_get_wdab m h0;
+    let na := w >> (vsub_shift & 31);
     match decide_bool ((hw & 15) = v_const) with
-      | true -> reduce_rec_at m self v (w >> (vsub_shift & 31)) h0 di lvs cheap_proj   // iota and quotient steps
+      | true -> reduce_rec_at m self v na h0 di lvs cheap_proj   // iota and quotient steps
       | false -> match decide_bool ((hw & 15) = v_proj) with
         | false -> 0
         | true -> (
           let h := fk_whnf_core m self h0 cheap_proj;
           match decide_bool (h = h0) with
             | true -> 0
-            | false -> (
-              let na := fk_nargs m self v;
-              fast_whnf_mk_app_rest m self h v 0 na
-            )
+            | false -> fast_whnf_mk_app_rest m self h v 0 na
         )
   )
 
@@ -1413,7 +1484,7 @@ let whnf_core_miss_loop : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, d
     fk_tick m self;
     let (w, h0) := val_get_wa m v;
     let v2 := match decide_bool ((w & 15) = v_proj) with
-      | true -> whnf_core_miss_proj m self v h0 cheap_proj
+      | true -> whnf_core_miss_proj m self v w h0 cheap_proj
       | false -> whnf_core_miss_app m self v w h0 cheap_proj;
     match v2 with
       | 0 -> v
@@ -1604,16 +1675,14 @@ let unfold_is_add : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail 
   )
 
 // a call of a definition that is a field of its last argument  (fast_whnf.cpp:494-505)
-let unfold_field_call : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v d -> (
+let unfold_field_call_at : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v f arity na -> (
     // Instances are found inside one another, by a chain of such calls. The
     // projection in between would be made only to be reduced.
     stack_enter m;
-    let f := fk_field_fn m self d;
-    let arity := ld32 m (f + fkfieldfn_arity);
     let sname := ld32 m (f + fkfieldfn_sname);
     let idx := ld32 m (f + fkfieldfn_idx);
-    let s := fk_arg m self v (arity - 1);
+    let s := val_get_u32 m v (7 + na - arity);
     let r0 := fk_read_field m self s sname idx;
     let r1 := match r0 with
       | 0 -> (
@@ -1628,46 +1697,45 @@ let unfold_field_call : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, dive
         r
       )
       | _ -> r0;
-    let na := fk_nargs m self v;
     let r2 := fast_whnf_mk_app_rest m self r1 v 0 (na - arity);
     stack_leave m;
     r2
   )
 
 // beta with the arguments at hand  (fast_whnf.cpp:507-511)
-let unfold_call : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v d -> (
-    let n := fk_nargs m self v;
-    let value0 := ld32 m (d + decl_value);
-    fk_fetch_decl m value0;
+let unfold_call_at : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v d h n -> (
+    let value_ := ld32 m (d + decl_value);
     let save := m.fk_fsp_v;
     let args := fkf_alloc m n;
     fkf_copy_val_rest m v 0 args n;
-    let h := fast_whnf_val_a m self v;
     let sub := fk_sub_of m self h;
-    let value_ := ld32 m (d + decl_value);
     let (r, u) := fk_eval_call m self value_ sub args n;
-    let res := fk_mk_app m self r args (n - u);
+    let res := match n - u with
+      | 0 -> r
+      | more -> fk_mk_app m self r args more;
     m.fk_fsp_v := save;
     res
   )
 
 // behind the first block  (fast_whnf.cpp:490-515); returns unfolded V
-let unfold_delta : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v -> (
-    let d := fk_is_delta m self v;
-    let tg := fk_tag m self v;
-    let r := match decide_bool (tg = v_const) with
+let unfold_delta_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v w a -> (
+    let r := match decide_bool ((w & 15) = v_const) with
       | true -> (
+        let d := fk_decl_of m self v;
         let sub := fk_sub_of m self v;
         let value_ := ld32 m (d + decl_value);
         fk_eval_decl m self value_ sub
       )
       | false -> (
-        let fc := fk_is_field_call m self v;
-        match fc with
-          | true -> unfold_field_call m self v d
-          | false -> unfold_call m self v d
+        let d := fk_decl_of m self a;
+        let na := w >> (vsub_shift & 31);
+        let f := fk_field_fn m self d;
+        let arity := ld32 m (f + fkfieldfn_arity);
+        match (0 < arity) ∧ (arity ≤ na) with
+          | true -> unfold_field_call_at m self v f arity na
+          | false -> unfold_call_at m self v d a na
       );
     let kept := fk_keep m self v r;
     val_set_u32 m v 5 kept;
@@ -1675,37 +1743,55 @@ let unfold_delta : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail es
   )
 
 // if (is_open(v) && ...) { ... }  (fast_whnf.cpp:470-489)
-let unfold_add : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v -> (
-    let isadd := unfold_is_add m self v;
-    match isadd with
-      | false -> unfold_delta m self v
+let unfold_add_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v w a -> (
+    let check_add := match v & open_ with
+      | 0 -> false
+      | _ -> match w & vf_nat with
+        | 0 -> false
+        | _ -> decide_bool (((w & 15) = v_app) ∧ ((w >> (vsub_shift & 31)) = 2));
+    match check_add with
+      | false -> unfold_delta_wa m self v w a
       | true -> (
-        let top := stack_top m;
-        let yp := stack_alloc m 4;
-        let x := unfold_add_loop m self yp v v;
-        stack_release m top;
-        match decide_bool (x = v) with
-          | true -> unfold_delta m self v
-          | false -> (
-            val_set_u32 m v 5 x;
-            x
+        let add_ := ld32 m (gv_wk + wellknown_nat_add);
+        match fk_is_const0 m self a add_ with
+          | false -> unfold_delta_wa m self v w a
+          | true -> (
+            let top := stack_top m;
+            let yp := stack_alloc m 4;
+            let x := unfold_add_loop m self yp v v;
+            stack_release m top;
+            match decide_bool (x = v) with
+              | true -> unfold_delta_wa m self v w a
+              | false -> (
+                val_set_u32 m v 5 x;
+                x
+              )
           )
       )
+  )
+
+// Fast path when caller already has (w, a) and knows (w & vf_delta) != 0.
+let fk_unfold_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v w a -> (
+    let k := val_get_u32 m v 5;
+    match k with
+      | 0 -> unfold_add_wa m self v w a
+      | _ -> k
   )
 
 // V FK::unfold(V v)  (fast_whnf.cpp:461); 0 = false
 let {pub} fk_unfold : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let may := fk_may_unfold m self v;
-    match may with
-      | false -> 0
-      | true -> (
-        let k := val_get_u32 m v 5;
-        match k with
-          | 0 -> unfold_add m self v   // Nat.add recurses on its right operand; see unfold_add
-          | _ -> k
-      )
+    let (w, _, k) := val_get_w_done m v;
+    match w & vf_delta with
+      | 0 -> 0
+      | _ -> match k with
+        | 0 -> (
+          let a := val_get_u32 m v 6;
+          unfold_add_wa m self v w a
+        )
+        | _ -> k
   )
 
 // *out = mk_nat(x); return true;
@@ -2118,11 +2204,10 @@ let reduce_nat_op_both : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / al
 // bool FK::reduce_nat_op(V v, V* out)  (fast_whnf.cpp:521)
 let {pub} fk_reduce_nat_op : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self v out_ -> (
-    let tg := fk_tag m self v;
-    match decide_bool (tg = v_app) with
+    let (vw, h) := val_get_wa m v;
+    match decide_bool ((vw & 15) = v_app) with
       | false -> false
       | true -> (
-        let h := fast_whnf_val_a m self v;
         let w := val_get_u32 m h 0;
         let op := w >> (vsub_shift & 31);
         match decide_bool (op = op_size) with
@@ -2130,7 +2215,7 @@ let {pub} fk_reduce_nat_op : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state
           | false -> match decide_bool (op = op_succ) with
             | true -> reduce_nat_op_succ m self v out_
             | false -> (
-              let na := fk_nargs m self v;
+              let na := vw >> (vsub_shift & 31);
               match na with
                 | 2 -> reduce_nat_op_two m self v op out_
                 | _ -> false
@@ -2286,33 +2371,26 @@ let fk_read_field_loop : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
   | m self s0 sname idx -> (
     fk_tick m self;
     let s := fk_whnf_core m self s0 false;
-    let may := fk_may_unfold m self s;
-    let stop_ := match may with
-      | false -> true
-      | true -> (
-        let w := val_get_u32 m s 4;
-        match w with
-          | 0 -> false
-          | _ -> true
-      );
-    match stop_ with
-      | true -> (
-        let w := fk_whnf m self s;
-        fk_reduce_proj_core m self w sname idx
+    let (w, whnf, u) := val_get_w_done m s;
+    match (w & vf_delta) with
+      | 0 -> (
+        let wv := match whnf with | 0 -> fk_whnf m self s | _ -> whnf;
+        fk_reduce_proj_core m self wv sname idx
       )
-      | false -> (
-        let u := val_get_u32 m s 5;
-        match u with
-          | 0 -> fk_read_field_delta m self s sname idx
-          | _ -> fk_read_field_loop m self u sname idx
-      )
+      | _ -> match whnf with
+        | 0 -> (match u with
+          | 0 -> fk_read_field_delta m self s w sname idx
+          | _ -> fk_read_field_loop m self u sname idx)
+        | _ -> fk_reduce_proj_core m self whnf sname idx
   )
 
 // (fast_whnf.cpp:711-737)
-let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self s sname idx -> (
-    let d := fk_is_delta m self s;
-    let n := fk_nargs m self s;
+let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self s w sname idx -> (
+    let is_app := decide_bool ((w & 15) = v_app);
+    let hd := match is_app with | true -> val_get_u32 m s 6 | false -> s;
+    let d := fk_decl_of m self hd;
+    let n := match is_app with | true -> w >> (vsub_shift & 31) | false -> u32 0;
     // a copy of the FieldRow: its place may be taken over meanwhile
     let fp := fk_field_row m self d sname idx;
     let frow := ld32 m (fp + fkfieldrow_row);
@@ -2324,12 +2402,11 @@ let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, st
       | false -> decide_bool (a32 = n);
     match as_said with
       | false -> (
-        let u := fk_unfold m self s;
+        let u := fk_unfold_wa m self s w hd;
         let s_ := match u with | 0 -> s | _ -> u;
         fk_read_field_loop m self s_ sname idx
       )
       | true -> (
-        let hd := fk_head m self s;
         let sub := fk_sub_of m self hd;
         let cx := (u64 n << 32 | u64 sub);
         let save := m.fk_fsp_v;
@@ -2454,10 +2531,19 @@ let fk_reduce_list_head_is : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state
 // nargs(list) == k && is_const(head(list), name) && lvls(head(list))[0] == 1
 let fk_reduce_list_shaped : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self list_ k name -> (
-    let n := fk_nargs m self list_;
-    match decide_bool (n = k) with
+    let (lw, hd) := val_get_wa m list_;
+    match decide_bool (((lw & 15) = v_app) ∧ ((lw >> (vsub_shift & 31)) = k)) with
       | false -> false
-      | true -> fk_reduce_list_head_is m self list_ name
+      | true -> (
+        let (hw, hname, hlvs) := val_get_wab m hd;
+        match decide_bool (((hw & 15) = v_const) ∧ (hname = name)) with
+          | false -> false
+          | true -> (
+            let d := ld64 m (self + fk_lp + vec_d);
+            let l0 := ld32 m (d + u64 hlvs * 4);
+            decide_bool (l0 = 1)
+          )
+      )
   )
 
 // Only the list operations admitted in prelude.cpp. Work on values in
@@ -2591,8 +2677,8 @@ let fk_reduce_length_from :
             match n with
               | 0 -> false
               | _ -> (
-                let hd := fk_head m self v;
-                let a0 := fk_arg m self v 0;
+                let hd := val_get_u32 m v 6;
+                let a0 := val_get_u32 m v 8;
                 let r0 := fk_mk_app2 m self hd a0 xs;
                 let r := fk_reduce_length_succs m self r0 n;
                 st32 m out_ r;
@@ -2600,7 +2686,7 @@ let fk_reduce_length_from :
               )
           )
           | true -> (
-            let rest_ := fk_arg m self list_ 2;
+            let rest_ := val_get_u32 m list_ 7;
             fk_reduce_length_from m self v out_ raw rest_ (n + 1)
           )
       )
@@ -3050,13 +3136,13 @@ let fk_reduce_list_walk : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, s
   | m self xs n out_ -> (
     match n with
       | 0 -> (
-        let r := fk_arg m self xs 1;
+        let r := val_get_u32 m xs 8;
         st32 m out_ r;
         true
       )
       | _ -> (
         fk_tick m self;
-        let a2 := fk_arg m self xs 2;
+        let a2 := val_get_u32 m xs 7;
         let next_ := fk_whnf m self a2;
         let cons_name := ld32 m (gv_wk + wellknown_list_cons);
         let is_cons := fk_reduce_list_shaped m self next_ 3 cons_name;
@@ -3068,14 +3154,12 @@ let fk_reduce_list_walk : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, s
 
 // tag(i) == V_NAT && nat_small(i)  (fast_whnf.cpp:873)
 let fk_reduce_list_is_small : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self i -> (
+  | m _ i -> (
     match i with
       | 0 -> false    // position returned: the Fin is none
       | _ -> (
-        let tg := fk_tag m self i;
-        match decide_bool (tg = v_nat) with
-          | false -> false
-          | true -> fk_nat_small m self i
+        let w := val_get_u32 m i 0;
+        decide_bool ((w & (15 | vf_big)) = v_nat)
       )
   )
 
@@ -3152,6 +3236,17 @@ let {pub} fk_whnf_miss : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
     r
   )
 
+// Out-of-line wrapper so fk_whnf_miss_loop has no stack_alloc in its hot frame.
+let whnf_reduce_nat_v : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v -> (
+    let top := stack_top m;
+    let out_ := stack_alloc m 4;
+    let ok_ := fk_reduce_nat_op m self v out_;
+    let r := match ok_ with | true -> ld32 m out_ | false -> u32 0;
+    stack_release m top;
+    r
+  )
+
 // the loop of whnf_miss; its result is r  (fast_whnf.cpp:896-920)
 let fk_whnf_miss_loop : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
@@ -3161,28 +3256,28 @@ let fk_whnf_miss_loop : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fa
     let (w, a) := val_get_wa m t1;
     let nat_ := match w & vf_nat with
       | 0 -> u32 0
-      | _ -> fk_reduce_nat_v m self t1;
+      | _ -> whnf_reduce_nat_v m self t1;
     match nat_ with
-      | 0 -> (
-        let listed := match decide_bool ((w & 15) = v_app) with
-          | true -> reduce_list_of m self t1 a
-          | false -> u32 0;
-        let t_ := match listed with
-          | 0 -> (match w & vf_delta with
-            | 0 -> u32 0
-            | _ -> fk_unfold m self t1)
-          | _ -> listed;
-        match t_ with
-          | 0 -> t1
-          | _ -> (
-            let (w2, k, _) := val_get_w_done m t_;
-            match w2 & 15 with
-              | 4 -> (match k with | 0 -> fk_whnf_miss_loop m self t_ | _ -> k)    // V_APP
-              | 5 -> (match k with | 0 -> fk_whnf_miss_loop m self t_ | _ -> k)    // V_PROJ
-              | 3 -> (match k with | 0 -> fk_whnf_miss_loop m self t_ | _ -> k)    // V_CONST
-              | _ -> t_
-          )
-      )
+      | 0 -> (match w & vf_delta with
+        | 0 -> t1
+        | _ -> (
+          let listed := match decide_bool ((w & 15) = v_app) with
+            | true -> reduce_list_of m self t1 a
+            | false -> u32 0;
+          let t_ := match listed with
+            | 0 -> fk_unfold_wa m self t1 w a
+            | _ -> listed;
+          match t_ with
+            | 0 -> t1
+            | _ -> (
+              let (w2, k, _) := val_get_w_done m t_;
+              match w2 & 15 with
+                | 4 -> (match k with | 0 -> fk_whnf_miss_loop m self t_ | _ -> k)    // V_APP
+                | 5 -> (match k with | 0 -> fk_whnf_miss_loop m self t_ | _ -> k)    // V_PROJ
+                | 3 -> (match k with | 0 -> fk_whnf_miss_loop m self t_ | _ -> k)    // V_CONST
+                | _ -> t_
+            )
+        ))
       | _ -> nat_
   )
 
@@ -3198,7 +3293,27 @@ let reduce_list_of : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge
         let n := u64 name;
         match decide_bool ((n = x0 & 0xffffffff) ∨ (n = x0 >> 32) ∨ (n = x1 & 0xffffffff) ∨ (n = x1 >> 32)
           ∨ (n = x2 & 0xffffffff) ∨ (n = x3 >> 32)) with
-          | true -> fk_reduce_list_v m self v
+          | true -> (
+            let which := fk_reduce_list_which m self v f name;
+            match which with
+              | 0 -> 0
+              | _ -> (
+                let top := stack_top m;
+                let out_ := stack_alloc m 4;
+                let ok_ := match which with
+                  | 1 -> fk_reduce_list_elem_run m self v f out_
+                  | 2 -> fk_reduce_length m self v out_
+                  | _ -> (
+                    let alpha := fk_arg m self v 0;
+                    match which with
+                      | 3 -> fk_reduce_list_concat m self v f alpha out_
+                      | _ -> fk_reduce_list_get m self v f name alpha out_
+                  );
+                let r := match ok_ with | true -> ld32 m out_ | false -> u32 0;
+                stack_release m top;
+                r
+              )
+          )
           | false -> 0
       )
   )

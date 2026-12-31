@@ -20,8 +20,8 @@ let env.package.const_fast_h.(
 )
 let env.package.const_ref_tc.(sub)
 let env.package.const_store_h.(
-  dk_def, dk_induct, dk_quot, dk_rec, f_x, hi_more, l_param, lv_param, sup_bits, sup_ovf, t_app, t_lam,
-  t_let, t_pi, t_sort,
+  dk_def, dk_induct, dk_quot, dk_rec, f_copy, f_lparam, f_x, hi_more, l_param, lv_param, sup_bits, sup_ovf, sup_shift,
+  t_app, t_lam, t_let, t_pi, t_sort,
 )
 let env.package.const_vec_h.(vec_at_once)
 let env.package.const_wk_h.(wki_count)
@@ -101,8 +101,8 @@ let env.package.options.(env_cap, env_evc, env_pb, env_steps, env_values, settin
 let env.package.prelude_h.(prelude_op)
 let env.package.reader_1.(newest)
 let env.package.store_h.(
-  first_copy_1, node_sup, node_tag, row_at, row_get_a, row_get_b, row_get_c, row_get_const_levels,
-  row_get_hi, row_get_u64, row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at,
+  first_copy_1, if_flag, node_sup, node_tag, row_at, row_get_a, row_get_b, row_get_c, row_get_const_levels,
+  row_get_hi, row_get_rep, row_get_u64, row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at,
 )
 let env.package.vec_h.(vec_collect_3, vec_collect_4, vec_hash_words, vec_spread)
 let env.core.array.(vec)
@@ -496,9 +496,9 @@ let {pub} fk_intern_here : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / a
         | true -> (
           let line := line_of is_open newest;
           let had := fk_near_find m self is_open false line h w q k;
-          let n := fk_nl_get_n m is_open false line;
           match had with
             | 0 -> (
+              let n := fk_nl_get_n m is_open false line;
               match n < nearline_places with
                 | false -> fk_intern_block m self t is_open line h w q k
                 | true -> (
@@ -656,9 +656,9 @@ let {pub} fk_intern_block :
       | _ -> (
         let bi := fk_block_idx n h;
         let found := fk_near_find m self is_open true bi h w q k;
-        let bn := fk_nl_get_n m is_open true bi;
         match found with
           | 0 -> (
+            let bn := fk_nl_get_n m is_open true bi;
             match bn < nearline_places with
               | false -> fk_intern_block_more m self t is_open line_idx h w q k
               | true -> (
@@ -982,7 +982,7 @@ let fk_mk_const_miss_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> 
       | 0 -> ()
       | _ -> (
         let decls := ld64 m (gv_g + store_decls);
-        let di := u32 (div64 (d - decls) decl_sizeof & 0xffffffff) + 1;
+        let di := u32 (((d - decls) >> 6) & 0xffffffff) + 1;
         val_set_u32 m v 2 di
       ));
     fk_mk_const_miss_keep m self name list v;
@@ -1046,10 +1046,15 @@ let {pub} fk_mk_app : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state,
   | m self h args n -> match n with
     | 0 -> h
     | _ -> (
-      let tg := fk_tag m self h;
-      match decide_bool (tg = v_lam) with
-        | true -> fk_apply m self h args n
-        | false -> fk_mk_app_value m self h args n
+      let (hw, head) := val_get_wa m h;
+      match hw & 15 with
+        | 6 -> fk_apply m self h args n   // V_LAM
+        | 4 -> (                          // V_APP
+          let hn := hw >> (vsub_shift & 31);
+          let head_w := val_get_u32 m head 0;
+          fk_mk_app_value_of m self head head_w args n h hn
+        )
+        | _ -> fk_mk_app_value_of m self h hw args n 0 0
     )
 
 // for (u32 j = 0; j < full; j++) q[1 + j] = (args[2j+1] | (args[2j+2] << 32))
@@ -1102,24 +1107,61 @@ let fk_mk_app_value_short : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / 
   | m self word h args n -> match n with
     | 1 -> (
       let a0 := fkf_get m args 0;
-      let newest := match h < a0 with | true -> a0 | false -> h;
+      let newest := larger h a0;
       fk_intern_1 m self word ((u64 a0 << 32) | u64 h) newest
     )
     | 2 -> (
       let a0 := fkf_get m args 0;
       let a1 := fkf_get m args 1;
-      let n1 := match h < a0 with | true -> a0 | false -> h;
-      let newest := match n1 < a1 with | true -> a1 | false -> n1;
+      let newest := larger (larger h a0) a1;
       fk_intern_2 m self word ((u64 a0 << 32) | u64 h) (u64 a1) newest
     )
     | 3 -> (
       let a0 := fkf_get m args 0;
       let a1 := fkf_get m args 1;
       let a2 := fkf_get m args 2;
-      let n1 := match h < a0 with | true -> a0 | false -> h;
-      let n2 := match n1 < a1 with | true -> a1 | false -> n1;
-      let newest := match n2 < a2 with | true -> a2 | false -> n2;
+      let newest := larger (larger h a0) (larger a1 a2);
       fk_intern_2 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) newest
+    )
+    | 4 -> (
+      let a0 := fkf_get m args 0;
+      let a1 := fkf_get m args 1;
+      let a2 := fkf_get m args 2;
+      let a3 := fkf_get m args 3;
+      let newest := larger (larger (larger h a0) (larger a1 a2)) a3;
+      fk_intern_3 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) (u64 a3) newest
+    )
+    | 5 -> (
+      let a0 := fkf_get m args 0;
+      let a1 := fkf_get m args 1;
+      let a2 := fkf_get m args 2;
+      let a3 := fkf_get m args 3;
+      let a4 := fkf_get m args 4;
+      let newest := larger (larger (larger h a0) (larger a1 a2)) (larger a3 a4);
+      fk_intern_3 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) ((u64 a4 << 32) | u64 a3) newest
+    )
+    | 6 -> (
+      let a0 := fkf_get m args 0;
+      let a1 := fkf_get m args 1;
+      let a2 := fkf_get m args 2;
+      let a3 := fkf_get m args 3;
+      let a4 := fkf_get m args 4;
+      let a5 := fkf_get m args 5;
+      let n4 := larger (larger (larger h a0) (larger a1 a2)) (larger a3 a4);
+      let newest := larger n4 a5;
+      fk_intern_key m self (key_of word 4 ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) ((u64 a4 << 32) | u64 a3) (u64 a5)) newest
+    )
+    | 7 -> (
+      let a0 := fkf_get m args 0;
+      let a1 := fkf_get m args 1;
+      let a2 := fkf_get m args 2;
+      let a3 := fkf_get m args 3;
+      let a4 := fkf_get m args 4;
+      let a5 := fkf_get m args 5;
+      let a6 := fkf_get m args 6;
+      let n4 := larger (larger (larger h a0) (larger a1 a2)) (larger a3 a4);
+      let newest := larger n4 (larger a5 a6);
+      fk_intern_key m self (key_of word 4 ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) ((u64 a4 << 32) | u64 a3) ((u64 a6 << 32) | u64 a5)) newest
     )
     | _ -> (
       let top := stack_top m;
@@ -1215,12 +1257,11 @@ let fk_mk_app_value_joined : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -
       )
   )
 
-let fk_mk_app_value_of : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self h args n hv hn -> (
+let fk_mk_app_value_of : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self h hw args n hv hn -> (
     let total := u64 hn + u64 n;
-    let hw := val_get_u32 m h 0;
     let word := v_app | (hw & vf_head) | (u32 (total & 0xffffffff) << (vsub_shift & 31));
-    match decide_bool ((total = u64 n) ∧ (n ≤ app_inline)) with
+    match decide_bool ((hn = 0) ∧ (n ≤ app_inline)) with
       | true -> fk_mk_app_value_short m self word h args n
       | false -> match total ≤ 7 with
         | true -> fk_mk_app_value_joined m self word h args n hv (n + hn)
@@ -1235,9 +1276,10 @@ let {pub} fk_mk_app_value : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, 
     match decide_bool ((hw & 15) = v_app) with
       | true -> (
         let hn := hw >> (vsub_shift & 31);
-        fk_mk_app_value_of m self head args n h hn
+        let head_w := val_get_u32 m head 0;
+        fk_mk_app_value_of m self head head_w args n h hn
       )
-      | false -> fk_mk_app_value_of m self h args n 0 0
+      | false -> fk_mk_app_value_of m self h hw args n 0 0
   )
 
 // Copy forward VM args[0..n-1] into native frame fsp so frame[n-1-i] = args[i]
@@ -1304,14 +1346,62 @@ let fk_mk_closure_wide : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
   )
 
 // V FK::mk_closure(u32 t, u32 row, const V* top, u64 cx)  (fast_eval.cpp:434)
-// Zero-stack_alloc register fast paths for 0, 1, 2, 3 captured vars!
+// Single row_get_w + zero-stack_alloc register fast paths for 0..7 captured vars!
+let fk_mk_closure_more : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self head_word fc frame rd v0 v1 v2 n2 m3 -> (
+    let v3 := fkf_get m frame (ctz64 m3);
+    let m4 := m3 & (m3 - 1);
+    let n3 := larger n2 v3;
+    match m4 with
+      | 0 -> fk_intern_3 m self head_word (u64 fc | (u64 v0 << 32)) (u64 v1 | (u64 v2 << 32)) (u64 v3) n3
+      | _ -> (
+        let v4 := fkf_get m frame (ctz64 m4);
+        let m5 := m4 & (m4 - 1);
+        let n4 := larger n3 v4;
+        match m5 with
+          | 0 -> fk_intern_3 m self head_word (u64 fc | (u64 v0 << 32)) (u64 v1 | (u64 v2 << 32)) (u64 v3 | (u64 v4 << 32)) n4
+          | _ -> (
+            let v5 := fkf_get m frame (ctz64 m5);
+            let m6 := m5 & (m5 - 1);
+            let n5 := larger n4 v5;
+            match m6 with
+              | 0 -> fk_intern_key m self (key_of head_word 4 (u64 fc | (u64 v0 << 32)) (u64 v1 | (u64 v2 << 32)) (u64 v3 | (u64 v4 << 32)) (u64 v5)) n5
+              | _ -> (
+                let v6 := fkf_get m frame (ctz64 m6);
+                let m7 := m6 & (m6 - 1);
+                let n6 := larger n5 v6;
+                match m7 with
+                  | 0 -> fk_intern_key m self (key_of head_word 4 (u64 fc | (u64 v0 << 32)) (u64 v1 | (u64 v2 << 32)) (u64 v3 | (u64 v4 << 32)) (u64 v5 | (u64 v6 << 32))) n6
+                  | _ -> (
+                    let small := self + fk_gathered;
+                    st32 m small fc;
+                    let (c, newest) := fkf_collect_to_ram m rd frame (small + 4);
+                    let k := 1 + c;
+                    st32 m (small + u64 k * 4) 0;
+                    fk_intern m self head_word small (div32 (k + 1) 2) newest
+                  )
+              )
+          )
+      )
+  )
+
 let {pub} fk_mk_closure : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self t row frame cx -> (
-    let head_word := fk_closure_word m t row cx;
-    let rd := fk_reads m self row;
+    let w := row_get_w m row;
+    let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff) << (vsub_shift & 31));
+    let head_word := t | sub;
+    let sup := node_sup m w;
+    let rd := match sup & sup_ovf with
+      | 0 -> u64 sup
+      | _ -> (
+        let hi := row_get_hi m row;
+        match hi & hi_more with
+          | 0 -> (u64 (sup & (sup_ovf - 1)) | (u64 hi << (u64 sup_bits & 63)))
+          | _ -> fk_reads_far m self row
+      );
     match rd >> 63 with
       | 0 -> (
-        let fc := first_copy_1 m row;
+        let fc := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
         match rd with
           | 0 -> fk_intern_1 m self head_word (u64 fc) 0
           | _ -> (
@@ -1322,23 +1412,16 @@ let {pub} fk_mk_closure : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / al
               | _ -> (
                 let v1 := fkf_get m frame (ctz64 m1);
                 let m2 := m1 & (m1 - 1);
-                let n1 := match v0 < v1 with | true -> v1 | false -> v0;
+                let n1 := larger v0 v1;
                 match m2 with
                   | 0 -> fk_intern_2 m self head_word (u64 fc | (u64 v0 << 32)) (u64 v1) n1
                   | _ -> (
                     let v2 := fkf_get m frame (ctz64 m2);
                     let m3 := m2 & (m2 - 1);
-                    let n2 := match n1 < v2 with | true -> v2 | false -> n1;
+                    let n2 := larger n1 v2;
                     match m3 with
                       | 0 -> fk_intern_2 m self head_word (u64 fc | (u64 v0 << 32)) (u64 v1 | (u64 v2 << 32)) n2
-                      | _ -> (
-                        let small := self + fk_gathered;
-                        st32 m small fc;
-                        let (c, newest) := fkf_collect_to_ram m rd frame (small + 4);
-                        let k := 1 + c;
-                        st32 m (small + u64 k * 4) 0;
-                        fk_intern m self head_word small (div32 (k + 1) 2) newest
-                      )
+                      | _ -> fk_mk_closure_more m self head_word fc frame rd v0 v1 v2 n2 m3
                   )
               )
           )
@@ -2626,11 +2709,9 @@ let copy_ram_to_frame : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state
 // what eval_app does with the head h (fast_eval.cpp:982)
 let fk_eval_app_head : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self q h n newest -> (
-    let th := fk_tag m self h;
-    let apply_ := match decide_bool (th = v_app) with
-      | true -> true
-      | false -> decide_bool (th = v_lam);
-    match apply_ with
+    let hw := val_get_u32 m h 0;
+    let th := hw & 15;
+    match decide_bool ((th = v_app) ∨ (th = v_lam)) with
       | true -> (
         let save := m.fk_fsp_v;
         let f := fkf_alloc m n;
@@ -2642,26 +2723,160 @@ let fk_eval_app_head : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc
       | false -> (
         let q0 := ld64 m q;
         st64 m q (q0 | u64 h);
-        let newest2 := match newest < h with
-          | true -> h
-          | false -> newest;
-        let hw := val_get_u32 m h 0;
+        let newest2 := larger newest h;
         let word := v_app | (hw & vf_head) | (n << (vsub_shift & 31));
         fk_intern_here m self word q ((n + 2) >> 1) newest2
       )
   )
 
-let fk_eval_app_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx fn3 a0 a1 a2 -> (
-    let n1 := match a0 < a1 with | true -> a1 | false -> a0;
-    let n2 := match n1 < a2 with | true -> a2 | false -> n1;
-    let (_, fn4, xb3) := row_get_wab m fn3;
+let fk_eval_app_more : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx fn5 xb4 a0 a1 a2 a3 n3 -> (
+    let (wxb4, ixb4) := row_get_wa m xb4;
+    let a4 := match wxb4 & 15 with
+      | 0 -> fkf_get m top ixb4
+      | _ -> fk_eval_more m self wxb4 xb4 top cx;
+    let n4 := larger n3 a4;
+    let (w5, fn6, xb5) := row_get_wab m fn5;
+    match decide_bool ((w5 & 15) = t_app) with
+      | false -> (
+        let h := match w5 & 15 with
+          | 0 -> fkf_get m top fn6
+          | _ -> fk_eval_more m self w5 fn5 top cx;
+        let hw := val_get_u32 m h 0;
+        let th := hw & 15;
+        match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+          | true -> (
+            let save := m.fk_fsp_v;
+            let f := fkf_alloc m 5;
+            fkf_set m f 0 a0;
+            fkf_set m f 1 a1;
+            fkf_set m f 2 a2;
+            fkf_set m f 3 a3;
+            fkf_set m f 4 a4;
+            let r := fk_mk_app m self h f 5;
+            m.fk_fsp_v := save;
+            r
+          )
+          | false -> (
+            let newest := larger n4 h;
+            let word := v_app | (hw & vf_head) | (u32 5 << (vsub_shift & 31));
+            fk_intern_3 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) ((u64 a4 << 32) | u64 a3) newest
+          )
+      )
+      | true -> (
+        let (wxb5, ixb5) := row_get_wa m xb5;
+        let a5 := match wxb5 & 15 with
+          | 0 -> fkf_get m top ixb5
+          | _ -> fk_eval_more m self wxb5 xb5 top cx;
+        let n5 := larger n4 a5;
+        let (w6, fn7, xb6) := row_get_wab m fn6;
+        match decide_bool ((w6 & 15) = t_app) with
+          | false -> (
+            let h := match w6 & 15 with
+              | 0 -> fkf_get m top fn7
+              | _ -> fk_eval_more m self w6 fn6 top cx;
+            let hw := val_get_u32 m h 0;
+            let th := hw & 15;
+            match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+              | true -> (
+                let save := m.fk_fsp_v;
+                let f := fkf_alloc m 6;
+                fkf_set m f 0 a0;
+                fkf_set m f 1 a1;
+                fkf_set m f 2 a2;
+                fkf_set m f 3 a3;
+                fkf_set m f 4 a4;
+                fkf_set m f 5 a5;
+                let r := fk_mk_app m self h f 6;
+                m.fk_fsp_v := save;
+                r
+              )
+              | false -> (
+                let newest := larger n5 h;
+                let word := v_app | (hw & vf_head) | (u32 6 << (vsub_shift & 31));
+                fk_intern_key m self (key_of word 4 ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) ((u64 a4 << 32) | u64 a3) (u64 a5)) newest
+              )
+          )
+          | true -> (
+            let (wxb6, ixb6) := row_get_wa m xb6;
+            let a6 := match wxb6 & 15 with
+              | 0 -> fkf_get m top ixb6
+              | _ -> fk_eval_more m self wxb6 xb6 top cx;
+            let n6 := larger n5 a6;
+            let (w7, fn8, xb7) := row_get_wab m fn7;
+            match decide_bool ((w7 & 15) = t_app) with
+              | false -> (
+                let h := match w7 & 15 with
+                  | 0 -> fkf_get m top fn8
+                  | _ -> fk_eval_more m self w7 fn7 top cx;
+                let hw := val_get_u32 m h 0;
+                let th := hw & 15;
+                match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+                  | true -> (
+                    let save := m.fk_fsp_v;
+                    let f := fkf_alloc m 7;
+                    fkf_set m f 0 a0;
+                    fkf_set m f 1 a1;
+                    fkf_set m f 2 a2;
+                    fkf_set m f 3 a3;
+                    fkf_set m f 4 a4;
+                    fkf_set m f 5 a5;
+                    fkf_set m f 6 a6;
+                    let r := fk_mk_app m self h f 7;
+                    m.fk_fsp_v := save;
+                    r
+                  )
+                  | false -> (
+                    let newest := larger n6 h;
+                    let word := v_app | (hw & vf_head) | (u32 7 << (vsub_shift & 31));
+                    fk_intern_key m self (key_of word 4 ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) ((u64 a4 << 32) | u64 a3) ((u64 a6 << 32) | u64 a5)) newest
+                  )
+              )
+              | true -> (
+                let (wxb7, ixb7) := row_get_wa m xb7;
+                let a7 := match wxb7 & 15 with
+                  | 0 -> fkf_get m top ixb7
+                  | _ -> fk_eval_more m self wxb7 xb7 top cx;
+                let n7 := larger n6 a7;
+                let stop := stack_top m;
+                let q := stack_alloc m (u64 (((app_inline + spare) >> 1) + 1) * 8);
+                st64 m q (u64 a0 << 32);
+                st64 m (q + 8) (u64 a1 | (u64 a2 << 32));
+                st64 m (q + 16) (u64 a3 | (u64 a4 << 32));
+                st64 m (q + 24) (u64 a5 | (u64 a6 << 32));
+                let w8 := row_get_w m fn8;
+                let (fn_, n, newest, long_) := match decide_bool ((w8 & 15) = t_app) with
+                  | false -> (
+                    st64 m (q + 32) (u64 a7);
+                    (fn8, u32 8, n7, false)
+                  )
+                  | true -> fk_eval_app_args m self top cx q fn8 8 (u64 a7) n7;
+                match long_ with
+                  | true -> (
+                    stack_release m stop;
+                    fk_eval_app_long m self row top cx
+                  )
+                  | false -> (
+                    let h := fk_eval m self fn_ top cx;
+                    let v := fk_eval_app_head m self q h n newest;
+                    stack_release m stop;
+                    v
+                  )
+              )
+          )
+      )
+  )
+
+let fk_eval_app_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx fn4 xb3 a0 a1 a2 -> (
+    let n1 := larger a0 a1;
+    let n2 := larger n1 a2;
     let (wxb3, ixb3) := row_get_wa m xb3;
     let a3 := match wxb3 & 15 with
       | 0 -> fkf_get m top ixb3   // T_BVAR
       | _ -> fk_eval_more m self wxb3 xb3 top cx;
-    let n3 := match n2 < a3 with | true -> a3 | false -> n2;
-    let (w4, fn5) := row_get_wa m fn4;
+    let n3 := larger n2 a3;
+    let (w4, fn5, xb4) := row_get_wab m fn4;
     match decide_bool ((w4 & 15) = t_app) with
       | false -> (
         let h := match w4 & 15 with
@@ -2669,43 +2884,36 @@ let fk_eval_app_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 
           | _ -> fk_eval_more m self w4 fn4 top cx;
         let hw := val_get_u32 m h 0;
         let th := hw & 15;
-        match decide_bool ((th = v_app) ∨ (th = v_lam)) with
-          | true -> (
+        match th with
+          | 6 -> (
             let save := m.fk_fsp_v;
             let f := fkf_alloc m 4;
             fkf_set m f 0 a0;
             fkf_set m f 1 a1;
             fkf_set m f 2 a2;
             fkf_set m f 3 a3;
-            let r := fk_mk_app m self h f 4;
+            let r := fk_apply m self h f 4;
             m.fk_fsp_v := save;
             r
           )
-          | false -> (
-            let newest := match n3 < h with | true -> h | false -> n3;
+          | 4 -> (
+            let save := m.fk_fsp_v;
+            let f := fkf_alloc m 4;
+            fkf_set m f 0 a0;
+            fkf_set m f 1 a1;
+            fkf_set m f 2 a2;
+            fkf_set m f 3 a3;
+            let r := fk_mk_app_value m self h f 4;
+            m.fk_fsp_v := save;
+            r
+          )
+          | _ -> (
+            let newest := larger n3 h;
             let word := v_app | (hw & vf_head) | (u32 4 << (vsub_shift & 31));
             fk_intern_3 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) (u64 a3) newest
           )
       )
-      | true -> (
-        let stop := stack_top m;
-        let q := stack_alloc m (u64 (div (app_inline + spare) 2 + 1) * 8);
-        st64 m q (u64 a0 << 32);
-        st64 m (q + 8) (u64 a1 | (u64 a2 << 32));
-        st64 m (q + 24) 0;
-        let (fn_, n, newest, long_) := fk_eval_app_args m self top cx q fn4 4 (u64 a3) n3;
-        match long_ with
-          | true -> (
-            stack_release m stop;
-            fk_eval_app_long m self row top cx
-          )
-          | false -> (
-            let h := fk_eval m self fn_ top cx;
-            let v := fk_eval_app_head m self q h n newest;
-            stack_release m stop;
-            v
-          )
-      )
+      | true -> fk_eval_app_more m self row top cx fn5 xb4 a0 a1 a2 a3 n3
   )
 
 // V FK::eval_app(u32 row, const V* top, u64 cx)  (fast_eval.cpp:948)
@@ -2725,18 +2933,25 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
           | _ -> fk_eval_more m self w1 fn1 top cx;
         let hw := val_get_u32 m h 0;
         let th := hw & 15;
-        match decide_bool ((th = v_app) ∨ (th = v_lam)) with
-          | false -> (
+        match th with
+          | 6 -> (
+            let save := m.fk_fsp_v;
+            let args := fkf_push1 m a0;
+            let r := fk_apply m self h args 1;
+            m.fk_fsp_v := save;
+            r
+          )
+          | 4 -> (
+            let save := m.fk_fsp_v;
+            let args := fkf_push1 m a0;
+            let r := fk_mk_app_value m self h args 1;
+            m.fk_fsp_v := save;
+            r
+          )
+          | _ -> (
             let newest := match h < a0 with | true -> a0 | false -> h;
             let word := v_app | (hw & vf_head) | (u32 1 << (vsub_shift & 31));
             fk_intern_1 m self word ((u64 a0 << 32) | u64 h) newest
-          )
-          | true -> (
-            let save := m.fk_fsp_v;
-            let args := fkf_push1 m a0;
-            let r := fk_mk_app m self h args 1;
-            m.fk_fsp_v := save;
-            r
           )
       )
       | true -> (
@@ -2752,19 +2967,26 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
               | _ -> fk_eval_more m self w2 fn2 top cx;
             let hw := val_get_u32 m h 0;
             let th := hw & 15;
-            match decide_bool ((th = v_app) ∨ (th = v_lam)) with
-              | false -> (
+            match th with
+              | 6 -> (
+                let save := m.fk_fsp_v;
+                let args := fkf_push2 m a0 a1;
+                let r := fk_apply m self h args 2;
+                m.fk_fsp_v := save;
+                r
+              )
+              | 4 -> (
+                let save := m.fk_fsp_v;
+                let args := fkf_push2 m a0 a1;
+                let r := fk_mk_app_value m self h args 2;
+                m.fk_fsp_v := save;
+                r
+              )
+              | _ -> (
                 let n1 := match h < a0 with | true -> a0 | false -> h;
                 let newest := match n1 < a1 with | true -> a1 | false -> n1;
                 let word := v_app | (hw & vf_head) | (u32 2 << (vsub_shift & 31));
                 fk_intern_2 m self word ((u64 a0 << 32) | u64 h) (u64 a1) newest
-              )
-              | true -> (
-                let save := m.fk_fsp_v;
-                let args := fkf_push2 m a0 a1;
-                let r := fk_mk_app m self h args 2;
-                m.fk_fsp_v := save;
-                r
               )
           )
           | true -> (
@@ -2772,7 +2994,7 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
             let a2 := match wxb2 & 15 with
               | 0 -> fkf_get m top ixb2   // T_BVAR
               | _ -> fk_eval_more m self wxb2 xb2 top cx;
-            let (w3, fn4) := row_get_wa m fn3;
+            let (w3, fn4, xb3) := row_get_wab m fn3;
             match decide_bool ((w3 & 15) = t_app) with
               | false -> (
                 let h := match w3 & 15 with
@@ -2780,23 +3002,30 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
                   | _ -> fk_eval_more m self w3 fn3 top cx;
                 let hw := val_get_u32 m h 0;
                 let th := hw & 15;
-                match decide_bool ((th = v_app) ∨ (th = v_lam)) with
-                  | false -> (
+                match th with
+                  | 6 -> (
+                    let save := m.fk_fsp_v;
+                    let args := fkf_push3 m a0 a1 a2;
+                    let r := fk_apply m self h args 3;
+                    m.fk_fsp_v := save;
+                    r
+                  )
+                  | 4 -> (
+                    let save := m.fk_fsp_v;
+                    let args := fkf_push3 m a0 a1 a2;
+                    let r := fk_mk_app_value m self h args 3;
+                    m.fk_fsp_v := save;
+                    r
+                  )
+                  | _ -> (
                     let n1 := match h < a0 with | true -> a0 | false -> h;
                     let n2 := match n1 < a1 with | true -> a1 | false -> n1;
                     let newest := match n2 < a2 with | true -> a2 | false -> n2;
                     let word := v_app | (hw & vf_head) | (u32 3 << (vsub_shift & 31));
                     fk_intern_2 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) newest
                   )
-                  | true -> (
-                    let save := m.fk_fsp_v;
-                    let args := fkf_push3 m a0 a1 a2;
-                    let r := fk_mk_app m self h args 3;
-                    m.fk_fsp_v := save;
-                    r
-                  )
               )
-              | true -> fk_eval_app_rest m self row top cx fn3 a0 a1 a2
+              | true -> fk_eval_app_rest m self row top cx fn4 xb3 a0 a1 a2
           )
       )
   )
@@ -2891,13 +3120,12 @@ let fk_eval_let_value : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / allo
 let fk_eval_let_bind : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
   | m self row t cx previous -> (
     let (_, _, nb, nc) := row_get_wabc m row;
-    let read := fk_reads0 m nc;
-    let x := match read with
-      | false -> ph
-      | true -> fk_eval_let_value m self nb previous t cx;
+    let yw := row_get_w m nc;
+    let x := match (yw >> (sup_shift & 31)) & 1 with
+      | 0 -> ph
+      | _ -> fk_eval_let_value m self nb previous t cx;
     let t2 := fkf_push m t x;
     let cx2 := cx + fk_cell;
-    let yw := row_get_w m nc;
     match decide_bool ((yw & 15) = t_let) with
       | true -> fk_eval_let_bind m self nc t2 cx2 nb
       | false -> (nc, t2, cx2)
@@ -2916,25 +3144,59 @@ let {pub} fk_eval_let : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, stat
     v
   )
 
-// the while of eval_call (fast_eval.cpp:1061): the row and k
-let fk_eval_call_lams : mut ram -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+// the while of eval_call (fast_eval.cpp:1061): returns (body, k, w, a) where w,a are valid if k < n
+let fk_eval_call_lams : mut ram -> u32 -> u32 -> u32 -> (u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m row n k -> match k < n with
-    | false -> (row, k)
+    | false -> (row, k, 0, 0)
     | true -> (
-      let (w, _, b) := row_get_wab m row;
+      let (w, a, b) := row_get_wab m row;
       match decide_bool ((w & 15) = t_lam) with
-        | false -> (row, k)
+        | false -> (row, k, w, a)
         | true -> fk_eval_call_lams m b n (k + 1)
     )
 
 // (V, u32 used) FK::eval_call(u32 row, u32 sub, const V* as, u32 n)  (fast_eval.cpp:1058)
 let {pub} fk_eval_call : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self row sub args n -> (
-    fk_need_closed m self row;
-    let (body, k) := fk_eval_call_lams m row n 0;
-    // The arguments lie as a frame does.
-    let v := fk_eval m self body (args - (n - k)) ((u64 k << 32) | u64 sub);
-    (v, k)
+    let (w0, a0, b0) := row_get_wab m row;
+    (match w0 < (u32 1 << (sup_shift & 31)) with
+      | true -> ()
+      | false -> fk_need_closed m self row);
+    match n with
+      | 0 -> (
+        let cx := u64 sub;
+        let v := match w0 & 15 with
+          | 0 -> fkf_get m args a0
+          | _ -> fk_eval_more m self w0 row args cx;
+        (v, 0)
+      )
+      | _ -> match decide_bool ((w0 & 15) = t_lam) with
+        | false -> (
+          let top := args - n;
+          let cx := u64 sub;
+          let v := match w0 & 15 with
+            | 0 -> fkf_get m top a0
+            | _ -> fk_eval_more m self w0 row top cx;
+          (v, 0)
+        )
+        | true -> (
+          let (body, k, wb, ab) := fk_eval_call_lams m b0 n 1;
+          let cx := (u64 k << 32) | u64 sub;
+          let v := match k < n with
+            | true -> (
+              let top := args - (n - k);
+              match wb & 15 with
+                | 0 -> fkf_get m top ab
+                | _ -> fk_eval_more m self wb body top cx
+            )
+            | false -> (
+              let (wb2, ab2) := row_get_wa m body;
+              match wb2 & 15 with
+                | 0 -> fkf_get m args ab2
+                | _ -> fk_eval_more m self wb2 body args cx
+            );
+          (v, k)
+        )
   )
 
 // V FK::dom_miss(V b)  (fast_eval.cpp:1070)

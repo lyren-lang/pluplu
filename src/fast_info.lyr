@@ -48,13 +48,10 @@ let {pub} tag_of : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
 // u32 strip(u32 row)  (fast_info.cpp:30)
 let {pub} fast_info_strip : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m row -> (
-    let t := tag_of m row;
-    match decide_bool (t = t_mdata) with
+    let (w, a) := row_get_wa m row;
+    match decide_bool ((w & 15) = t_mdata) with
       | false -> row
-      | true -> (
-        let a := row_get_a m row;
-        fast_info_strip m a
-      )
+      | true -> fast_info_strip m a
   )
 
 // const Decl* safe_decl(u32 name)  (fast_info.cpp:35)
@@ -144,11 +141,10 @@ let former_class_binders : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, d
     match k with
       | 0 -> (type_, k)
       | _ -> (
-        let t := tag_of m type_;
-        match decide_bool (t = t_pi) with
+        let (w, _, b) := row_get_wab m type_;
+        match decide_bool ((w & 15) = t_pi) with
           | false -> (type_, k)
           | true -> (
-            let b := row_get_b m type_;
             let s := fast_info_strip m b;
             former_class_binders m s (k - 1)
           )
@@ -163,13 +159,10 @@ let {pub} former_class : mut ram -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, sta
     let (t, left_) := former_class_binders m s k;
     match left_ with
       | 0 -> (
-        let tg := tag_of m t;
-        match decide_bool (tg = t_sort) with
+        let (wt, a) := row_get_wa m t;
+        match decide_bool ((wt & 15) = t_sort) with
           | false -> unknown_
-          | true -> (
-            let a := row_get_a m t;
-            level_class m a of ls 16
-          )
+          | true -> level_class m a of ls 16
       )
       | _ -> unknown_
   )
@@ -179,15 +172,14 @@ let {pub} former_class : mut ram -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, sta
 let type_class_binders : mut ram -> u32 -> u64 -> (bool, u32) / alloc, state, diverge, fail escape :=
   | m row ctx -> (
     let s := fast_info_strip m row;
-    let t := tag_of m s;
-    match decide_bool (t = t_pi) with
+    let (w, a, b) := row_get_wab m s;
+    match decide_bool ((w & 15) = t_pi) with
       | false -> (true, s)
       | true -> (
         let k := ld32 m (ctx + context_n);
         match decide_bool (k = max_binders) with
           | true -> (false, s)
           | false -> (
-            let (_, a, b) := row_get_wab m s;
             st32 m (ctx + context_ty + u64 k * 4) a;
             st32 m (ctx + context_n) (k + 1);
             type_class_binders m b ctx
@@ -198,11 +190,10 @@ let type_class_binders : mut ram -> u32 -> u64 -> (bool, u32) / alloc, state, di
 // the loop down the applications  (fast_info.cpp:94-97)
 let type_class_apps : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m row k -> (
-    let t := tag_of m row;
-    match decide_bool (t = t_app) with
+    let (w, a) := row_get_wa m row;
+    match decide_bool ((w & 15) = t_app) with
       | false -> (row, k)
       | true -> (
-        let a := row_get_a m row;
         let s := fast_info_strip m a;
         type_class_apps m s (k + 1)
       )
@@ -214,11 +205,10 @@ let type_class_field : mut ram -> u32 -> u64 -> (u32, u64) / alloc, state, diver
     match k with
       | 0 -> (t, k)
       | _ -> (
-        let tg := tag_of m t;
-        match decide_bool (tg = t_pi) with
+        let (w, _, b) := row_get_wab m t;
+        match decide_bool ((w & 15) = t_pi) with
           | false -> (t, k)
           | true -> (
-            let b := row_get_b m t;
             let s := fast_info_strip m b;
             type_class_field m s (k - 1)
           )
@@ -361,13 +351,10 @@ let read_const_info_lams : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, d
     match arity < ci_args with
       | false -> (body, arity)
       | true -> (
-        let t := tag_of m body;
-        match decide_bool (t = t_lam) with
+        let (w, _, b) := row_get_wab m body;
+        match decide_bool ((w & 15) = t_lam) with
           | false -> (body, arity)
-          | true -> (
-            let b := row_get_b m body;
-            read_const_info_lams m b (arity + 1)
-          )
+          | true -> read_const_info_lams m b (arity + 1)
       )
   )
 
@@ -408,15 +395,14 @@ let read_const_info_same : mut ram -> u32 -> u32 -> u64 -> bool -> bool / alloc,
 let read_const_info_proofs :
   mut ram -> u64 -> u32 -> u64 -> u64 -> (u32, u64) / alloc, state, diverge, fail escape :=
   | m ctx t unread proofs -> (
-    let tg := tag_of m t;
-    match decide_bool (tg = t_pi) with
+    let (w, dom, b) := row_get_wab m t;
+    match decide_bool ((w & 15) = t_pi) with
       | false -> (t, proofs)
       | true -> (
         let i := ld32 m (ctx + context_n);
         match i < max_binders with
           | false -> (t, proofs)
           | true -> (
-            let (_, dom, b) := row_get_wab m t;
             let is_proof := match (i < ci_args) ∧ (((unread >> (i & 63)) & 1) < 1) with
               | false -> false
               | true -> (
@@ -530,11 +516,11 @@ let {pub} info_table : mut ram -> u64 / alloc, state, diverge, fail escape :=
       | _ -> table
   )
 
-// d - G.decls
+// d - G.decls (Decl is 64 bytes)
 let fast_info_decl_index : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m d -> (
     let decls := ld64 m (gv_g + store_decls);
-    div64 (d - decls) decl_sizeof
+    (d - decls) >> 6
   )
 
 // void forget_const_info(const Decl* d)  (fast_info.cpp:199)
