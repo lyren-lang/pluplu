@@ -1061,7 +1061,7 @@ let fast_num_more : mut ram -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, 
 // from eight_digits on  (reader.cpp:2138-2144)
 let fast_num_value : mut ram -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m pp out x bits -> (
-    let v := eight_digits m (x << (u64 (64 - bits) & 63));
+    let v := eight_digits m (x << ((64 - bits) & 63));
     let p0 := ld64 m pp;
     let p := p0 + u64 (bits >> 3);
     st64 m pp p;

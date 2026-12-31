@@ -211,7 +211,7 @@ let {pub} fk_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
 
 // u64 FK::spot(u64 key, u32 drop)  (fast.h:248)
 let {pub} fk_spot : mut ram -> u64 -> u32 -> u64 :=
-  | _ key drop -> (key * 0x9E3779B97F4A7C15) >> (u64 drop & 63)
+  | _ key drop -> (key * 0x9E3779B97F4A7C15) >> (drop & 63)
 
 // u64 FK::under(u32 row, u32 sub)  (fast.h:263)
 let {pub} fk_under : mut ram -> u32 -> u32 -> u64 :=
@@ -1099,7 +1099,7 @@ let {pub} fk_skipped : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, dive
     match k < ci_args with
       | false -> false
       | true -> (
-        let bit := (skip >> (u64 k & 63)) & 1;
+        let bit := (skip >> (k & 63)) & 1;
         decide_bool (bit = 1)
       )
   )

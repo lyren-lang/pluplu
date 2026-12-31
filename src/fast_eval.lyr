@@ -2090,7 +2090,7 @@ let fk_wide_masks_add : mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> bool / al
 let fk_wide_masks_add_word : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m s x under -> (
     let a := ld64 m (s + fkrdslot_m);
-    st64 m (s + fkrdslot_m) (a | (x >> (u64 under & 63)))
+    st64 m (s + fkrdslot_m) (a | (x >> (under & 63)))
   )
 
 // the rest of wide_masks, for a row that has no slot yet (fast_eval.cpp:733)
@@ -2113,7 +2113,7 @@ let fk_wide_masks_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
         let listed := na < fk_rd_listed;
         (match listed with
           | false -> ()
-          | true -> st64 m (s + fkrdslot_m + u64 (div na 63) * 8) (u64 1 << (u64 (mod na 63) & 63)));
+          | true -> st64 m (s + fkrdslot_m + u64 (div na 63) * 8) (u64 1 << ((mod na 63) & 63)));
         listed
       )
       | 3 -> (                                         // T_APP
@@ -2300,7 +2300,7 @@ let fk_wide_reads_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
     let (w, na, nb, nc) := row_get_wabc m row;
     (match w & 15 with
       | 0 -> (match na < fk_rd_listed with              // T_BVAR
-        | true -> st64 m (s + fkrdslot_m + u64 (div na 63) * 8) (u64 1 << (u64 (mod na 63) & 63))
+        | true -> st64 m (s + fkrdslot_m + u64 (div na 63) * 8) (u64 1 << ((mod na 63) & 63))
         | false -> vec_push32 m far_stk na)
       | 3 -> (                                          // T_APP
         fk_wide_reads_add m self s base na 0;

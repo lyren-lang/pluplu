@@ -563,7 +563,7 @@ let fast_tc1_proj_written :
       | _ -> (
         let mask := fk_reads m self d;
         let low := match idx < 63 with
-          | true -> (u64 1 << (u64 idx & 63)) - 1
+          | true -> (u64 1 << (idx & 63)) - 1
           | false -> 0xffffffffffffffff;
         let high := mask >> 63;
         match high with
@@ -1497,7 +1497,7 @@ let fast_tc1_app_mentioned :
       | 0 -> false
       | _ -> true;
     let mask := match k < 63 with
-      | true -> mask0 & ((u64 1 << (u64 k & 63)) - 1)
+      | true -> mask0 & ((u64 1 << (k & 63)) - 1)
       | false -> mask0;
     fast_tc1_values_mask m self top cx ar t i2 (mask & 0x7fffffffffffffff);
     let beyond := match far with

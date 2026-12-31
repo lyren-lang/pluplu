@@ -528,8 +528,8 @@ let same_order_loop : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -
     match true with
       | _ when (u0 = 0) ∨ (v0 = 0) -> decide_bool (u0 = v0)
       | _ -> (
-        let s := u64 (ctz64 u0);
-        let t := u64 (ctz64 v0);
+        let s := ctz64 u0;
+        let t := ctz64 v0;
         let u := u0 >> (s & 63);
         let px := px0 >> (s & 63);
         let py := py0 >> (s & 63);
@@ -550,7 +550,7 @@ let same_order_run : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 ->
       | 0 -> true
       | _ -> (
         let both := u & v;
-        let run := u64 (ctz64 (~both));   // there are at most 53 variables
+        let run := ctz64 (~both);   // there are at most 53 variables
         let one : u64 := 1;
         let low := (one << (run & 63)) - 1;
         match decide_bool ((differ & low) = 0) with

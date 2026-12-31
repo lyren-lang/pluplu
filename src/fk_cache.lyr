@@ -395,7 +395,7 @@ let loose_key_slow : ref (vec u32) -> u32 -> u64 -> u64 -> loose_key / state, di
     let start : array u32 12 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let cells := mut start;
     let from := near_from mask;
-    (match (mask >> (u64 from & 63)) >> 12 with
+    (match (mask >> (from & 63)) >> 12 with
       | 0 -> gather_cells fr cells top mask (0 - from) false
       | _ -> gather_cells fr cells top mask 0 true);
     (
@@ -417,7 +417,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
   | fr top mask r sub -> (
     let own := u64 r | (u64 sub << 32);
     let from := near_from mask;
-    let near := mask >> (u64 from & 63);
+    let near := mask >> (from & 63);
     let lo := top - from - 12;
     match true with
       | _ when (near < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (

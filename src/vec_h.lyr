@@ -47,9 +47,9 @@ let collect_max_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> u32 -> (u32
     let dw := di >> 1;
     match true with
       | _ when (sw < vec.len w) ∧ (dw < vec.len w) -> (
-        let v64 := (w[sw] >> ((u64 (si & 1) << 5) & 63)) & 0xffffffff;
+        let v64 := (w[sw] >> (((si & 1) << 5) & 63)) & 0xffffffff;
         let v32 := u32 (v64 & 0xffffffff);
-        let ds := (u64 (di & 1) << 5) & 63;
+        let ds := ((di & 1) << 5) & 63;
         w[dw] := (w[dw] & ~(u64 0xffffffff << ds)) | (v64 << ds);
         let best2 := match best < v32 with | true -> v32 | false -> best;
         collect_max_words w (mask & (mask - 1)) sb_u32 db_u32 (k + 1) best2
@@ -121,8 +121,8 @@ let spread_direct_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> u32 / sta
     let dw := di >> 1;
     match true with
       | _ when (sw < vec.len w) ∧ (dw < vec.len w) -> (
-        let v64 := (w[sw] >> ((u64 (si & 1) << 5) & 63)) & 0xffffffff;
-        let ds := (u64 (di & 1) << 5) & 63;
+        let v64 := (w[sw] >> (((si & 1) << 5) & 63)) & 0xffffffff;
+        let ds := ((di & 1) << 5) & 63;
         w[dw] := (w[dw] & ~(u64 0xffffffff << ds)) | (v64 << ds);
         spread_direct_words w (mask & (mask - 1)) sb_u32 db_u32 (k + 1)
       )
@@ -272,7 +272,7 @@ let {pub} vec_near : mut ram -> u64 -> bool :=
     | true -> true
     | false -> (
       let z := ctz64 mask;
-      decide_bool (((mask >> (u64 z & 63)) >> 12) = 0)
+      decide_bool (((mask >> (z & 63)) >> 12) = 0)
     )
 
 let collect_key_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> () / state, diverge :=
@@ -285,8 +285,8 @@ let collect_key_words : mut (vec u64) -> u64 -> u32 -> u32 -> u32 -> () / state,
     let dw := di >> 1;
     match true with
       | _ when (sw < vec.len w) ∧ (dw < vec.len w) -> (
-        let v := (w[sw] >> ((u64 (si & 1) << 5) & 63)) & 0xffffffff;
-        let ds := (u64 (di & 1) << 5) & 63;
+        let v := (w[sw] >> (((si & 1) << 5) & 63)) & 0xffffffff;
+        let ds := ((di & 1) << 5) & 63;
         w[dw] := (w[dw] & ~(u64 0xffffffff << ds)) | (v << ds);
         collect_key_words w (mask & (mask - 1)) sb_u32 db_u32 (k + 1)
       )

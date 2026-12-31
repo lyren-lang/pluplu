@@ -608,11 +608,11 @@ let nat_translation_add : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> b
                   | true -> (
                     let n := fk_nat_u64 m self k;
                     let all : u64 := 0xffffffffffffffff;
-                    match (all >> u64 (depth & 63)) < n with
+                    match (all >> (depth & 63)) < n with
                       | true -> false
                       | false -> (
                         let n2 := fk_nat_u64 m self k;
-                        let lit_ := fk_mk_nat m self (n2 << u64 (depth & 63));
+                        let lit_ := fk_mk_nat m self (n2 << (depth & 63));
                         let h := fk_head m self v;
                         let r := fk_mk_app2 m self h a lit_;
                         st32 m out_ r;
@@ -1109,7 +1109,7 @@ let dropping_second_call : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc, s
 // (fast_whnf.cpp:340-347); fa is fn.a
 let dropping_second_follow : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m k f fa -> (
-    let bit := u64 1 << u64 ((fa - 2) & 63);
+    let bit := u64 1 << ((fa - 2) & 63);
     let row := fast_whnf_val_a m k f;
     let mask := fk_reads m k row;
     match decide_bool (mask & bit = 0) with
@@ -2263,12 +2263,12 @@ let fk_read_field_need :
     match i < lets with
       | false -> need
       | true -> (
-        let need_ := match decide_bool (((need >> (u64 i & 63)) & 1) = 1) with
+        let need_ := match decide_bool (((need >> (i & 63)) & 1) = 1) with
           | false -> need
           | true -> (
             let row := ld32 m (lr + u64 i * 4);
             let rd := fk_reads m self row;
-            (need | ((rd << (u64 (i + 1) & 63)) & all_))
+            (need | ((rd << ((i + 1) & 63)) & all_))
           );
         fk_read_field_need m self lr (i + 1) lets all_ need_
       )
@@ -2282,7 +2282,7 @@ let fk_read_field_fill :
       | 0 -> (t, cx)
       | _ -> (
         let j := i - 1;
-        let x := match decide_bool (((need >> (u64 j & 63)) & 1) = 1) with
+        let x := match decide_bool (((need >> (j & 63)) & 1) = 1) with
           | true -> (
             let row := ld32 m (lr + u64 j * 4);
             fk_value m self row t cx
@@ -2303,7 +2303,7 @@ let fk_read_field_lets :
     let value_ := ld32 m (d + decl_value);
     let row := fk_read_field_skip m value_ 0 n;
     fk_read_field_rows m lr row lets;
-    let all_ := (u64 1 << (u64 lets & 63)) - 1;
+    let all_ := (u64 1 << (lets & 63)) - 1;
     let rd := fk_reads m self frow;
     let need := fk_read_field_need m self lr 0 lets all_ (rd & all_);
     let save := m.fk_fsp_v;

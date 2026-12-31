@@ -417,7 +417,7 @@ let read_const_info_proofs :
           | false -> (t, proofs)
           | true -> (
             let (_, dom, b) := row_get_wab m t;
-            let is_proof := match (i < ci_args) ∧ (((unread >> (u64 i & 63)) & 1) < 1) with
+            let is_proof := match (i < ci_args) ∧ (((unread >> (i & 63)) & 1) < 1) with
               | false -> false
               | true -> (
                 let cl := type_class m dom ctx;
@@ -426,10 +426,10 @@ let read_const_info_proofs :
             let proofs_ := match is_proof with
               | false -> proofs
               | true -> (
-                let below := unread & ((u64 1 << (u64 i & 63)) - 1);
+                let below := unread & ((u64 1 << (i & 63)) - 1);
                 let same := read_const_info_same m dom i below true;
                 match same with
-                  | true -> (proofs | (u64 1 << (u64 i & 63)))
+                  | true -> (proofs | (u64 1 << (i & 63)))
                   | false -> proofs
               );
             let k := ld32 m (ctx + context_n);

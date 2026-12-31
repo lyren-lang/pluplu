@@ -346,30 +346,20 @@ let st64_slow : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail
       | _ -> fail_wd_unit i
   )
 
-let st32_slow : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m a v vp -> (
+// Where the bytes at off begin in their word, in bits: a count below 64.
+let bit_at : u64 -> u32 :=
+  | off -> (u32 (off & 7) << 3) & 63
+
+// The first store to a page of addresses, of v under the mask low (st8, st32).
+let store_first : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m off v low vp -> (
     let page := map_get m vp;
-    let i := page + u32 (((a - 64) >> 3) & 8191);
+    let i := page + u32 ((off >> 3) & 8191);
     match true with
       | _ when i < vec.len m.w -> (
+        let s := bit_at off & 63;
         let was := m.w[i];
-        match a & 4 with
-          | 0 -> (m.w[i] := (was & 0xffffffff00000000) | u64 v;)
-          | _ -> (m.w[i] := (was & 0x00000000ffffffff) | (u64 v << 32);)
-      )
-      | _ -> fail_wd_unit i
-  )
-
-
-let st8_slow : mut ram -> u64 -> u8 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m a v vp -> (
-    let page := map_get m vp;
-    let i := page + u32 (((a - 64) >> 3) & 8191);
-    match true with
-      | _ when i < vec.len m.w -> (
-        let s := (a & 7) << 3;
-        let was := m.w[i];
-        m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
+        m.w[i] := (was & ~(low << s)) | (v << s);
       )
       | _ -> fail_wd_unit i
   )
@@ -398,7 +388,7 @@ let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
         let page := m.pt[vp];
         let i := page + u32 ((off >> 3) & 8191);
         match true with
-          | _ when i < vec.len m.w -> u32 ((m.w[i] >> ((off & 4) << 3)) & 0xffffffff)
+          | _ when i < vec.len m.w -> u32 ((m.w[i] >> (bit_at off & 63)) & 0xffffffff)
           | _ -> fail_wd32 i
       )
       | _ -> fail_ld32 a
@@ -420,7 +410,7 @@ let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
         let page := m.pt[vp];
         let i := page + u32 ((off >> 3) & 8191);
         match true with
-          | _ when i < vec.len m.w -> u8 ((m.w[i] >> ((off & 7) << 3)) & 0xff)
+          | _ when i < vec.len m.w -> u8 ((m.w[i] >> (bit_at off & 63)) & 0xff)
           | _ -> fail_wd8 i
       )
       | _ -> fail_ld8 a
@@ -453,12 +443,12 @@ let {pub} st32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escap
       | true when vp < vec.len m.pt -> (
         let page := m.pt[vp];
         match page with
-          | 0 -> st32_slow m a v vp
+          | 0 -> store_first m off (u64 v) 0xffffffff vp
           | _ -> (
             let i := page + u32 ((off >> 3) & 8191);
             match true with
               | _ when i < vec.len m.w -> (
-                let s := (off & 4) << 3;
+                let s := bit_at off & 63;
                 let was := m.w[i];
                 m.w[i] := (was & ~(u64 0xffffffff << s)) | (u64 v << s);
               )
@@ -482,12 +472,12 @@ let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape 
       | true when vp < vec.len m.pt -> (
         let page := m.pt[vp];
         match page with
-          | 0 -> st8_slow m a v vp
+          | 0 -> store_first m off (u64 v) 0xff vp
           | _ -> (
             let i := page + u32 ((off >> 3) & 8191);
             match true with
               | _ when i < vec.len m.w -> (
-                let s := (off & 7) << 3;
+                let s := bit_at off & 63;
                 let was := m.w[i];
                 m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
               )
@@ -524,7 +514,7 @@ let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
         let page := m.pt[vp];
         let i := page + u32 ((off >> 3) & 8191);
         match true with
-          | _ when i < vec.len m.w -> (match (m.w[i] >> ((off & 7) << 3)) & 0xff with
+          | _ when i < vec.len m.w -> (match (m.w[i] >> (bit_at off & 63)) & 0xff with
             | 0 -> false
             | _ -> true)
           | _ -> fail_wd_bool i
@@ -543,12 +533,12 @@ let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escap
       | true when vp < vec.len m.pt -> (
         let page := m.pt[vp];
         match page with
-          | 0 -> st8_slow m a v vp
+          | 0 -> store_first m off (u64 v) 0xff vp
           | _ -> (
             let i := page + u32 ((off >> 3) & 8191);
             match true with
               | _ when i < vec.len m.w -> (
-                let s := (off & 7) << 3;
+                let s := bit_at off & 63;
                 let was := m.w[i];
                 m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
               )
@@ -587,7 +577,7 @@ let cmp_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
 let ld_part : mut ram -> u64 -> u64 -> u64 / fail escape :=
   | m s k -> (
     let at := s & 7;
-    let sh := at << 3;
+    let sh := u32 (at & 7) << 3;
     let lo := ld64 m (s - at) >> (sh & 63);
     match at + k ≤ 8 with
       | true -> lo
@@ -603,8 +593,8 @@ let st_part : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail e
     | 8 -> st64 m d x
     | _ -> (
       let at := d & 7;
-      let sh := at << 3;
-      let mask := u64 0xffffffffffffffff >> ((64 - (k << 3)) & 63);
+      let sh := u32 (at & 7) << 3;
+      let mask := u64 0xffffffffffffffff >> ((64 - (u32 (k & 7) << 3)) & 63);
       let was := ld64 m (d - at);
       let part := mask << (sh & 63);
       st64 m (d - at) (was ^ ((was ^ (x << (sh & 63))) & part))
@@ -1300,10 +1290,10 @@ let {pub} i64_of_u64 : u64 -> i64 / fail escape :=
 // Shifts by k mod 64. One place proves the count: a unit of the checker holds
 // a limited number of proofs.
 let {pub} shl64 : u64 -> u64 -> u64 :=
-  | x k -> x << (k & 63)
+  | x k -> x << (u32 (k & 63) & 63)
 
 let {pub} shr64 : u64 -> u64 -> u64 :=
-  | x k -> x >> (k & 63)
+  | x k -> x >> (u32 (k & 63) & 63)
 
 let {pub} ctz64 : u64 -> u32 :=
   | x -> u64.trailing_zeros x
