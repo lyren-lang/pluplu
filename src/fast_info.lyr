@@ -39,14 +39,14 @@ let {pub} context_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail esca
   | m self -> st32 m (self + context_n) 0
 
 // u32 tag_of(u32 row)  (fast_info.cpp:28)
-let {pub} tag_of : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} tag_of : mut ram -> u32 -> u32 :=
   | m row -> (
     let w := row_get_w m row;
     node_tag m w
   )
 
 // u32 strip(u32 row)  (fast_info.cpp:30)
-let {pub} fast_info_strip : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fast_info_strip : mut ram -> u32 -> u32 / diverge :=
   | m row -> (
     let (w, a) := row_get_wa m row;
     match decide_bool ((w & 15) = t_mdata) with
@@ -188,7 +188,7 @@ let type_class_binders : mut ram -> u32 -> u64 -> (bool, u32) / alloc, state, di
   )
 
 // the loop down the applications  (fast_info.cpp:94-97)
-let type_class_apps : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let type_class_apps : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m row k -> (
     let (w, a) := row_get_wa m row;
     match decide_bool ((w & 15) = t_app) with
@@ -346,7 +346,7 @@ let {pub} may_read : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail
   )
 
 // the lambdas of the body  (fast_info.cpp:145-148)
-let read_const_info_lams : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let read_const_info_lams : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m body arity -> (
     match arity < ci_args with
       | false -> (body, arity)

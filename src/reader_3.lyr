@@ -1518,7 +1518,7 @@ let {pub} read_export : mut ram -> u64 -> i32 -> bool -> u64 -> i32 / clock, fs.
 // For tests.
 
 // auto word = [&](u64 x) { ... };   h is given and taken
-let digest_word : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let digest_word : mut ram -> u64 -> u64 -> u64 :=
   | _ h x -> (
     let k := (h ^ x) * 0x9e3779b97f4a7c15;
     k ^ (k >> 32)
@@ -1627,7 +1627,7 @@ let digest_levels : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail e
   )
 
 // default: of the switch
-let digest_parts : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let digest_parts : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 :=
   | m h a b c tag -> (
     let h1 := digest_word m h (u64 a);
     let h2 := digest_word m h1 (u64 b);

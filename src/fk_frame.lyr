@@ -70,7 +70,7 @@ let {pub} fkf_alloc : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape
     t
   )
 
-let {pub} fkf_get : mut ram -> u32 -> u32 -> u32 / diverge :=
+let {pub} fkf_get : mut ram -> u32 -> u32 -> u32 :=
   | m top a -> match a < top with
     | false -> 0
     | true -> (
@@ -80,7 +80,7 @@ let {pub} fkf_get : mut ram -> u32 -> u32 -> u32 / diverge :=
         | _ -> 0
     )
 
-let {pub} fkf_set : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
+let {pub} fkf_set : mut ram -> u32 -> u32 -> u32 -> () / state :=
   | m top a v -> match a < top with
     | false -> ()
     | true -> (
@@ -91,7 +91,7 @@ let {pub} fkf_set : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
     )
 
 // Write v into pre-reserved slot m.fk_frame[t] and return t + 1 (new top where bvar 0 = v).
-let {pub} fkf_push : mut ram -> u32 -> u32 -> u32 / state, diverge :=
+let {pub} fkf_push : mut ram -> u32 -> u32 -> u32 / state :=
   | m t v -> (
     (match true with
       | _ when t < vec.len m.fk_frame -> (m.fk_frame[t] := v;)

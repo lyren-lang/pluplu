@@ -59,7 +59,7 @@ let {pub} expect_large_file : mut ram -> () / alloc, state, diverge, fail escape
       | _ -> ()
   )
 
-let buddy_skip : mut ram -> u64 -> bool -> u64 / alloc, state, diverge, fail escape :=
+let buddy_skip : mut ram -> u64 -> bool -> u64 / diverge, fail escape :=
   | m p spaces -> (
     let c := ld8 m p;
     match spaces with
@@ -68,12 +68,12 @@ let buddy_skip : mut ram -> u64 -> bool -> u64 / alloc, state, diverge, fail esc
       | _ -> p
   )
 
-let buddy_digits : mut ram -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+let buddy_digits : mut ram -> u64 -> u64 -> (u64, u64) / diverge, fail escape :=
   | m p k -> match ld8 m p with
     | c when (47 < c) ∧ (c < 58) -> buddy_digits m (p + 1) (k * 10 + u64 (c - 48))
     | _ -> (p, k)
 
-let buddy_orders : mut ram -> u64 -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+let buddy_orders : mut ram -> u64 -> u64 -> u64 -> (u64, u64) / diverge, fail escape :=
   | m p order sum -> (
     let begin_ := buddy_skip m p true;
     let (end_, k) := buddy_digits m begin_ 0;
@@ -120,14 +120,14 @@ let {pub} large_pages_ready : mut ram -> i64 / fs.read, alloc, state, diverge, f
   )
 
 // u64 number_after(const char* text, const char* key)  (base.cpp:177)
-let {pub} number_after : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} number_after : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m text key -> (
     let klen := strlen m key;
     number_after_line m text key klen
   )
 
 // at the start of a line
-let number_after_line : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let number_after_line : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p key klen -> (
     let c := ld8 m p;
     match c with
@@ -140,7 +140,7 @@ let number_after_line : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, dive
       )
   )
 
-let number_after_blanks : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let number_after_blanks : mut ram -> u64 -> u64 / diverge, fail escape :=
   | m p -> (
     let c := ld8 m p;
     match c with
@@ -150,7 +150,7 @@ let number_after_blanks : mut ram -> u64 -> u64 / alloc, state, diverge, fail es
       | _ -> number_after_digits m p 0
   )
 
-let number_after_digits : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let number_after_digits : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p v -> (
     let c := ld8 m p;
     match (47 < c) ∧ (c < 58) with
@@ -159,7 +159,7 @@ let number_after_digits : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, 
   )
 
 // to the next line
-let number_after_skip : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let number_after_skip : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p key klen -> (
     let c := ld8 m p;
     match c with
@@ -265,11 +265,11 @@ let {pub} large_pages_to_spare : mut ram -> u64 -> u64 / fs.read, alloc, state, 
     )
 
 // size_t page_size()  (base.cpp:235)
-let {pub} page_size : mut ram -> u64 / alloc, state, diverge, fail escape :=
+let {pub} page_size : mut ram -> u64 :=
   | _ -> 4096
 
 // size_t whole_pages(size_t bytes)  (base.cpp:239)
-let {pub} whole_pages : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} whole_pages : mut ram -> u64 -> u64 :=
   | _ bytes -> (bytes + 4095) & 0xfffffffffffff000
 
 // void* reserve_pages(size_t bytes, bool large)  (base.cpp:243)
@@ -494,7 +494,7 @@ let hash2_v : u64 -> u64 -> u64 :=
   | a b -> mix64_v (a * 0x9e3779b97f4a7c15 + b + 0x7f4a7c159e3779b9)
 
 // u64 mul_fold(u64 a, u64 b)  (base.cpp:425)
-let {pub} mul_fold : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} mul_fold : mut ram -> u64 -> u64 -> u64 :=
   | _ a b -> mul_fold_v a b
 
 let hash_bytes_words_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 / diverge :=
@@ -527,7 +527,7 @@ let hash_bytes_wide_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 -> u64 ->
   | _ _ _ a b c d -> hash2_v (hash2_v a b) (hash2_v c d)
 
 // u64 hash_bytes(const u8* p, size_t n, u64 seed)  (base.cpp:429)
-let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p n seed -> (
     let h := seed ^ (n * 0x9e3779b97f4a7c15);
     let wlen := u64 (vec.len m.w);
@@ -544,7 +544,7 @@ let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diver
 
 // the do-while over 64 bytes, then the rest
 let hash_bytes_wide :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p n a b c d -> (
     let x0 := load64 m p;
     let x1 := load64 m (p + 8);
@@ -569,7 +569,7 @@ let hash_bytes_wide :
   )
 
 // the loop over 8 bytes, then the last ones
-let hash_bytes_words : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let hash_bytes_words : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p n h -> match 8 ≤ n with
     | true -> (
       let x := load64 m p;
@@ -585,7 +585,7 @@ let hash_bytes_words : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diver
       | false -> mix64 m h
 
 // u64 t = 0; memcpy(&t, p, n) for n < 8
-let few_bytes : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let few_bytes : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p n i t -> match i < n with
     | false -> t
     | true -> (
@@ -730,7 +730,7 @@ let genmap_grow_from :
     )
 
 // while (t[j].gen == gen) j = (j + 1) & mask;  with gen = 1
-let genmap_free_slot : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let genmap_free_slot : mut ram -> u64 -> u32 -> u32 -> u32 / diverge, fail escape :=
   | m t mask j -> (
     let sgen := ld32 m (t + u64 j * genmapslot_sizeof + genmapslot_gen);
     match sgen with

@@ -117,36 +117,36 @@ let {pub} fast_tc_nat_size_in_bytes : mut ram -> u64 -> u64 / alloc, state, dive
   )
 
 // u64 pair_key(u32 a, u32 b)  (fast_tc.cpp:29)
-let {pub} fast_tc_pair_key : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} fast_tc_pair_key : mut ram -> u32 -> u32 -> u64 :=
   | _ a b -> match a < b with
     | true -> ((u64 a << 32) | u64 b)
     | false -> ((u64 b << 32) | u64 a)
 
 // at(v).a, at(v).b, at(v).w, at(v).ty, at(v).cod
-let fast_tc1_a : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc1_a : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 6
 
-let fast_tc1_b : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc1_b : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 7
 
-let fast_tc1_w : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc1_w : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 0
 
-let fast_tc1_ty : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc1_ty : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 1
 
-let fast_tc1_cod : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_tc1_cod : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 4
 
 // at(v).ty |= marks
-let fast_tc1_mark_ty : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let fast_tc1_mark_ty : mut ram -> u64 -> u32 -> u32 -> () / state :=
   | m _ v marks -> (
     let had := val_get_u32 m v 1;
     val_set_u32 m v 1 (had | marks)
   )
 
 // u32 row_tag(u32 row)  (fast_tc.cpp:32)
-let {pub} fast_tc_row_tag : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fast_tc_row_tag : mut ram -> u32 -> u32 :=
   | m row -> row_get_w m row & 15
 
 // V FK::ensure_sort(V t)  (fast_tc.cpp:37)
@@ -522,7 +522,7 @@ let {pub} fk_infer_lit : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
   )
 
 // do { row = G.nodes[row].b; k++; } while (k < i && row_tag(row) == want);
-let fast_tc1_count_binders_from : mut ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let fast_tc1_count_binders_from : mut ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
   | m row k i want -> match k < i with
     | false -> (row, k)
     | true -> (
@@ -532,7 +532,7 @@ let fast_tc1_count_binders_from : mut ram -> u32 -> u32 -> u32 -> u32 -> (u32, u
         | false -> (row, k)
     )
 
-let fast_tc1_count_binders : mut ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let fast_tc1_count_binders : mut ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
   | m row k i want -> (
     let row2 := row_get_b m row;
     fast_tc1_count_binders_from m row2 (k + 1) i want
@@ -1150,7 +1150,7 @@ let fast_tc1_show : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, d
     )
 
 // if (!(A & ~x & OPEN)) at(x).ty = (at(x).ty & ~(ID_MASK | TY_CHECKED)) | A | TY_CHECKED;
-let fast_tc1_note_type : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let fast_tc1_note_type : mut ram -> u64 -> u32 -> u32 -> () / state :=
   | m _ x ar -> match decide_bool ((ar & ~x & open_) = 0) with
     | false -> ()
     | true -> (
@@ -1414,11 +1414,11 @@ let fast_tc1_spine_count_s : ref (slice u32) -> u32 -> u32 -> (u32, u32) / diver
       | _ -> (n, fn)
   )
 
-let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m n fn -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
 
 // for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
-let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m ar r k n -> match k < n with
     | false -> ()
     | true -> (
@@ -1428,7 +1428,7 @@ let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / alloc, stat
     )
 
 // CHK && n == 1 && row_tag(fn) == T_LAM && (node_sup(G.nodes[fn].w) & SUP_OVF)  (fast_tc.cpp:501)
-let fast_tc1_is_redex : mut ram -> bool -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fast_tc1_is_redex : mut ram -> bool -> u32 -> u32 -> bool :=
   | m chk n fn -> match chk with
     | false -> false
     | true -> (
@@ -1437,7 +1437,7 @@ let fast_tc1_is_redex : mut ram -> bool -> u32 -> u32 -> bool / alloc, state, di
         | true -> fast_tc1_is_wide_lam m fn
     )
 
-let fast_tc1_is_wide_lam : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fast_tc1_is_wide_lam : mut ram -> u32 -> bool :=
   | m fn -> (
     let w := row_get_w m fn;
     match decide_bool ((w & 15) = t_lam) with

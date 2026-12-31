@@ -128,11 +128,11 @@ let {pub} hash3 : mut ram -> u64 -> u64 -> u64 -> u64 :=
   )
 
 // u64 load64(void* p)  (base.h:226)
-let {pub} load64 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} load64 : mut ram -> u64 -> u64 / fail escape :=
   | m p -> ld64u m p
 
 // u32 load32(void* p)  (base.h:227)
-let {pub} load32 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} load32 : mut ram -> u64 -> u32 / fail escape :=
   | m p -> ld32u m p
 
 // Map64 (base.h:231-266). Zero is the empty key.
@@ -150,7 +150,7 @@ let {pub} map64_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape
   )
 
 // Linear probing in slot and get. Return the matching or first empty slot.
-let {pub} map64_probe : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} map64_probe : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 / diverge, fail escape :=
   | m t mask k i -> (
     let s := t + u64 i * map64slot_sizeof;
     let key := ld64 m (s + map64slot_k);
@@ -200,7 +200,7 @@ let {pub} map64_slot : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diver
   )
 
 // u32 Map64::get(u64 k, u32 dflt) (base.h:255)
-let {pub} map64_get : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} map64_get : mut ram -> u64 -> u64 -> u32 -> u32 / diverge, fail escape :=
   | m self k dflt -> (
     let s := vec.view m.w;
     let si := ((self - 64) >> 3) + 8192;
@@ -299,7 +299,7 @@ let genmap_find_near : ref (slice u64) -> u64 -> u32 -> u32 -> u32 -> u64 -> u32
   )
 
 // u32* GenMap::find(u64 k)  (base.h:291)
-let {pub} genmap_find : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} genmap_find : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m self k -> (
     let s := vec.view m.w;
     let si := ((self - 64) >> 3) + 8192;
@@ -344,7 +344,7 @@ let {pub} genmap_find : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fa
   )
 
 // the loop of find, from slot i
-let genmap_find_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let genmap_find_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 / diverge, fail escape :=
   | m t mask gen k i -> (
     let s := t + u64 i * genmapslot_sizeof;
     let (sk, sgen) := ld64x2 m s;
@@ -543,7 +543,7 @@ let {pub} genmap_put : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverg
   )
 
 // bool GenMap::has(u64 k)  (base.h:320)
-let {pub} genmap_has : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} genmap_has : mut ram -> u64 -> u64 -> bool / diverge, fail escape :=
   | m self k -> (
     let p := genmap_find m self k;
     match p with
@@ -577,14 +577,14 @@ let {pub} idtable_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail esca
 //           id is NONE     -> absent, and i is the `where` for idtable_add
 //           (id is equal)  -> found
 //           otherwise      -> i = idtable_next m t i, again
-let {pub} idtable_first : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} idtable_first : mut ram -> u64 -> u64 -> u32 / fail escape :=
   | m self h -> (
     let mask := ld32 m (self + idtable_mask);
     u32 (h & 0xffffffff) & mask
   )
 
 // The id in slot i, or NONE (0xFFFFFFFF) when the slot is free.
-let {pub} idtable_peek : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} idtable_peek : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self i -> (
     let t := ld64 m (self + idtable_t);
     let gen := ld32 m (self + idtable_gen);
@@ -594,7 +594,7 @@ let {pub} idtable_peek : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
       | true -> u32 (sv >> 32)
   )
 
-let {pub} idtable_next : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} idtable_next : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self i -> (
     let mask := ld32 m (self + idtable_mask);
     (i + 1) & mask
@@ -643,11 +643,11 @@ let {pub} idtable_regrow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
     st32 m (self + idtable_gen) 1
   )
 
-let {pub} idtable_old_cap : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} idtable_old_cap : mut ram -> u64 -> u32 / fail escape :=
   | m old -> ld32 m (old + 8)
 
 // The id that was in slot i, or NONE.
-let {pub} idtable_old : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} idtable_old : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m old i -> (
     let was := ld64 m old;
     let g := ld32 m (old + 12);
@@ -711,13 +711,13 @@ let {pub} vec_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :
     xfree m d
   )
 
-let {pub} vec_len : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} vec_len : mut ram -> u64 -> u32 / fail escape :=
   | m v -> ld32 m (v + vec_n)
 
-let {pub} vec_data : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_data : mut ram -> u64 -> u64 / fail escape :=
   | m v -> ld64 m (v + vec_d)
 
-let {pub} vec_empty : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} vec_empty : mut ram -> u64 -> bool / fail escape :=
   | m v -> (
     let n := vec_len m v;
     decide_bool (n = 0)
@@ -912,13 +912,13 @@ let {pub} vec_push8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail e
   )
 
 // &v[i]
-let {pub} vec_at : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_at : mut ram -> u64 -> u64 -> u32 -> u64 / fail escape :=
   | m v esize i -> (
     let d := vec_data m v;
     d + u64 i * esize
   )
 
-let {pub} vec_get32 : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} vec_get32 : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m v i -> (
     let d := ld64 m (v + vec_d);
     ld32 m (d + u64 i * 4)
@@ -930,7 +930,7 @@ let {pub} vec_set32 : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge
     st32 m (d + u64 i * 4) x
   )
 
-let {pub} vec_get64 : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_get64 : mut ram -> u64 -> u32 -> u64 / fail escape :=
   | m v i -> (
     let d := ld64 m (v + vec_d);
     ld64 m (d + u64 i * 8)
@@ -942,7 +942,7 @@ let {pub} vec_set64 : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge
     st64 m (d + u64 i * 8) x
   )
 
-let {pub} vec_get8 : mut ram -> u64 -> u32 -> u8 / alloc, state, diverge, fail escape :=
+let {pub} vec_get8 : mut ram -> u64 -> u32 -> u8 / fail escape :=
   | m v i -> (
     let d := ld64 m (v + vec_d);
     ld8 m (d + u64 i)
@@ -955,13 +955,13 @@ let {pub} vec_set8 : mut ram -> u64 -> u32 -> u8 -> () / alloc, state, diverge, 
   )
 
 // v.back()
-let {pub} vec_back32 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} vec_back32 : mut ram -> u64 -> u32 / fail escape :=
   | m v -> (
     let n := ld32 m (v + vec_n);
     vec_get32 m v (n - 1)
   )
 
-let {pub} vec_back64 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_back64 : mut ram -> u64 -> u64 / fail escape :=
   | m v -> (
     let n := ld32 m (v + vec_n);
     vec_get64 m v (n - 1)
@@ -991,7 +991,7 @@ let {pub} vec_pop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail e
   )
 
 // v.end()
-let {pub} vec_end : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_end : mut ram -> u64 -> u64 -> u64 / fail escape :=
   | m v esize -> (
     let n := ld32 m (v + vec_n);
     vec_at m v esize n

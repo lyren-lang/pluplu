@@ -51,11 +51,11 @@ let push_zeros64 : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail esca
       push_zeros64_loop xs tile[0..16] want
     )
 
-let meta_get : ref (vec u32) -> u32 -> u32 / diverge :=
+let meta_get : ref (vec u32) -> u32 -> u32 :=
   | meta idx when idx < vec.len meta -> meta[idx]
   | _ _ -> 0
 
-let meta_set : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
+let meta_set : mut (vec u32) -> u32 -> u32 -> () / state :=
   | meta idx v when idx < vec.len meta -> (meta[idx] := v;)
   | _ _ _ -> ()
 

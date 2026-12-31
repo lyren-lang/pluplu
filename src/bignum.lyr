@@ -83,7 +83,7 @@ let {pub} bn_copy : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail e
   )
 
 // Fast word helpers (used for cold page-boundary paths to keep solver budget compact)
-let bn_get_word : mut (vec u64) -> u32 -> u64 -> u64 :=
+let bn_get_word : ref (vec u64) -> u32 -> u64 -> u64 :=
   | w i def when i < vec.len w -> w[i]
   | _ _ def -> def
 
@@ -1097,7 +1097,7 @@ let {pub} lshift : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, di
     | _ -> bn_lshift_pages m r a n (s & 63) 0
 
 // Find offset of first nonzero word in w[ai..ai+cnt); returns cnt if all zero
-let bn_find_nz_word : mut (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
+let bn_find_nz_word : ref (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
   | w ai cnt k when (0 < cnt) ∧ (ai < vec.len w) -> (
     match w[ai] with
       | 0 -> bn_find_nz_word w (ai + 1) (cnt - 1) (k + 1)
@@ -1300,7 +1300,7 @@ let {pub} mul_shifts : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool
   )
 
 // page-direct nonzero_limbs
-let bn_nonzero_words : mut (vec u64) -> u32 -> u32 -> u64 -> u64 / diverge :=
+let bn_nonzero_words : ref (vec u64) -> u32 -> u32 -> u64 -> u64 / diverge :=
   | w ai cnt k when (0 < cnt) ∧ (ai < vec.len w) -> (
     let k2 := match w[ai] with
       | 0 -> k

@@ -653,7 +653,7 @@ let copy_words : mut (vec u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
   )
   | _ _ _ _ -> ()
 
-let cmp_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
+let cmp_words : ref (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
   | w ai bi k when (0 < k) ∧ (ai < vec.len w) ∧ (bi < vec.len w) -> (
     match decide_bool (w[ai] = w[bi]) with
       | true -> cmp_words w (ai + 1) (bi + 1) (k - 1)
@@ -1429,7 +1429,7 @@ let {pub} cstr : mut ram -> str -> u64 / alloc, state, diverge, fail escape :=
   )
 
 // strlen(p)
-let strlen_scan : mut (vec u64) -> u32 -> u32 -> u32 / diverge :=
+let strlen_scan : ref (vec u64) -> u32 -> u32 -> u32 / diverge :=
   | w i end_ when (i < end_) ∧ (i < vec.len w) -> (
     let x := w[i];
     let has0 := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
@@ -1529,7 +1529,7 @@ let memchr_bytes : mut ram -> u64 -> u8 -> u64 -> u64 / diverge, fail escape :=
       | false -> memchr_bytes m (p + 1) c (n - 1)
   )
 
-let memchr_scan : mut (vec u64) -> u32 -> u32 -> u64 -> u32 / diverge :=
+let memchr_scan : ref (vec u64) -> u32 -> u32 -> u64 -> u32 / diverge :=
   | w i end_ pat when (i < end_) ∧ (i < vec.len w) -> (
     let x := w[i] ^ pat;
     let has0 := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
@@ -1756,7 +1756,7 @@ let {pub} file_memchr : mut ram -> u64 -> u8 -> u64 -> u64 / diverge :=
       | true -> file_memchr_from m.t (u32 (off & 0xffffffff)) c (u32 (end64 & 0xffffffff))
   )
 
-let {pub} file_eq_bytes : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} file_eq_bytes : mut ram -> u64 -> u64 -> u64 -> bool / diverge, fail escape :=
   | _ _ _ 0 -> true
   | m off key n -> (
     let a := file_ld8 m off;

@@ -1076,7 +1076,7 @@ let cm_nat_op_apply : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u32 -> u32 ->
 
 // ---- Iota / project / constant helpers
 
-let cm_iota_skip_pi : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let cm_iota_skip_pi : mut ram -> u32 -> u32 / diverge :=
   | m ty -> (
     let (w, _, b) := row_get_wab m ty;
     match decide_bool ((w & 15) = t_pi) with

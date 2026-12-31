@@ -158,7 +158,7 @@ let {pub} vec_spread : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diver
         | _ -> spread_slow m mask src dst 0
   )
 
-let vec_hash_direct_rest : mut (vec u64) -> u32 -> u32 -> u64 -> u64 / diverge :=
+let vec_hash_direct_rest : ref (vec u64) -> u32 -> u32 -> u64 -> u64 / diverge :=
   | w qi cnt h when (0 < cnt) ∧ (qi < vec.len w) -> (
     let h2 := fast_mum (w[qi] ^ h) 0xA4093822299F31D0;
     vec_hash_direct_rest w (qi + 1) (cnt - 1) h2
@@ -173,7 +173,7 @@ let vec_hash_slow_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / diverge, f
   | _ _ _ _ h -> h
 
 // u32 vec::hash_words(u32 w, const u64* q, u32 k)  (vec.h:194)
-let {pub} vec_hash_words : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} vec_hash_words : mut ram -> u32 -> u64 -> u32 -> u32 / diverge, fail escape :=
   | m wv q k -> (
     let need := match k < 4 with | true -> u64 4 | false -> u64 k;
     let wlen := u64 (vec.len m.w);
@@ -210,7 +210,7 @@ let read4_w : ref (vec u64) -> u32 -> (u64, u64, u64, u64) / fail escape :=
   )
 
 // bool vec::same_words(void* r, const u64* q, u32 k)  (vec.h:214)
-let {pub} vec_same_words : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} vec_same_words : mut ram -> u64 -> u64 -> u32 -> bool / fail escape :=
   | m r q k -> (
     let wlen := u64 (vec.len m.w);
     let ri := ((r - 64) >> 3) + 8192;
@@ -331,7 +331,7 @@ let {pub} vec_near_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / allo
   | m mask src x y ret -> vec_far_key m mask src x y ret
 
 // u64 vec::place(const vec::Key* k)  (vec.h:400)
-let {pub} vec_place : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_place : mut ram -> u64 -> u64 / fail escape :=
   | m k -> (
     let wlen := u64 (vec.len m.w);
     let ki := ((k - 64) >> 3) + 8192;
@@ -367,7 +367,7 @@ let {pub} vec_place : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape
   )
 
 // bool vec::is_key(const u32* e, const vec::Key* k)  (vec.h:406)
-let {pub} vec_is_key : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} vec_is_key : mut ram -> u64 -> u64 -> bool / fail escape :=
   | m e k -> (
     let wlen := u64 (vec.len m.w);
     let ei := ((e - 64) >> 3) + 8192;
@@ -410,7 +410,7 @@ let {pub} vec_kept : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail e
   | m k ret -> memcpy m ret k 64
 
 // u64 vec::which(const u8* p, u8 t)  (vec.h:437)
-let {pub} vec_which : mut ram -> u64 -> u8 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} vec_which : mut ram -> u64 -> u8 -> u64 / fail escape :=
   | m p t -> (
     let one := u64 0x0101010101010101;
     let top := one << 7;

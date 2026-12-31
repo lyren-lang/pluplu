@@ -42,7 +42,7 @@ let {pub} prelude_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail esca
   )
 
 // bool Prelude::list_op(u32 name)  (prelude.h:53)
-let {pub} prelude_list_op : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} prelude_list_op : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self name -> match name with
     | 0xffffffff -> false
     | _ -> match decide_bool (self = gv_p) with
@@ -64,7 +64,7 @@ let {pub} prelude_list_op : mut ram -> u64 -> u32 -> bool / alloc, state, diverg
       )
 
 // u32 Prelude::list_arity(u32 name)  (prelude.h:57)
-let {pub} prelude_list_arity : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} prelude_list_arity : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self name -> match decide_bool (self = gv_p) with
     | true -> (
       match decide_bool (name = m.p_ids[1]) with
@@ -86,7 +86,7 @@ let {pub} prelude_list_arity : mut ram -> u64 -> u32 -> u32 / alloc, state, dive
     )
 
 // bool Prelude::op(u32 o)  (prelude.h:58)
-let {pub} prelude_op : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} prelude_op : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self o -> match decide_bool (self = gv_p) with
     | true -> decide_bool ((m.p_ids[0] >> (o & 31)) & 1 = 1)
     | false -> (let n := ld32 m (self + prelude_native); decide_bool ((n >> (o & 31)) & 1 = 1))

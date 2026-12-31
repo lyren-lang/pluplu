@@ -364,7 +364,7 @@ let {pub} fk_grow_tab : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
   )
 
 // size_t lines_between(u32 from, u32 to)  (fast_eval.cpp:131)
-let {pub} lines_between : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} lines_between : mut ram -> u32 -> u32 -> u64 :=
   | _ from to -> (
     let last := match from < to with
       | true -> to - 1
@@ -890,7 +890,7 @@ let {pub} native_op : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape
   )
 
 // u32 const_hash(u64 name_list)  (fast_eval.cpp:309)
-let {pub} const_hash : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} const_hash : mut ram -> u64 -> u32 :=
   | _ name_list -> fk_hash_key (key_of v_const 1 name_list 0 0 0)
 
 // Rehash small values in the native table with the same zero padding used
@@ -918,7 +918,7 @@ let {pub} fk_hash_of : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fai
   )
 
 // const_place(under(name, list)) = ConstSlot{under(name, list), id, 0};  (fast_eval.cpp:336, 359)
-let fk_mk_const_miss_keep : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let fk_mk_const_miss_keep : mut ram -> u64 -> u32 -> u32 -> u32 -> () / state :=
   | m _ name list id -> (
     let key := (u64 name << 32) | u64 list;
     fkc_cvc_set m key id
@@ -1234,7 +1234,7 @@ let fk_mk_app_value_long : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> 
 
 // the rest of mk_app_value once the runs are joined  (fast_eval.cpp:389-421)
 // Argument j of h applied to the n arguments and then to those of hv, 0 behind the last.
-let fk_mk_app_joined_arg : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
+let fk_mk_app_joined_arg : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | m args n hv total j -> match j < n with
     | true -> fkf_get m args j
     | false -> match j < total with
@@ -2658,7 +2658,7 @@ let {pub} fast_eval_fk_miss : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc
   | m self row top cx -> fk_eval_miss m self row top cx
 
 // u32 row_tag(u32 row)  (fast_eval.cpp:923)
-let {pub} fast_eval_row_tag : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} fast_eval_row_tag : mut ram -> u32 -> u32 :=
   | m row -> row_get_w m row & 15
 
 // the switch of eval_miss (fast_eval.cpp:929)

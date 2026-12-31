@@ -38,21 +38,21 @@ let bn_eq_words_tail : ref (slice u64) -> u32 -> u32 -> u32 -> bool / diverge :=
   | _ _ _ _ -> true
 
 // bool bn_is_zero(const BN* a)  (bignum.h:21)
-let {pub} bn_is_zero : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} bn_is_zero : mut ram -> u64 -> bool / fail escape :=
   | m a -> (
     let n := bn_h_n m a;
     decide_bool (n = 0)
   )
 
 // bool bn_fits_u64(const BN* a)  (bignum.h:22)
-let {pub} bn_fits_u64 : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} bn_fits_u64 : mut ram -> u64 -> bool / fail escape :=
   | m a -> (
     let n := bn_h_n m a;
     n ≤ 1
   )
 
 // u64 bn_low(const BN* a)  (bignum.h:23)
-let {pub} bn_low : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} bn_low : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
     let wi := ((a - 64) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
@@ -71,7 +71,7 @@ let {pub} bn_low : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   )
 
 // bool bn_eq(const BN* a, const BN* b)  (bignum.h:25)
-let {pub} bn_eq : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+let {pub} bn_eq : mut ram -> u64 -> u64 -> bool / diverge, fail escape :=
   | m a b -> (
     match decide_bool (a = b) with
       | true -> true
@@ -98,7 +98,7 @@ let {pub} bn_eq : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail es
   )
 
 // size_t bn_bytes(const BN* a)  (bignum.h:29)
-let {pub} bn_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} bn_bytes : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
     let n := bn_h_n m a;
     u64 n * 8

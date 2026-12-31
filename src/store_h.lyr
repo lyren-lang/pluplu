@@ -40,7 +40,7 @@ let nodes_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail e
 let {pub} rows_reset_native : mut ram -> () / state :=
   | m -> vec.truncate 0 m.nodes
 
-let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+let {pub} rows_reserve_native : mut ram -> u32 -> () / state :=
   | m _ -> vec.truncate 0 m.nodes
 
 let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
@@ -220,7 +220,7 @@ let {pub} node_sup : mut ram -> u32 -> u32 :=
   | _ w -> w >> (sup_shift & 31)
 
 // u64 node_u64<Row>(const Row* n)  (store.h:72)
-let {pub} node_u64 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} node_u64 : mut ram -> u64 -> u64 / fail escape :=
   | m n -> (
     let a := ld32 m (n + node_a);
     let b := ld32 m (n + node_b);
@@ -228,11 +228,11 @@ let {pub} node_u64 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape 
   )
 
 // void* node_ptr<Row>(const Row* n)  (store.h:73)
-let {pub} node_ptr : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} node_ptr : mut ram -> u64 -> u64 / fail escape :=
   | m n -> node_u64 m n
 
 // const u32* const_levels<Row>(const Row* n)  (store.h:75)
-let {pub} const_levels : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} const_levels : mut ram -> u64 -> u64 / fail escape :=
   | m n -> (
     let b := ld32 m (n + node_b);
     let c := ld32 m (n + node_c);
@@ -240,28 +240,28 @@ let {pub} const_levels : mut ram -> u64 -> u64 / alloc, state, diverge, fail esc
   )
 
 // u32 binder_name<Row>(const Row* n)  (store.h:78)
-let {pub} binder_name : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} binder_name : mut ram -> u64 -> u32 / fail escape :=
   | m n -> (
     let c := ld32 m (n + node_c);
     c & 0x3FFFFFFF
   )
 
 // u32 binder_info<Row>(const Row* n)  (store.h:79)
-let {pub} binder_info : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} binder_info : mut ram -> u64 -> u32 / fail escape :=
   | m n -> (
     let c := ld32 m (n + node_c);
     c >> 30
   )
 
 // u32 name_kind(const NameEnt* e)  (store.h:94)
-let {pub} name_kind : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} name_kind : mut ram -> u64 -> u32 / fail escape :=
   | m e -> (
     let x := ld32 m (e + nameent_len_kind);
     x >> 30
   )
 
 // u32 name_len(const NameEnt* e)  (store.h:95)
-let {pub} name_len : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} name_len : mut ram -> u64 -> u32 / fail escape :=
   | m e -> (
     let x := ld32 m (e + nameent_len_kind);
     x & 0x3FFFFFFF
@@ -316,7 +316,7 @@ let {pub} row_number : mut ram -> u32 -> u32 :=
   | _ row -> div row 3
 
 // Row* Rows::operator[](size_t row)  (store.h:188)
-let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / fail escape :=
   | m self row -> ld64 m (self + rows_p) + 8 * row
 
 // void Rows::fetch(size_t row)  (store.h:193)
@@ -324,7 +324,7 @@ let {pub} rows_fetch : mut ram -> u64 -> u64 -> () :=
   | _ _ _ -> ()
 
 // u32 Store::decl_at(u32 name)  (store.h:219)
-let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self name -> (
     let decl_of_name := ld64 m (self + store_decl_of_name);
     ld32 m (decl_of_name + u64 name * 4)
@@ -337,7 +337,7 @@ let {pub} if_flag : mut ram -> u32 -> u32 -> u32 -> u32 :=
     | _ -> x
 
 // u32 first_copy(u32 row, const Row* n)  (store.h:288)
-let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / fail escape :=
   | m row n -> (
     let rep := ld32 m (n + row_rep);   // in a row that is no copy the reader may be writing it
     let w := ld32 m (n + row_w);
@@ -347,7 +347,7 @@ let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, f
   )
 
 // u32 first_copy(u32 row)  (store.h:294)
-let {pub} first_copy_1 : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} first_copy_1 : mut ram -> u32 -> u32 :=
   | m row -> row_first_copy m row
 
 // Called once by main before anything else of store.h is used: the constructors of its

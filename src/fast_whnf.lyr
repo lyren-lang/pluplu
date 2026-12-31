@@ -248,11 +248,11 @@ let {pub} fk_byte_array_lit_data : mut ram -> u64 -> u32 -> u32 / alloc, state, 
   )
 
 // node_tag(G.nodes[t].w)
-let fast_whnf_row_tag : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_whnf_row_tag : mut ram -> u32 -> u32 :=
   | m t -> row_get_w m t & 15
 
 // for (u64 i = 0; i < major_idx; i++) past the binders; gives (ok, t)  (fast_whnf.cpp:80-86)
-let major_induct_skip : mut ram -> u32 -> u64 -> u64 -> (bool, u32) / alloc, state, diverge, fail escape :=
+let major_induct_skip : mut ram -> u32 -> u64 -> u64 -> (bool, u32) / diverge :=
   | m t i major_idx -> match i < major_idx with
     | false -> (true, t)
     | true -> (
@@ -263,7 +263,7 @@ let major_induct_skip : mut ram -> u32 -> u64 -> u64 -> (bool, u32) / alloc, sta
     )
 
 // while (node_tag(G.nodes[h].w) == T_APP) h = G.nodes[h].a;  (fast_whnf.cpp:89)
-let major_induct_head : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let major_induct_head : mut ram -> u32 -> u32 / diverge :=
   | m h -> (
     let (w, a) := row_get_wa m h;
     match decide_bool ((w & 15) = t_app) with
@@ -282,7 +282,7 @@ let fast_whnf_major_idx : mut ram -> u64 -> u64 / alloc, state, diverge, fail es
   )
 
 // the lines behind `if (ok && node_tag(G.nodes[t].w) == T_PI)`  (fast_whnf.cpp:88-90)
-let major_induct_of : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let major_induct_of : mut ram -> u32 -> u32 / diverge :=
   | m t -> (
     let a := row_get_a m t;
     let h := major_induct_head m a;
@@ -325,11 +325,11 @@ let fast_whnf_ctors : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape
   )
 
 // at(v).b
-let fast_whnf_val_b : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_whnf_val_b : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 7
 
 // at(v).a
-let fast_whnf_val_a : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fast_whnf_val_a : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 6
 
 // fk_mk_app(head, rest(src) + off, count) via frame stack
@@ -1600,7 +1600,7 @@ let {pub} fk_whnf_core_miss : mut ram -> u64 -> u32 -> bool -> u32 / alloc, stat
   )
 
 // while (node_tag(G.nodes[row].w) == T_LAM)  (fast_whnf.cpp:451-454); gives (row, n)
-let find_field_fn_lams : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let find_field_fn_lams : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m row n -> (
     let (w, _, b) := row_get_wab m row;
     match decide_bool ((w & 15) = t_lam) with
@@ -2019,7 +2019,7 @@ let reduce_nat_op_get : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, sta
   )
 
 // tag(a) != V_NAT || nat_small(a)  (fast_whnf.cpp:566-567)
-let reduce_nat_op_is_small : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let reduce_nat_op_is_small : mut ram -> u64 -> u32 -> bool :=
   | m self a -> (
     let tg := fk_tag m self a;
     match decide_bool (tg = v_nat) with
@@ -2028,7 +2028,7 @@ let reduce_nat_op_is_small : mut ram -> u64 -> u32 -> bool / alloc, state, diver
   )
 
 // tag(a) == V_NAT ? nat_u64(a) : 0  (fast_whnf.cpp:569-570)
-let reduce_nat_op_u64 : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let reduce_nat_op_u64 : mut ram -> u64 -> u32 -> u64 :=
   | m self a -> (
     let tg := fk_tag m self a;
     match decide_bool (tg = v_nat) with
@@ -2335,20 +2335,20 @@ let {pub} fk_whnf : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail e
   )
 
 // G.nodes[row].a, .b, .c
-let fk_find_field_row_a : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_find_field_row_a : mut ram -> u32 -> u32 :=
   | m row -> row_get_a m row
 
-let fk_find_field_row_b : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_find_field_row_b : mut ram -> u32 -> u32 :=
   | m row -> row_get_b m row
 
-let fk_find_field_row_c : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_find_field_row_c : mut ram -> u32 -> u32 :=
   | m row -> row_get_c m row
 
-let fk_find_field_row_tag : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_find_field_row_tag : mut ram -> u32 -> u32 :=
   | m row -> row_get_w m row & 15
 
 // for (; node_tag(G.nodes[row].w) == T_LAM; n++) row = G.nodes[row].b;  (fast_whnf.cpp:682)
-let fk_find_field_row_lams : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let fk_find_field_row_lams : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m row n -> (
     let t := fk_find_field_row_tag m row;
     match decide_bool (t = t_lam) with

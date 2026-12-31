@@ -175,7 +175,7 @@ let spot : u64 -> u32 -> u32 :=
 // ---- shut cache: 2 u64s/slot = [key, val | (typ << 32)]
 // Whether the place is the key's, and the value, which is 0 if only the type is known
 
-let {pub} fkc_shut_get_val : mut ram -> u64 -> (bool, u32) / diverge :=
+let {pub} fkc_shut_get_val : mut ram -> u64 -> (bool, u32) :=
   | m key -> (
     let base := spot key (vec.len m.fk_shut_v);
     match true with
@@ -188,7 +188,7 @@ let {pub} fkc_shut_get_val : mut ram -> u64 -> (bool, u32) / diverge :=
       | _ -> (false, 0)
   )
 
-let {pub} fkc_shut_get_typ : mut ram -> u64 -> u32 / diverge :=
+let {pub} fkc_shut_get_typ : mut ram -> u64 -> u32 :=
   | m key -> (
     let base := spot key (vec.len m.fk_shut_v);
     match true with
@@ -201,7 +201,7 @@ let {pub} fkc_shut_get_typ : mut ram -> u64 -> u32 / diverge :=
       | _ -> 0
   )
 
-let {pub} fkc_shut_put_val : mut ram -> u64 -> u32 -> () / state, diverge :=
+let {pub} fkc_shut_put_val : mut ram -> u64 -> u32 -> () / state :=
   | m key val_ -> (
     let base := spot key (vec.len m.fk_shut_v);
     match true with
@@ -220,7 +220,7 @@ let {pub} fkc_shut_put_val : mut ram -> u64 -> u32 -> () / state, diverge :=
       | _ -> ()
   )
 
-let {pub} fkc_shut_put_typ : mut ram -> u64 -> u32 -> () / state, diverge :=
+let {pub} fkc_shut_put_typ : mut ram -> u64 -> u32 -> () / state :=
   | m key typ_ -> (
     let base := spot key (vec.len m.fk_shut_v);
     match true with
@@ -241,7 +241,7 @@ let {pub} fkc_shut_put_typ : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 // ---- named cache: 2 u64s/slot = [key, u64 val]
 
-let {pub} fkc_named_get : mut ram -> u64 -> (bool, u32) / diverge :=
+let {pub} fkc_named_get : mut ram -> u64 -> (bool, u32) :=
   | m key -> (
     let base := spot key (vec.len m.fk_named_v);
     match true with
@@ -254,7 +254,7 @@ let {pub} fkc_named_get : mut ram -> u64 -> (bool, u32) / diverge :=
       | _ -> (false, 0)
   )
 
-let {pub} fkc_named_set : mut ram -> u64 -> u32 -> () / state, diverge :=
+let {pub} fkc_named_set : mut ram -> u64 -> u32 -> () / state :=
   | m key val_ -> (
     let base := spot key (vec.len m.fk_named_v);
     match true with
@@ -267,7 +267,7 @@ let {pub} fkc_named_set : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 // ---- cvc cache: 2 u64s/slot = [key, u64 val]
 
-let {pub} fkc_cvc_get : mut ram -> u64 -> u32 / diverge :=
+let {pub} fkc_cvc_get : mut ram -> u64 -> u32 :=
   | m key -> (
     let base := spot key (vec.len m.fk_cvc_v);
     match true with
@@ -280,7 +280,7 @@ let {pub} fkc_cvc_get : mut ram -> u64 -> u32 / diverge :=
       | _ -> 0
   )
 
-let {pub} fkc_cvc_set : mut ram -> u64 -> u32 -> () / state, diverge :=
+let {pub} fkc_cvc_set : mut ram -> u64 -> u32 -> () / state :=
   | m key val_ -> (
     let base := spot key (vec.len m.fk_cvc_v);
     match true with
@@ -293,7 +293,7 @@ let {pub} fkc_cvc_set : mut ram -> u64 -> u32 -> () / state, diverge :=
 
 // ---- llc cache: 2 u64s/slot = [gl, u64 sub | (u64 list << 32)]
 
-let {pub} fkc_llc_get : mut ram -> u64 -> u32 -> (bool, u32) / diverge :=
+let {pub} fkc_llc_get : mut ram -> u64 -> u32 -> (bool, u32) :=
   | m gl sub -> (
     let base := spot (gl ^ (u64 sub << 40)) (vec.len m.fk_llc_v);
     match true with
@@ -310,7 +310,7 @@ let {pub} fkc_llc_get : mut ram -> u64 -> u32 -> (bool, u32) / diverge :=
       | _ -> (false, 0)
   )
 
-let {pub} fkc_llc_set : mut ram -> u64 -> u32 -> u32 -> () / state, diverge :=
+let {pub} fkc_llc_set : mut ram -> u64 -> u32 -> u32 -> () / state :=
   | m gl sub list -> (
     let base := spot (gl ^ (u64 sub << 40)) (vec.len m.fk_llc_v);
     match true with
@@ -323,7 +323,7 @@ let {pub} fkc_llc_set : mut ram -> u64 -> u32 -> u32 -> () / state, diverge :=
 
 // ---- lvc cache: 2 u64s/slot = [u64 gid | (u64 sub << 32), u64 lv | (u64 used << 32)]
 
-let {pub} fkc_lvc_get : mut ram -> u32 -> u32 -> (bool, u32) / diverge :=
+let {pub} fkc_lvc_get : mut ram -> u32 -> u32 -> (bool, u32) :=
   | m gid sub -> (
     let key := (u64 sub << 32) | u64 gid;
     let base := spot key (vec.len m.fk_lvc_v);
@@ -341,7 +341,7 @@ let {pub} fkc_lvc_get : mut ram -> u32 -> u32 -> (bool, u32) / diverge :=
       | _ -> (false, 0)
   )
 
-let {pub} fkc_lvc_set : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
+let {pub} fkc_lvc_set : mut ram -> u32 -> u32 -> u32 -> () / state :=
   | m gid sub lv -> (
     let key := (u64 sub << 32) | u64 gid;
     let base := spot key (vec.len m.fk_lvc_v);
@@ -355,7 +355,7 @@ let {pub} fkc_lvc_set : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
 
 // ---- eq_last cache: 1 u64/slot
 
-let {pub} fkc_eq_last_has : mut ram -> u64 -> bool / diverge :=
+let {pub} fkc_eq_last_has : mut ram -> u64 -> bool :=
   | m k -> (
     let i := spot k (vec.len m.fk_eql_v << 1) >> 1;
     match true with
@@ -366,7 +366,7 @@ let {pub} fkc_eq_last_has : mut ram -> u64 -> bool / diverge :=
       | _ -> false
   )
 
-let {pub} fkc_eq_last_put : mut ram -> u64 -> () / state, diverge :=
+let {pub} fkc_eq_last_put : mut ram -> u64 -> () / state :=
   | m k -> (
     let i := spot k (vec.len m.fk_eql_v << 1) >> 1;
     match true with
@@ -460,7 +460,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
         let lo := top - 4;
         let m0 := u32 (mask & 15) << 2;
         match true with
-          | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) -> (
+          | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 ≤ 60) -> (
             let w := ref fr[lo..lo + 4];
             let none := simd.load mask_tbl[0..4];
             (
@@ -478,7 +478,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
           let m0 := u32 (mask & 15) << 2;
           let m1 := u32 ((mask >> 4) & 15) << 2;
           match true with
-            | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) -> (
+            | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
               let w := ref fr[lo..lo + 8];
               let none := simd.load mask_tbl[0..4];
               (
@@ -497,7 +497,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
           let m2 := u32 ((mask >> 8) & 15) << 2;
           match true with
             | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr)
-                ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) ∧ (m2 < 61) ∧ (m2 + 4 ≤ 64) -> (
+                ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) ∧ (m2 ≤ 60) -> (
               let w := ref fr[lo..lo + 12];
               (
                 a := simd.load w[0..4] & simd.load mask_tbl[m2..m2 + 4],
@@ -518,7 +518,7 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
       let lo := top - 4;
       let m0 := u32 (mask & 15) << 2;
       match true with
-        | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) -> (
+        | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 ≤ 60) -> (
           let w := ref fr[lo..lo + 4];
           let none := simd.load mask_tbl[0..4];
           let c := simd.load w[0..4] & simd.load mask_tbl[m0..m0 + 4];
@@ -535,7 +535,7 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
         let m0 := u32 (mask & 15) << 2;
         let m1 := u32 ((mask >> 4) & 15) << 2;
         match true with
-          | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) -> (
+          | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
             let w := ref fr[lo..lo + 8];
             let none := simd.load mask_tbl[0..4];
             let b := simd.load w[0..4] & simd.load mask_tbl[m1..m1 + 4];
@@ -554,7 +554,7 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
         let m2 := u32 ((mask >> 8) & 15) << 2;
         match true with
           | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr)
-              ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) ∧ (m2 < 61) ∧ (m2 + 4 ≤ 64) -> (
+              ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) ∧ (m2 ≤ 60) -> (
             let w := ref fr[lo..lo + 12];
             let a := simd.load w[0..4] & simd.load mask_tbl[m2..m2 + 4];
             let b := simd.load w[4..8] & simd.load mask_tbl[m1..m1 + 4];
@@ -623,7 +623,7 @@ let loose_key_kept : ref loose_kept -> loose_key :=
 
 // What the entry has for the key as a value or as a type. An entry with another key gets
 // this one at once for a value, but only with the result for a type.
-let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state, diverge :=
+let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state :=
   | xs typ base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
     let own := (u64 e[12] | (u64 e[13] << 32)) ^ k.own;
@@ -643,7 +643,7 @@ let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state, diver
   )
   | _ _ _ _ -> 0
 
-let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state, diverge :=
+let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state :=
   | xs base k typ_ when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
     match loose_match e k with
@@ -667,7 +667,7 @@ let {pub} fkc_loose_lookup : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> (u32
 let {pub} fkc_loose_wait : mut ram -> mut loose_kept -> u64 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m wait mask top r sub -> loose_keep wait (loose_key_of m.fk_frame top mask r sub)
 
-let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
+let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state :=
   | m base val_ -> (
     let i := base + 14;
     match true with
@@ -679,7 +679,7 @@ let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
       | _ -> ()
   )
 
-let {pub} fkc_loose_put_typ : mut ram -> u32 -> ref loose_kept -> u32 -> () / state, diverge :=
+let {pub} fkc_loose_put_typ : mut ram -> u32 -> ref loose_kept -> u32 -> () / state :=
   | m base wait typ_ -> loose_set_typ m.fk_loose_v base (loose_key_kept wait) typ_
 
 // Save/restore for -j 2 worker isolation

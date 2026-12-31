@@ -582,7 +582,7 @@ let {pub} val_arg : mut ram -> u32 -> u32 -> u32 :=
     )
 
 // Compare k u64 words starting at Val+24 against q[0..k] in ram.
-let val_same_q_loop : mut ram -> u32 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let val_same_q_loop : mut ram -> u32 -> u64 -> u32 -> u32 -> bool / diverge, fail escape :=
   | m id q k i -> match i < k with
     | false -> true
     | true -> (
@@ -593,7 +593,7 @@ let val_same_q_loop : mut ram -> u32 -> u64 -> u32 -> u32 -> bool / alloc, state
         | true -> val_same_q_loop m id q k (i + 1)
     )
 
-let {pub} val_is_value_native : mut ram -> u32 -> u32 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} val_is_value_native : mut ram -> u32 -> u32 -> u64 -> u32 -> bool / diverge, fail escape :=
   | m id w q k -> (
     let had := val_get_u32 m id 0;
     match decide_bool (had = w) with
