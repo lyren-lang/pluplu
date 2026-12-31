@@ -293,3 +293,31 @@ C++ は 2 MiB ページを使い、Lyr の実行環境は使わない。ただ�
 |defs-1000|50.6M|14.9M|−70.5%|7.57x → 2.23x|27.4M|7.9M|−71.0%|5.14x → 1.49x|
 
 単体テスト 8 種、`./tasks test-profile`、変異テスト 13 件、`PLU_READER=general`、`--print-pins` 照合はすべて合格。Arena と追加ケース計 497 件の差は従来どおり `args-before-unfold-tree.ndjson`（終了値 3）の 1 件のみ。
+
+## 第 2 ラウンド（スライス借用・コールド経路分離・ネイティブキャッシュ・SIMD 調整）
+
+2026-12-31。`8630d9c` から `2653810` にかけて、個別イシュー（`#10` 傘下および `#2`・`#5`・`#6`・`#7`・`#8`）のクローズ条件を満たすまで 5 並列＋参照カーネル・`Prelude` ネイティブキャッシュを追加改善した。
+
+- **仮想メモリ・リーダー**（[machine.lyr](../src/machine.lyr)、[reader_1.lyr](../src/reader_1.lyr)、[reader_2.lyr](../src/reader_2.lyr)、#45・#49 クローズ）：分岐レス単一シフト `copy_near_1_16_fast` + `blend3`（#49 最小再現 `0.927x` サイクル）、`mut (slice u32)` ベースの `worker_finish_rows_slice`（#45 最小再現 `0.976x` Ir / `1.018x` サイクル）、`worker_emit_single` の一時領域削減。
+- **閉項抽象機械・SHA-256**（[closed.lyr](../src/closed.lyr)、[sha256.lyr](../src/sha256.lyr)、#11・#13・#16・#8 クローズ）：`cm_force_row_fast`（`nodes`/`h0`/`stk`/`cl`/`decls` 事前スライス・深い `bvar` と `T_PROJ` のインライン処理、#11 `1.038x` / #13 `0.986x`）、`cm_collect_rest_slice`（#16 `1.029x`）、`sched_16` 抽出による SHA-256 全 4 ラウンド関数のスタックスピル解消。
+- **FK インターン・キャッシュ・値・フレーム・マップ**（[fk_val.lyr](../src/fk_val.lyr)、[fk_intern.lyr](../src/fk_intern.lyr)、[fk_cache.lyr](../src/fk_cache.lyr)、[fk_frame.lyr](../src/fk_frame.lyr)、[fk_map.lyr](../src/fk_map.lyr)、#2・#5 クローズ）：`val_same_slice`、`mask_tbl` 16 エントリ SIMD LUT による `loose_key_of`、`vec.view` / スライス借用と SIMD ゼロ・充填化。
+- **FK 評価・WHNF・型検査・Prelude**（[fast_whnf.lyr](../src/fast_whnf.lyr)、[fast_eval.lyr](../src/fast_eval.lyr)、[fast_h.lyr](../src/fast_h.lyr)、[fast_tc.lyr](../src/fast_tc.lyr)、[prelude.lyr](../src/prelude.lyr)、[prelude_h.lyr](../src/prelude_h.lyr)、[store_h.lyr](../src/store_h.lyr)、#6・#7・#22 クローズ）：単一呼び出し元コールド経路（`fk_eval_const_miss` / `fk_type_of_miss` / `fk_mk_closure_more` / `dropping_second` 等）の分離、`m.fk_c`/`m.fk_o`/`m.fk_frame`/`fk_tick`/`whnf_core` 書き戻しの直接インライン化（#22 最小再現 `0.998x` Ir / `1.009x` サイクル）、`ram.p_ids` への `P.native` / `P.list_*` ネイティブキャッシュ。
+- **多倍長・基本コンテナ・参照カーネル**（[bignum.lyr](../src/bignum.lyr)、[bignum_h.lyr](../src/bignum_h.lyr)、[base_h.lyr](../src/base_h.lyr)、[vec_h.lyr](../src/vec_h.lyr)、[ref_term.lyr](../src/ref_term.lyr)、[ref_tc_1.lyr](../src/ref_tc_1.lyr)、[ref_tc_2.lyr](../src/ref_tc_2.lyr)、[level.lyr](../src/level.lyr)、#35 クローズ）：16B 整列 + 4×12 語 SSE `bn_copy_slice_48`（#35 最小再現 `0.978x` サイクル）、2×8 SSE `combine`、`genmap_find` probe 0 展開、`u32` 境界検査、`ref_term` / `level` / `ref_tc` の `stack_alloc` 削減。
+
+計測コンパイラは最新の `build/fresh/lyren`（Lyren `bea6db8ca6`、2026-12-31）。C++ 参照版（`bc3f25c`）と `-j 1` で交互に 5 回計測した `perf stat` 中央値を示す（`3c29deb` 時点、`2653810` で `grind` はさらに `2,818.0M Ir` へ短縮）。
+
+|入力|C++ Ir|Lyr Ir|命令比（対 C++）|C++ サイクル|Lyr サイクル|サイクル比（対 C++）|
+|---|---:|---:|---:|---:|---:|---:|
+|grind-field-kernel-cancel|1,840.94M|2,832.56M|1.54x|874.20M|1,164.66M|1.33x|
+|gf3-matrix-product|1,860.07M|2,572.03M|1.38x|1,477.42M|1,538.32M|1.04x|
+|magma-list-deep-n36|163.24M|271.32M|1.66x|59.47M|88.79M|1.49x|
+|magma-string-pair-n9|928.46M|1,927.18M|2.08x|404.02M|794.31M|1.97x|
+|ite-taken-branch|166.92M|427.94M|2.56x|83.26M|183.48M|2.20x|
+|short-circuit-and|162.74M|402.84M|2.48x|81.62M|177.12M|2.17x|
+|beta-ladder|13.96M|47.20M|3.38x|9.50M|17.10M|1.80x|
+|init-prelude|114.35M|342.06M|2.99x|57.45M|147.43M|2.57x|
+|defs-1000|6.68M|14.86M|2.22x|3.15M|4.60M|1.46x|
+
+- `grind-field-kernel-cancel` の `build/wall`（予熱後 10 回交互、`-j 1`）：C++ min `194.0 ms` / 中央値 `214.6 ms` / max `306.8 ms`、Lyr min `305.1 ms` / 中央値 `333.3 ms`（1.55x） / max `438.4 ms`。
+- `grind-field-kernel-cancel` の `build/sample`（Callgrind Ir）：C++ `1,858.8M` vs Lyr `2,861.7M`（1.54x）。仮想メモリ読み書き 6 関数合計は `46.50M Ir`（全体の 1.62%、`dee1ee9` の `528M Ir / 8.0%` から −91.2%）、`val_get_u32` は `21.6M Ir`（−88.9%）。
+- 検証：単体テスト 8/8（`N32` 警告ゼロ）、`./tasks test-profile`、変異テスト 13/13、Arena 496/497（既知の `args-before-unfold-tree.ndjson` のみ）、`-j 8`（`init-prelude`・`grind`）、`PLU_READER=general`、`--print-pins` 一致すべて合格。
