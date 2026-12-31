@@ -1951,17 +1951,31 @@ let rk_is_unit_like_lparams : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock
         let msg := lit m "universe level count mismatch";
         fail (rejected msg)
       ));
-    let top := stack_top m;
-    let tmp := stack_alloc m 32;
-    let big_ := stack_alloc m vec_sizeof;
-    vec_ctor m big_;
-    let lv := rk_is_unit_like_room m tmp big_ nls;
-    rk_is_unit_like_levels m self ind lv nls 0;
-    let lps := ld64 m (ctor + decl_lps);
-    let r := rstore_instantiate_lparams m sp ctor_ty lps lv nls;
-    vec_dtor m big_;
-    stack_release m top;
-    r
+    match nls with
+      | 0 -> ctor_ty
+      | _ -> match nls ≤ 8 with
+        | true -> (
+          let top := stack_top m;
+          let tmp := stack_alloc m 32;
+          rk_is_unit_like_levels m self ind tmp nls 0;
+          let lps := ld64 m (ctor + decl_lps);
+          let r := rstore_instantiate_lparams m sp ctor_ty lps tmp nls;
+          stack_release m top;
+          r
+        )
+        | false -> (
+          let top := stack_top m;
+          let big_ := stack_alloc m vec_sizeof;
+          vec_ctor m big_;
+          vec_resize m big_ 4 (u64 nls);
+          let lv := vec_data m big_;
+          rk_is_unit_like_levels m self ind lv nls 0;
+          let lps := ld64 m (ctor + decl_lps);
+          let r := rstore_instantiate_lparams m sp ctor_ty lps lv nls;
+          vec_dtor m big_;
+          stack_release m top;
+          r
+        )
   )
 
 // Lv* lv = tmp; if (nls > 8) { big.resize(nls); lv = big.d; }

@@ -416,7 +416,6 @@ let rk_copy_const_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> () / al
 // E RK::infer_constant(E e, bool infer_only)  (ref_tc.cpp:134)
 let {pub} rk_infer_constant : mut ram -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
-    let top := stack_top m;
     let name := rstore_const_name m (self + rk_s) e;
     let info := rk_get m self name;
     let ls := rstore_const_lvls m (self + rk_s) e;
@@ -433,20 +432,29 @@ let {pub} rk_infer_constant : mut ram -> u64 -> u32 -> bool -> u32 / clock, allo
       // Unsafe and partial constants are not in the environment at all.
       | false -> rk_check_const_levels m self e nls 0);
     // The level list may move while the type is imported: copy it.
-    let tmp := stack_alloc m (8 * 4);
-    let big := stack_alloc m vec_sizeof;
-    vec_ctor m big;
-    let lv := match 8 < nls with
-      | true -> (
-        vec_resize m big 4 (u64 nls);
-        vec_data m big
-      )
-      | false -> tmp;
-    rk_copy_const_levels m self e lv nls 0;
-    let r := rk_instantiate_type_lparams m self info lv nls;
-    vec_dtor m big;
-    stack_release m top;
-    r
+    match nls with
+      | 0 -> rk_ci_type m self info
+      | _ -> match nls ≤ 8 with
+        | true -> (
+          let top := stack_top m;
+          let tmp := stack_alloc m (8 * 4);
+          rk_copy_const_levels m self e tmp nls 0;
+          let r := rk_instantiate_type_lparams m self info tmp nls;
+          stack_release m top;
+          r
+        )
+        | false -> (
+          let top := stack_top m;
+          let big := stack_alloc m vec_sizeof;
+          vec_ctor m big;
+          vec_resize m big 4 (u64 nls);
+          let lv := vec_data m big;
+          rk_copy_const_levels m self e lv nls 0;
+          let r := rk_instantiate_type_lparams m self info lv nls;
+          vec_dtor m big;
+          stack_release m top;
+          r
+        )
   )
 
 // the while (T_LAM) loop of infer_lambda; its result is the e after it (ref_tc.cpp:157-163)
@@ -766,7 +774,6 @@ let rk_infer_proj_fail : mut ram -> bool -> () / alloc, state, diverge, fail esc
 // E RK::infer_proj(E e, bool infer_only)  (ref_tc.cpp:257)
 let {pub} rk_infer_proj : mut ram -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
-    let top := stack_top m;
     let node := vec_at m (self + rk_s + rstore_n) node_sizeof e;
     let c := ld32 m (node + node_c);
     let ct := rk_infer_type_core m self c infer_only;
@@ -815,19 +822,31 @@ let {pub} rk_infer_proj : mut ram -> u64 -> u32 -> bool -> u32 / clock, alloc, s
     rk_infer_proj_fail m (decide_bool (nctors = 1));
     let ctor_name := ld32 m (ctors + 4);
     let c_info := rk_get m self ctor_name;
-    let tmp := stack_alloc m (8 * 4);
-    let big := stack_alloc m vec_sizeof;
-    vec_ctor m big;
     let ls := rstore_const_lvls m (self + rk_s) ind;
     let nls := ld32 m ls;
-    let lv := match 8 < nls with
-      | true -> (
-        vec_resize m big 4 (u64 nls);
-        vec_data m big
-      )
-      | false -> tmp;
-    rk_copy_const_levels m self ind lv nls 0;
-    let r0 := rk_instantiate_type_lparams m self c_info lv nls;
+    let r0 := match nls with
+      | 0 -> rk_instantiate_type_lparams m self c_info 0 0
+      | _ -> match nls ≤ 8 with
+        | true -> (
+          let top := stack_top m;
+          let tmp := stack_alloc m (8 * 4);
+          rk_copy_const_levels m self ind tmp nls 0;
+          let t0 := rk_instantiate_type_lparams m self c_info tmp nls;
+          stack_release m top;
+          t0
+        )
+        | false -> (
+          let top := stack_top m;
+          let big := stack_alloc m vec_sizeof;
+          vec_ctor m big;
+          vec_resize m big 4 (u64 nls);
+          let lv := vec_data m big;
+          rk_copy_const_levels m self ind lv nls 0;
+          let t0 := rk_instantiate_type_lparams m self c_info lv nls;
+          vec_dtor m big;
+          stack_release m top;
+          t0
+        );
     let n1 := ld32 m (i_info + decl_n1);
     let r1 := rk_infer_proj_params m self base n1 0 r0;
     st32 m (self + rk_stk + vec_n) base;
@@ -849,8 +868,6 @@ let {pub} rk_infer_proj : mut ram -> u64 -> u32 -> bool -> u32 / clock, alloc, s
         let p := rk_is_prop m self r;
         rk_infer_proj_fail m p
       ));
-    vec_dtor m big;
-    stack_release m top;
     r
   )
 
@@ -1542,24 +1559,30 @@ let rk_inductive_reduce_rec_body : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 ->
     match has with
       | false -> r
       | true -> (
-        let top := stack_top m;
-        let tmp := stack_alloc m (8 * 4);
-        let big := stack_alloc m vec_sizeof;
-        vec_ctor m big;
         let ls := rstore_const_lvls m (self + rk_s) rec_fn;
         let nls := ld32 m ls;
-        let lv := match 8 < nls with
-          | true -> (
-            vec_resize m big 4 (u64 nls);
-            vec_data m big
-          )
-          | false -> tmp;
-        rk_copy_const_levels m self rec_fn lv nls 0;
         let lps := ld64 m (rec_ + decl_lps);
-        let res := rstore_instantiate_lparams m (self + rk_s) r lps lv nls;
-        vec_dtor m big;
-        stack_release m top;
-        res
+        match nls ≤ 8 with
+          | true -> (
+            let top := stack_top m;
+            let tmp := stack_alloc m (8 * 4);
+            rk_copy_const_levels m self rec_fn tmp nls 0;
+            let res := rstore_instantiate_lparams m (self + rk_s) r lps tmp nls;
+            stack_release m top;
+            res
+          )
+          | false -> (
+            let top := stack_top m;
+            let big := stack_alloc m vec_sizeof;
+            vec_ctor m big;
+            vec_resize m big 4 (u64 nls);
+            let lv := vec_data m big;
+            rk_copy_const_levels m self rec_fn lv nls 0;
+            let res := rstore_instantiate_lparams m (self + rk_s) r lps lv nls;
+            vec_dtor m big;
+            stack_release m top;
+            res
+          )
       )
   )
 
@@ -2663,18 +2686,28 @@ let rk_unfold_definition_core_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u6
     let hit := genmap_find m (self + rk_c_unfold) k;
     match hit with
       | 0 -> (
-        let top := stack_top m;
-        let tmp := stack_alloc m (8 * 4);
-        let big := stack_alloc m vec_sizeof;
-        vec_ctor m big;
-        let lv := match 8 < len with
+        let result := match len ≤ 8 with
           | true -> (
-            vec_resize m big 4 (u64 len);
-            vec_data m big
+            let top := stack_top m;
+            let tmp := stack_alloc m (8 * 4);
+            rk_unfold_definition_core_copy m self e tmp len 0;
+            let res := rk_instantiate_value_lparams m self d tmp len;
+            stack_release m top;
+            res
           )
-          | false -> tmp;
-        rk_unfold_definition_core_copy m self e lv len 0;
-        let result := rk_instantiate_value_lparams m self d lv len;
+          | false -> (
+            let top := stack_top m;
+            let big := stack_alloc m vec_sizeof;
+            vec_ctor m big;
+            vec_resize m big 4 (u64 len);
+            let lv := vec_data m big;
+            rk_unfold_definition_core_copy m self e lv len 0;
+            let res := rk_instantiate_value_lparams m self d lv len;
+            vec_dtor m big;
+            stack_release m top;
+            res
+          );
+        let top2 := stack_top m;
         let found := stack_alloc m 1;
         let slot := genmap_slot m (self + rk_c_unfold) k found;
         let was := ldb m found;
@@ -2682,8 +2715,7 @@ let rk_unfold_definition_core_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u6
           | true -> ()
           | false -> st32 m slot result);
         st32 m dst result;
-        vec_dtor m big;
-        stack_release m top;
+        stack_release m top2;
         true
       )
       | _ -> (
