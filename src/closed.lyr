@@ -98,6 +98,7 @@ let cmach := (
   n1_v : vec u64,
   n1_ms : vec u64,
   wk : vec u32,
+  decls : vec u32,
 )
 
 let cm_push32 : mut (vec u32) -> u32 -> () / alloc, state, fail escape :=
@@ -135,6 +136,8 @@ let cm_new : mut ram -> u64 -> u64 -> u64 -> bool -> u64 -> u64 -> cmach / alloc
                   | (match nat_ok_ with | true -> u32 256 | false -> u32 0);
     let cl_ := mut (vec.empty ());
     cm_zero_256 cl_ 8;
+    let decls_ := mut (vec.empty ());
+    cm_zero_256 decls_ 8;
     let wk_ := mut (vec.empty ());
     cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_zero));       // 0
     cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_succ));       // 1
@@ -179,6 +182,7 @@ let cm_new : mut ram -> u64 -> u64 -> u64 -> bool -> u64 -> u64 -> cmach / alloc
       n1_v := vec.empty (),
       n1_ms := vec.empty (),
       wk := wk_,
+      decls := decls_,
     )
   )
 
@@ -1249,9 +1253,29 @@ let cm_iota : mut ram -> mut cmach -> u64 -> u32 -> (u32, u32, u32) / alloc, sta
 
 let cm_constant : mut ram -> mut cmach -> u32 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m cm name levels count -> (
-    let d := fk_find m cm.k name;
-    (match d with | 0 -> fail unknown | _ -> ());
-    let nlp := ld32 m (d + decl_nlp);
+    // Declaration visibility is fixed for this closed evaluation. A zero
+    // address marks an empty slot, including when the name itself is zero.
+    let i := (name & 63) << 2;
+    let (d, nlp) := match true with
+      | _ when (i < 0xfffffffc) ∧ (i + 3 < vec.len cm.decls) -> (
+        let p := u64 cm.decls[i + 1] | (u64 cm.decls[i + 2] << 32);
+        let key := cm.decls[i];
+        match decide_bool ((0 < p) ∧ (key = name)) with
+          | true -> (p, cm.decls[i + 3])
+          | false -> (
+            let addr := fk_find m cm.k name;
+            (match addr with | 0 -> fail unknown | _ -> ());
+            let n := ld32 m (addr + decl_nlp);
+            (match true with | _ when (i < 0xfffffffc) ∧ (i + 3 < vec.len cm.decls) -> (
+              cm.decls[i] := name;
+              cm.decls[i + 1] := u32 (addr & 0xffffffff);
+              cm.decls[i + 2] := u32 (addr >> 32);
+              cm.decls[i + 3] := n;
+            ) | _ -> ());
+            (addr, n)
+          )
+      )
+      | _ -> fail unknown;
     (match decide_bool (nlp = levels) with | true -> () | false -> fail unknown);
     let (nat, nk, nx, ne) := match cm.flags & 256 with
       | 0 -> (false, u32 0, u32 0, u32 0)
