@@ -11,7 +11,7 @@ let env.package.const_fast_h.(open_, ph, v_app, v_const, v_ph, v_pi, v_pilam, vs
 let env.package.machine.(
   bug_at, ctz64, escape, ld64, no_memory, ram, st32, st64,
 )
-let env.core.array.(array, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
@@ -19,14 +19,19 @@ let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
 
+let fk_zero_grow_loop : mut (vec u32) -> slice u32 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (match vec.append tile xs with
+      | ok _ -> fk_zero_grow_loop xs tile want
+      | err _ -> fail no_memory)
+
 let fk_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs want -> match vec.len xs < want with
     | false -> ()
     | true -> (
       let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-      match vec.append tile[0..16] xs with
-        | ok _ -> fk_zero_grow xs want
-        | err _ -> fail no_memory
+      fk_zero_grow_loop xs tile[0..16] want
     )
 
 let {pub} val_init_tiers : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -151,26 +156,26 @@ let {pub} val_put : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> b
   | _ _ _ _ _ _ _ -> false
 
 // Whether the records at i and j are made of the same k words, at most four.
-// Slice borrows + evaluating a[0]^b[0] before a[6..7] folds all offsets into [base+disp].
-let {pub} val_same : ref (vec u32) -> u32 -> u32 -> u32 -> bool :=
-  | xs i j k when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) ∧ (j < 0xfffffff0) ∧ (j + 16 ≤ vec.len xs) -> (
+// Slice borrows + k-1 folding eliminate per-turn vec header reloads and fold offsets into [base+disp].
+let {pub} val_same_slice : ref (slice u32) -> u32 -> u32 -> u32 -> bool :=
+  | xs i j k when (i < 0xfffffff0) ∧ (i + 16 ≤ slice.len xs) ∧ (j < 0xfffffff0) ∧ (j + 16 ≤ slice.len xs) ∧ (0 < k) -> (
     let a := ref xs[i..i + 16];
     let b := ref xs[j..j + 16];
     let dw := u64 (a[0] ^ b[0]);
     let d0 := (u64 a[6] | (u64 a[7] << 32)) ^ (u64 b[6] | (u64 b[7] << 32));
     match dw | d0 with
-      | 0 -> (match k with
-        | 1 -> true
+      | 0 -> (match k - 1 with
+        | 0 -> true
         | _ -> (
           let d1 := (u64 a[8] | (u64 a[9] << 32)) ^ (u64 b[8] | (u64 b[9] << 32));
           match d1 with
-            | 0 -> (match k with
-              | 2 -> true
+            | 0 -> (match k - 2 with
+              | 0 -> true
               | _ -> (
                 let d2 := (u64 a[10] | (u64 a[11] << 32)) ^ (u64 b[10] | (u64 b[11] << 32));
                 match d2 with
-                  | 0 -> (match k with
-                    | 3 -> true
+                  | 0 -> (match k - 3 with
+                    | 0 -> true
                     | _ -> (
                       let d3 := (u64 a[12] | (u64 a[13] << 32)) ^ (u64 b[12] | (u64 b[13] << 32));
                       match d3 with | 0 -> true | _ -> false
@@ -182,6 +187,9 @@ let {pub} val_same : ref (vec u32) -> u32 -> u32 -> u32 -> bool :=
       | _ -> false
   )
   | _ _ _ _ -> false
+
+let {pub} val_same : ref (vec u32) -> u32 -> u32 -> u32 -> bool :=
+  | xs i j k -> val_same_slice (vec.view xs) i j k
 
 // Memory for a record of k words at id, and for many that come after it.
 let {pub} val_reserve : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -307,18 +315,16 @@ let {pub} val_get_u64 : mut ram -> u32 -> u32 -> u64 :=
   | m v off -> match v < open_ with
     | true -> (
       let i0 := (v << 1) + off;
-      let i1 := i0 + 1;
       match true with
-        | _ when (i0 < vec.len m.fk_c) ∧ (i1 < vec.len m.fk_c) ->
-          (u64 m.fk_c[i0] | (u64 m.fk_c[i1] << 32))
+        | _ when (i0 < 0xfffffffe) ∧ (i0 + 1 < vec.len m.fk_c) ->
+          (u64 m.fk_c[i0] | (u64 m.fk_c[i0 + 1] << 32))
         | _ -> 0
     )
     | false -> (
       let i0 := ((v ^ open_) << 1) + off;
-      let i1 := i0 + 1;
       match true with
-        | _ when (i0 < vec.len m.fk_o) ∧ (i1 < vec.len m.fk_o) ->
-          (u64 m.fk_o[i0] | (u64 m.fk_o[i1] << 32))
+        | _ when (i0 < 0xfffffffe) ∧ (i0 + 1 < vec.len m.fk_o) ->
+          (u64 m.fk_o[i0] | (u64 m.fk_o[i0 + 1] << 32))
         | _ -> 0
     )
 

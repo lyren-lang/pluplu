@@ -6,7 +6,7 @@ let env.package.const_fast_h.(open_)
 let env.package.machine.(
   ctz64, escape, g_escape, ld64, leave, lit, memset, no_memory, ram, st32,
 )
-let env.core.array.(array, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
@@ -21,14 +21,19 @@ let {pub} fkf_bottom : u32 := 16
 
 let fkf_max_cells : u32 := 67108864
 
+let grow_frame_zeros_loop : mut (vec u32) -> slice u32 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (match vec.append tile xs with
+      | ok _ -> grow_frame_zeros_loop xs tile want
+      | err _ -> fail no_memory)
+
 let grow_frame_zeros : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs want -> match vec.len xs < want with
     | false -> ()
     | true -> (
       let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-      match vec.append tile[0..16] xs with
-        | ok _ -> grow_frame_zeros xs want
-        | err _ -> fail no_memory
+      grow_frame_zeros_loop xs tile[0..16] want
     )
 
 let fkf_fail_too_many : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -150,32 +155,38 @@ let {pub} fkf_push3 : mut ram -> u32 -> u32 -> u32 -> u32 / alloc, state, diverg
   )
 
 // Copy n cells: dst[j] = src[j] for j = 0..n-1, i.e. fk_frame[dst - n + i] = fk_frame[src - n + i].
-let copy_frame_loop : mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | fr d s cnt when (4 ≤ cnt) ∧ (d < 0xfffffffc) ∧ (d + 4 ≤ vec.len fr)
-      ∧ (s < 0xfffffffc) ∧ (s + 4 ≤ vec.len fr) ∧ ((d ≤ s) ∨ (s + 4 ≤ d)) -> (
+let copy_frame_loop : mut (slice u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | fr d s cnt when (4 ≤ cnt) ∧ (d < 0xfffffffc) ∧ (d + 4 ≤ slice.len fr)
+      ∧ (s < 0xfffffffc) ∧ (s + 4 ≤ slice.len fr) ∧ ((d ≤ s) ∨ (s + 4 ≤ d)) -> (
     let v := (let ss := ref fr[s..s + 4]; simd.load ss[0..4]);
     let ds := mut fr[d..d + 4];
     simd.store v ds[0..4];
     copy_frame_loop fr (d + 4) (s + 4) (cnt - 4)
   )
-  | fr d s cnt when (0 < cnt) ∧ (d < vec.len fr) ∧ (s < vec.len fr) -> (
+  | fr d s cnt when (0 < cnt) ∧ (d < slice.len fr) ∧ (s < slice.len fr) -> (
     fr[d] := fr[s];
     copy_frame_loop fr (d + 1) (s + 1) (cnt - 1)
   )
   | _ _ _ _ -> ()
 
+let copy_frame_vec : mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | xs d s cnt -> (
+    let len := vec.len xs;
+    copy_frame_loop (mut xs[0..len]) d s cnt
+  )
+
 let {pub} fkf_copy_cells : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m dst src n -> match (n ≤ dst) ∧ (n ≤ src) with
-    | true -> copy_frame_loop m.fk_frame (dst - n) (src - n) n
+    | true -> copy_frame_vec m.fk_frame (dst - n) (src - n) n
     | false -> ()
 
 // Copy count values from Val v's rest[off + j] into frame dst[j] (m.fk_frame[dst - 1 - j]).
-let copy_rest_loop : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+let copy_rest_loop : ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
   | src fr si hi cnt -> match cnt < 4 with
     | false -> (
       let lo := hi - 4;
       match true with
-        | _ when (si < 0xfffffffc) ∧ (si + 4 ≤ vec.len src) ∧ (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) -> (
+        | _ when (si < 0xfffffffc) ∧ (si + 4 ≤ slice.len src) ∧ (lo < 0xfffffffc) ∧ (lo + 4 ≤ slice.len fr) -> (
           let s := ref src[si..si + 4];
           let d := mut fr[lo..lo + 4];
           d[3] := s[0];
@@ -191,13 +202,13 @@ let copy_rest_loop : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () /
       | 1 -> (
         let di := hi - 1;
         match true with
-          | _ when (si < vec.len src) ∧ (di < vec.len fr) -> (fr[di] := src[si];)
+          | _ when (si < slice.len src) ∧ (di < slice.len fr) -> (fr[di] := src[si];)
           | _ -> ()
       )
       | 2 -> (
         let lo := hi - 2;
         match true with
-          | _ when (si < 0xfffffffe) ∧ (si + 2 ≤ vec.len src) ∧ (lo < 0xfffffffe) ∧ (lo + 2 ≤ vec.len fr) -> (
+          | _ when (si < 0xfffffffe) ∧ (si + 2 ≤ slice.len src) ∧ (lo < 0xfffffffe) ∧ (lo + 2 ≤ slice.len fr) -> (
             let s := ref src[si..si + 2];
             let d := mut fr[lo..lo + 2];
             d[1] := s[0];
@@ -208,7 +219,7 @@ let copy_rest_loop : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () /
       | _ -> (
         let lo := hi - 3;
         match true with
-          | _ when (si < 0xfffffffd) ∧ (si + 3 ≤ vec.len src) ∧ (lo < 0xfffffffd) ∧ (lo + 3 ≤ vec.len fr) -> (
+          | _ when (si < 0xfffffffd) ∧ (si + 3 ≤ slice.len src) ∧ (lo < 0xfffffffd) ∧ (lo + 3 ≤ slice.len fr) -> (
             let s := ref src[si..si + 3];
             let d := mut fr[lo..lo + 3];
             d[2] := s[0];
@@ -218,18 +229,24 @@ let copy_rest_loop : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () /
           | _ -> ()
       )
 
+let copy_rest_vec : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | src fr si hi cnt -> (
+    let flen := vec.len fr;
+    copy_rest_loop (vec.view src) (mut fr[0..flen]) si hi cnt
+  )
+
 let {pub} fkf_copy_val_rest : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m v off dst count -> match count with
     | 0 -> ()
     | _ -> match count ≤ dst with
       | false -> ()
       | true -> match v < open_ with
-        | true -> copy_rest_loop m.fk_c m.fk_frame ((v << 1) + 7 + off) dst count
-        | false -> copy_rest_loop m.fk_o m.fk_frame (((v & (open_ - 1)) << 1) + 7 + off) dst count
+        | true -> copy_rest_vec m.fk_c m.fk_frame ((v << 1) + 7 + off) dst count
+        | false -> copy_rest_vec m.fk_o m.fk_frame (((v & (open_ - 1)) << 1) + 7 + off) dst count
 
 // Spread Val v's rest[off..] into frame dst at set bits of mask (dst[b] = m.fk_frame[dst - 1 - b]).
 // Returns updated off.
-let spread_val_loop : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> u64 -> u32 / state, diverge :=
+let spread_val_loop : ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> u32 -> u64 -> u32 / state, diverge :=
   | _ _ _ off _ 0 -> off
   | src fr base off dst mask -> (
     let b := ctz64 mask;
@@ -239,18 +256,24 @@ let spread_val_loop : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> u64
       | true -> (
         let di := dst - 1 - b;
         match true with
-          | _ when (si < vec.len src) ∧ (di < vec.len fr) -> (fr[di] := src[si];)
+          | _ when (si < slice.len src) ∧ (di < slice.len fr) -> (fr[di] := src[si];)
           | _ -> ()
       ));
     spread_val_loop src fr base (off + 1) dst (mask & (mask - 1))
+  )
+
+let spread_val_vec : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> u64 -> u32 / state, diverge :=
+  | src fr base off dst mask -> (
+    let flen := vec.len fr;
+    spread_val_loop (vec.view src) (mut fr[0..flen]) base off dst mask
   )
 
 let {pub} fkf_spread_val : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 / state, diverge :=
   | m v off dst mask -> match mask with
     | 0 -> off
     | _ -> match v < open_ with
-      | true -> spread_val_loop m.fk_c m.fk_frame ((v << 1) + 7) off dst mask
-      | false -> spread_val_loop m.fk_o m.fk_frame (((v & (open_ - 1)) << 1) + 7) off dst mask
+      | true -> spread_val_vec m.fk_c m.fk_frame ((v << 1) + 7) off dst mask
+      | false -> spread_val_vec m.fk_o m.fk_frame (((v & (open_ - 1)) << 1) + 7) off dst mask
 
 // Collect frame cells selected by mask into VM RAM dst[0..c-1] and return (c, newest).
 let collect_ram_loop : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=

@@ -17,27 +17,29 @@ let env.core.result.(err, ok)
 let env.core.simd.(simd)
 let env.std.(vec)
 
+let grow_u32_zeros_loop : mut (vec u32) -> slice u32 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (match vec.append tile xs with
+      | ok _ -> grow_u32_zeros_loop xs tile want
+      | err _ -> fail no_memory)
+
 let grow_u32_zeros : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs want -> match vec.len xs < want with
     | false -> ()
     | true -> (
       let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-      match vec.append tile[0..16] xs with
-        | ok _ -> grow_u32_zeros xs want
-        | err _ -> fail no_memory
+      grow_u32_zeros_loop xs tile[0..16] want
     )
 
-let zero_u32_loop : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
-  | xs i n when (i < 0xfffffffc) ∧ (i + 3 < n) ∧ (i + 3 < vec.len xs) -> (
-    xs[i] := 0;
-    xs[i + 1] := 0;
-    xs[i + 2] := 0;
-    xs[i + 3] := 0;
-    zero_u32_loop xs (i + 4) n
+let zero_u32_slice : mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
+  | xs i n when (i < n) ∧ (i < 0xfffffff0) ∧ (i + 16 ≤ slice.len xs) -> (
+    simd.store (simd.splat 16 (u32 0)) xs[i..i + 16];
+    zero_u32_slice xs (i + 16) n
   )
-  | xs i n when (i < n) ∧ (i < vec.len xs) -> (
+  | xs i n when (i < n) ∧ (i < slice.len xs) -> (
     xs[i] := 0;
-    zero_u32_loop xs (i + 1) n
+    zero_u32_slice xs (i + 1) n
   )
   | _ _ _ -> ()
 
@@ -77,10 +79,16 @@ let {pub} fk_tab_init_native : mut ram -> bool -> u32 -> () / alloc, state, dive
       vec.truncate cap m.fk_tab_o
     )
 
+let zero_vec_u32 : mut (vec u32) -> () / state, diverge :=
+  | xs -> (
+    let n := vec.len xs;
+    zero_u32_slice (mut xs[0..n]) 0 n
+  )
+
 let {pub} fk_tab_zero_native : mut ram -> bool -> () / state, diverge :=
   | m is_open -> match is_open with
-    | false -> zero_u32_loop m.fk_tab_c 0 (vec.len m.fk_tab_c)
-    | true -> zero_u32_loop m.fk_tab_o 0 (vec.len m.fk_tab_o)
+    | false -> zero_vec_u32 m.fk_tab_c
+    | true -> zero_vec_u32 m.fk_tab_o
 
 let {pub} fk_tab_clone_native : mut ram -> bool -> vec u32 / alloc, state, diverge, fail escape :=
   | m is_open -> (
@@ -101,8 +109,8 @@ let {pub} fk_tab_set : mut ram -> bool -> u32 -> u32 -> () / state :=
     | false -> (match true with | _ when i < vec.len m.fk_tab_c -> (m.fk_tab_c[i] := v;) | _ -> ())
     | true -> (match true with | _ when i < vec.len m.fk_tab_o -> (m.fk_tab_o[i] := v;) | _ -> ())
 
-let tab_free_vec : ref (vec u32) -> u32 -> u32 -> u32 / diverge :=
-  | tab mask i when i < vec.len tab -> (
+let tab_free_vec : ref (slice u32) -> u32 -> u32 -> u32 / diverge :=
+  | tab mask i when i < slice.len tab -> (
     match tab[i] with
       | 0 -> i
       | _ -> tab_free_vec tab mask ((i + 1) & mask)
@@ -111,8 +119,8 @@ let tab_free_vec : ref (vec u32) -> u32 -> u32 -> u32 / diverge :=
 
 let {pub} fk_tab_free_slot : mut ram -> bool -> u32 -> u32 -> u32 / diverge :=
   | m is_open mask i -> match is_open with
-    | false -> tab_free_vec m.fk_tab_c mask i
-    | true -> tab_free_vec m.fk_tab_o mask i
+    | false -> tab_free_vec (vec.view m.fk_tab_c) mask i
+    | true -> tab_free_vec (vec.view m.fk_tab_o) mask i
 
 // ---- NearLine / overflow block operations
 
@@ -132,11 +140,11 @@ let {pub} fk_nl_reset : mut ram -> () / state :=
   )
 
 let zero_blocks : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
-  | xs i n when (i < n) ∧ (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) -> (
-    simd.store (simd.splat 16 (u32 0)) xs[i..i + 16];
-    zero_blocks xs (i + 16) n
+  | xs i n -> (
+    let len := vec.len xs;
+    let lim := match n < len with | true -> n | false -> len;
+    zero_u32_slice (mut xs[0..len]) i lim
   )
-  | xs i n -> zero_u32_loop xs i (match n < vec.len xs with | true -> n | false -> vec.len xs)
 
 // The lines in use: `lines` for the values, and `blocks` more.
 let {pub} fk_nl_clear : mut ram -> bool -> u32 -> u32 -> () / state, diverge :=
@@ -246,31 +254,31 @@ let tag_places : ref (slice u32 16) -> u32 -> u32 -> u64 :=
       | false -> (
         let rep := u64 tag * 0x0101010101010101;
         let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
-        let y := u64 e[2] ^ (rep & 0xffffffff);
+        let y := e[2] ^ u32 (rep & 0xffffffff);
         let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
         let b := (y - 0x01010101) & ~y & 0x80808080;
-        (a >> 7) | (b >> 6)
+        (a >> 7) | u64 (b >> 6)
       )
 
 // Compare record at j in vals against pre-sliced record cur of k words (at most four).
-let val_same_cur : ref (vec u32) -> u32 -> ref (slice u32 16) -> u32 -> bool :=
-  | xs j cur k when (j < 0xfffffff0) ∧ (j + 16 ≤ vec.len xs) -> (
+let val_same_cur : ref (slice u32) -> u32 -> ref (slice u32 16) -> u32 -> bool :=
+  | xs j cur k when (j < 0xfffffff0) ∧ (j + 16 ≤ slice.len xs) ∧ (0 < k) -> (
     let a := ref xs[j..j + 16];
     let dw := u64 (a[0] ^ cur[0]);
     let d0 := (u64 a[6] | (u64 a[7] << 32)) ^ (u64 cur[6] | (u64 cur[7] << 32));
     match dw | d0 with
-      | 0 -> (match k with
-        | 1 -> true
+      | 0 -> (match k - 1 with
+        | 0 -> true
         | _ -> (
           let d1 := (u64 a[8] | (u64 a[9] << 32)) ^ (u64 cur[8] | (u64 cur[9] << 32));
           match d1 with
-            | 0 -> (match k with
-              | 2 -> true
+            | 0 -> (match k - 2 with
+              | 0 -> true
               | _ -> (
                 let d2 := (u64 a[10] | (u64 a[11] << 32)) ^ (u64 cur[10] | (u64 cur[11] << 32));
                 match d2 with
-                  | 0 -> (match k with
-                    | 3 -> true
+                  | 0 -> (match k - 3 with
+                    | 0 -> true
                     | _ -> (
                       let d3 := (u64 a[12] | (u64 a[13] << 32)) ^ (u64 cur[12] | (u64 cur[13] << 32));
                       match d3 with | 0 -> true | _ -> false
@@ -284,16 +292,16 @@ let val_same_cur : ref (vec u32) -> u32 -> ref (slice u32 16) -> u32 -> bool :=
   | _ _ _ _ -> false
 
 // Of the places in the non-zero mask the one whose value equals cur, by its name, or 0.
-let near_scan : ref (slice u32 16) -> ref (vec u32) -> u32 -> ref (slice u32 16) -> u32 -> u64 -> u32 / diverge :=
+let near_scan : ref (slice u32 16) -> ref (slice u32) -> u32 -> ref (slice u32 16) -> u32 -> u64 -> u32 / diverge :=
   | e vals hbits cur k mask -> (
     let b := ctz64 mask;
-    let at := 4 + (((b >> 3) + ((b & 1) << 3)) & 15);
+    let slot := (b >> 3) + ((b & 1) << 3);
     match true with
-      | _ when at < 16 -> (
-        let s := e[at];
-        let same := match (s ^ hbits) >> (id_bits & 31) with
-          | 0 -> val_same_cur vals ((s & (open_ - 1)) << 1) cur k
-          | _ -> false;
+      | _ when slot < 12 -> (
+        let s := e[4 + slot];
+        let same := match (s ^ hbits) < (id_mask + 1) with
+          | true -> val_same_cur vals ((s & (open_ - 1)) << 1) cur k
+          | false -> false;
         match same with
           | true -> s & id_mask
           | false -> match mask & (mask - 1) with
@@ -313,24 +321,27 @@ let near_place_hit : mut (slice u32 16) -> ref (vec u32) -> u32 -> u32 -> u32 ->
   | e vals h id k mask -> (
     let hbits := h << (id_bits & 31);
     let i := (id & (open_ - 1)) << 1;
+    let vs := vec.view vals;
     let found := match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len vals) -> (
-        let cur := ref vals[i..i + 16];
-        near_scan e vals hbits cur k mask
+      | _ when (i < 0xfffffff0) ∧ (i + 16 ≤ slice.len vs) -> (
+        let cur := ref vs[i..i + 16];
+        near_scan e vs hbits cur k mask
       )
       | _ -> 0;
-    let n := e[3];
     match found with
-      | 0 -> (match n < 12 with
-        | true -> (
-          let at := n >> 2;
-          e[at] := e[at] | (near_tag h << ((n & 3) << 3));
-          e[4 + n] := id | hbits;
-          e[3] := n + 1;
-          (id, n)
-        )
-        | false -> (0, n))
-      | _ -> (found, n)
+      | 0 -> (
+        let n := e[3];
+        match n < 12 with
+          | true -> (
+            let at := n >> 2;
+            e[at] := e[at] | (near_tag h << ((n & 3) << 3));
+            e[4 + n] := id | hbits;
+            e[3] := n + 1;
+            (id, n)
+          )
+          | false -> (0, n)
+      )
+      | _ -> (found, 0)
   )
 
 // find_near and put_near in one line  (fast_eval.cpp:202, 212). The value id of k words is

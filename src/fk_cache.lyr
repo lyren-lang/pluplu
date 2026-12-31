@@ -12,6 +12,13 @@ let env.core.result.(err, ok)
 let env.core.simd.(select_lanes, simd)
 let env.std.(vec)
 
+let grow_u64_fill_loop : mut (vec u64) -> slice u64 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (match vec.append tile xs with
+      | ok _ -> grow_u64_fill_loop xs tile want
+      | err _ -> fail no_memory)
+
 let grow_u64_fill : mut (vec u64) -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | xs want fill -> match vec.len xs < want with
     | false -> ()
@@ -19,24 +26,25 @@ let grow_u64_fill : mut (vec u64) -> u32 -> u64 -> () / alloc, state, diverge, f
       let tile : array u64 16 := [
         fill, fill, fill, fill, fill, fill, fill, fill, fill, fill, fill, fill, fill, fill, fill, fill,
       ];
-      match vec.append tile[0..16] xs with
-        | ok _ -> grow_u64_fill xs want fill
-        | err _ -> fail no_memory
+      grow_u64_fill_loop xs tile[0..16] want
     )
 
-let fill_u64_loop : mut (vec u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
-  | xs i n v when (i < 0xfffffffc) ∧ (i + 3 < n) ∧ (i + 3 < vec.len xs) -> (
-    xs[i] := v;
-    xs[i + 1] := v;
-    xs[i + 2] := v;
-    xs[i + 3] := v;
-    fill_u64_loop xs (i + 4) n v
+let fill_u64_slice : mut (slice u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | xs i n v when (i < 0xfffffff8) ∧ (i + 8 ≤ n) ∧ (i + 8 ≤ slice.len xs) -> (
+    simd.store (simd.splat 8 v) xs[i..i + 8];
+    fill_u64_slice xs (i + 8) n v
   )
-  | xs i n v when (i < n) ∧ (i < vec.len xs) -> (
+  | xs i n v when (i < n) ∧ (i < slice.len xs) -> (
     xs[i] := v;
-    fill_u64_loop xs (i + 1) n v
+    fill_u64_slice xs (i + 1) n v
   )
   | _ _ _ _ -> ()
+
+let fill_u64_loop : mut (vec u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | xs i n v -> (
+    let len := vec.len xs;
+    fill_u64_slice (mut xs[0..len]) i n v
+  )
 
 let ensure_u64 : mut (vec u64) -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | xs need fill -> (
@@ -70,12 +78,25 @@ let copy_u64 : ref (vec u64) -> u32 -> mut (vec u64) -> () / alloc, state, diver
   | _ _ _ -> ()
 
 // The same for the loose cache, by whole entries of 16 words that no key has.
-let fill_loose : mut (vec u32) -> u32 -> () / state, diverge :=
-  | xs i when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) -> (
+let fill_loose_slice : mut (slice u32) -> u32 -> () / state, diverge :=
+  | xs i when (i < 0xfffffff0) ∧ (i + 16 ≤ slice.len xs) -> (
     simd.store (simd.splat 16 (u32 0xffffffff)) xs[i..i + 16];
-    fill_loose xs (i + 16)
+    fill_loose_slice xs (i + 16)
   )
   | _ _ -> ()
+
+let fill_loose : mut (vec u32) -> u32 -> () / state, diverge :=
+  | xs i -> (
+    let len := vec.len xs;
+    fill_loose_slice (mut xs[0..len]) i
+  )
+
+let ensure_loose_loop : mut (vec u32) -> slice u32 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile need -> match vec.len xs < need with
+    | false -> vec.truncate need xs
+    | true -> (match vec.append tile xs with
+      | ok _ -> ensure_loose_loop xs tile need
+      | err _ -> fail no_memory)
 
 let ensure_loose : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs need -> match vec.len xs < need with
@@ -83,9 +104,7 @@ let ensure_loose : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
     | true -> (
       let no : u32 := 0xffffffff;
       let tile : array u32 16 := [no, no, no, no, no, no, no, no, no, no, no, no, no, no, no, no];
-      match vec.append tile[0..16] xs with
-        | ok _ -> ensure_loose xs need
-        | err _ -> fail no_memory
+      ensure_loose_loop xs tile[0..16] need
     )
 
 let clear_loose : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -369,11 +388,28 @@ let loose_key := (
   own : u64
 )
 
-// Lane i of a block of four cells holds bit 3 - i of its part of the mask.
-let lane_bits : array u32 12 := [2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1]
+// 16-entry LUT of 4-lane masks: row m has lane i = 0xffffffff iff bit (3 - i) of m is set.
+let mask_tbl : array u32 64 := [
+  0, 0, 0, 0,
+  0, 0, 0, 0xffffffff,
+  0, 0, 0xffffffff, 0,
+  0, 0, 0xffffffff, 0xffffffff,
+  0, 0xffffffff, 0, 0,
+  0, 0xffffffff, 0, 0xffffffff,
+  0, 0xffffffff, 0xffffffff, 0,
+  0, 0xffffffff, 0xffffffff, 0xffffffff,
+  0xffffffff, 0, 0, 0,
+  0xffffffff, 0, 0, 0xffffffff,
+  0xffffffff, 0, 0xffffffff, 0,
+  0xffffffff, 0, 0xffffffff, 0xffffffff,
+  0xffffffff, 0xffffffff, 0, 0,
+  0xffffffff, 0xffffffff, 0, 0xffffffff,
+  0xffffffff, 0xffffffff, 0xffffffff, 0,
+  0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+]
 
 // The cells one by one: at the lower end of the frames, or if the row reads them far apart.
-let gather_cells : ref (vec u32) -> mut (array u32 12) -> u32 -> u64 -> u32 -> bool -> () / state, diverge :=
+let gather_cells : ref (slice u32) -> mut (array u32 12) -> u32 -> u64 -> u32 -> bool -> () / state, diverge :=
   | _ _ _ 0 _ _ -> ()
   | fr cells top mask k apart -> (
     let b := ctz64 mask;
@@ -382,7 +418,7 @@ let gather_cells : ref (vec u32) -> mut (array u32 12) -> u32 -> u64 -> u32 -> b
       | true -> (
         let i := top - 1 - b;
         match true with
-          | _ when i < vec.len fr -> fr[i]
+          | _ when i < slice.len fr -> fr[i]
           | _ -> 0
       );
     let at := match apart with | true -> k | false -> k + b;
@@ -397,9 +433,10 @@ let loose_key_slow : ref (vec u32) -> u32 -> u64 -> u64 -> loose_key / state, di
     let start : array u32 12 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let cells := mut start;
     let from := near_from mask;
+    let fs := vec.view fr;
     (match (mask >> (from & 63)) >> 12 with
-      | 0 -> gather_cells fr cells top mask (0 - from) false
-      | _ -> gather_cells fr cells top mask 0 true);
+      | 0 -> gather_cells fs cells top mask (0 - from) false
+      | _ -> gather_cells fs cells top mask 0 true);
     (
       a := simd.load cells[0..4],
       b := simd.load cells[4..8],
@@ -421,17 +458,15 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
     match mask < 16 with
       | true -> (
         let lo := top - 4;
+        let m0 := u32 (mask & 15) << 2;
         match true with
-          | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) -> (
+          | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) -> (
             let w := ref fr[lo..lo + 4];
-            let z := simd.load w[0..4];
-            let has := simd.splat 4 (u32 (mask & 15));
-            let lc := simd.load lane_bits[8..12];
-            let none := simd.splat 4 (u32 0);
+            let none := simd.load mask_tbl[0..4];
             (
               a := none,
               b := none,
-              c := select_lanes (simd.eq (has & lc) lc) z none,
+              c := simd.load w[0..4] & simd.load mask_tbl[m0..m0 + 4],
               own := own
             )
           )
@@ -440,19 +475,16 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
       | false -> match mask < 256 with
         | true -> (
           let lo := top - 8;
+          let m0 := u32 (mask & 15) << 2;
+          let m1 := u32 ((mask >> 4) & 15) << 2;
           match true with
-            | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) -> (
+            | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) -> (
               let w := ref fr[lo..lo + 8];
-              let y := simd.load w[0..4];
-              let z := simd.load w[4..8];
-              let has := simd.splat 4 (u32 (mask & 255));
-              let lb := simd.load lane_bits[4..8];
-              let lc := simd.load lane_bits[8..12];
-              let none := simd.splat 4 (u32 0);
+              let none := simd.load mask_tbl[0..4];
               (
                 a := none,
-                b := select_lanes (simd.eq (has & lb) lb) y none,
-                c := select_lanes (simd.eq (has & lc) lc) z none,
+                b := simd.load w[0..4] & simd.load mask_tbl[m1..m1 + 4],
+                c := simd.load w[4..8] & simd.load mask_tbl[m0..m0 + 4],
                 own := own
               )
             )
@@ -460,21 +492,17 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
         )
         | false -> (
           let lo := top - 12;
+          let m0 := u32 (mask & 15) << 2;
+          let m1 := u32 ((mask >> 4) & 15) << 2;
+          let m2 := u32 ((mask >> 8) & 15) << 2;
           match true with
-            | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
+            | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr)
+                ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) ∧ (m2 < 61) ∧ (m2 + 4 ≤ 64) -> (
               let w := ref fr[lo..lo + 12];
-              let x := simd.load w[0..4];
-              let y := simd.load w[4..8];
-              let z := simd.load w[8..12];
-              let has := simd.splat 4 (u32 (mask & 4095));
-              let la := simd.load lane_bits[0..4];
-              let lb := simd.load lane_bits[4..8];
-              let lc := simd.load lane_bits[8..12];
-              let none := simd.splat 4 (u32 0);
               (
-                a := select_lanes (simd.eq (has & la) la) x none,
-                b := select_lanes (simd.eq (has & lb) lb) y none,
-                c := select_lanes (simd.eq (has & lc) lc) z none,
+                a := simd.load w[0..4] & simd.load mask_tbl[m2..m2 + 4],
+                b := simd.load w[4..8] & simd.load mask_tbl[m1..m1 + 4],
+                c := simd.load w[8..12] & simd.load mask_tbl[m0..m0 + 4],
                 own := own
               )
             )
@@ -488,14 +516,12 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
   | fr top mask own -> match mask < 16 with
     | true -> (
       let lo := top - 4;
+      let m0 := u32 (mask & 15) << 2;
       match true with
-        | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) -> (
+        | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) -> (
           let w := ref fr[lo..lo + 4];
-          let z := simd.load w[0..4];
-          let has := simd.splat 4 (u32 (mask & 15));
-          let lc := simd.load lane_bits[8..12];
-          let none := simd.splat 4 (u32 0);
-          let c := select_lanes (simd.eq (has & lc) lc) z none;
+          let none := simd.load mask_tbl[0..4];
+          let c := simd.load w[0..4] & simd.load mask_tbl[m0..m0 + 4];
           ((a := none, b := none, c := c, own := own), c)
         )
         | _ -> (
@@ -506,17 +532,14 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
     | false -> match mask < 256 with
       | true -> (
         let lo := top - 8;
+        let m0 := u32 (mask & 15) << 2;
+        let m1 := u32 ((mask >> 4) & 15) << 2;
         match true with
-          | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) -> (
+          | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) -> (
             let w := ref fr[lo..lo + 8];
-            let y := simd.load w[0..4];
-            let z := simd.load w[4..8];
-            let has := simd.splat 4 (u32 (mask & 255));
-            let lb := simd.load lane_bits[4..8];
-            let lc := simd.load lane_bits[8..12];
-            let none := simd.splat 4 (u32 0);
-            let b := select_lanes (simd.eq (has & lb) lb) y none;
-            let c := select_lanes (simd.eq (has & lc) lc) z none;
+            let none := simd.load mask_tbl[0..4];
+            let b := simd.load w[0..4] & simd.load mask_tbl[m1..m1 + 4];
+            let c := simd.load w[4..8] & simd.load mask_tbl[m0..m0 + 4];
             ((a := none, b := b, c := c, own := own), c + (b << 15) + (b << 4))
           )
           | _ -> (
@@ -526,20 +549,16 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
       )
       | false -> (
         let lo := top - 12;
+        let m0 := u32 (mask & 15) << 2;
+        let m1 := u32 ((mask >> 4) & 15) << 2;
+        let m2 := u32 ((mask >> 8) & 15) << 2;
         match true with
-          | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
+          | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr)
+              ∧ (m0 < 61) ∧ (m0 + 4 ≤ 64) ∧ (m1 < 61) ∧ (m1 + 4 ≤ 64) ∧ (m2 < 61) ∧ (m2 + 4 ≤ 64) -> (
             let w := ref fr[lo..lo + 12];
-            let x := simd.load w[0..4];
-            let y := simd.load w[4..8];
-            let z := simd.load w[8..12];
-            let has := simd.splat 4 (u32 (mask & 4095));
-            let la := simd.load lane_bits[0..4];
-            let lb := simd.load lane_bits[4..8];
-            let lc := simd.load lane_bits[8..12];
-            let none := simd.splat 4 (u32 0);
-            let a := select_lanes (simd.eq (has & la) la) x none;
-            let b := select_lanes (simd.eq (has & lb) lb) y none;
-            let c := select_lanes (simd.eq (has & lc) lc) z none;
+            let a := simd.load w[0..4] & simd.load mask_tbl[m2..m2 + 4];
+            let b := simd.load w[4..8] & simd.load mask_tbl[m1..m1 + 4];
+            let c := simd.load w[8..12] & simd.load mask_tbl[m0..m0 + 4];
             ((a := a, b := b, c := c, own := own), (a ^ c) + (b << 15) + (b << 4))
           )
           | _ -> (
