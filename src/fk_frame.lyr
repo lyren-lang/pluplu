@@ -38,23 +38,28 @@ let fkf_fail_too_many : mut ram -> () / alloc, state, diverge, fail escape :=
     fail e
   )
 
+// The vector never grows beyond fkf_max_cells, so its length is the only limit to ask for.
 let {pub} fkf_need : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k -> (
     let want := u64 m.fk_fsp_v + k;
-    match u64 fkf_max_cells < want with
-      | true -> fkf_fail_too_many m
-      | false -> (
-        let w32 := u32 (want & 0xffffffff);
-        match vec.len m.fk_frame < w32 with
-          | true -> grow_frame_zeros m.fk_frame w32
-          | false -> ()
-      )
+    match u64 (vec.len m.fk_frame) < want with
+      | true -> fkf_need_grow m want
+      | false -> ()
   )
+
+// Apart, and called from two places, so that the callers need not save registers for it.
+let fkf_need_grow : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m want -> match u64 fkf_max_cells < want with
+    | true -> fkf_fail_too_many m
+    | false -> grow_frame_zeros m.fk_frame (u32 (want & 0xffffffff))
 
 let {pub} fkf_alloc : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m n -> (
-    fkf_need m (u64 n);
-    let t := m.fk_fsp_v + n;
+    let want := u64 m.fk_fsp_v + u64 n;
+    (match u64 (vec.len m.fk_frame) < want with
+      | true -> fkf_need_grow m want
+      | false -> ());
+    let t := u32 (want & 0xffffffff);
     m.fk_fsp_v := t;
     t
   )
