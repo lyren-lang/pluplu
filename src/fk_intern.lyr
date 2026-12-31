@@ -3,7 +3,7 @@
 //   +0 : tag[0..7]  (8 bytes)
 //   +1 : tag[8..11] (low 32 bits) | (u64 n << 32)
 //   +2..+7 : id[0..11] packed 2 per u64 (id[2j] | (u64 id[2j+1] << 32))
-let env.package.const_fast_h.(id_bits, id_mask)
+let env.package.const_fast_h.(id_bits, id_mask, nearline_places)
 let env.package.fk_val.(val_is_1, val_is_2, val_is_value_native)
 let env.package.machine.(ctz64, declined, escape, ram)
 let env.core.array.(array, vec)
@@ -68,13 +68,43 @@ let {pub} fk_hash_1 : u32 -> u64 -> u32 :=
 
 // Fast native hash for k=2 (exact match to vec_hash_words for q=[q0, q1, 0, 0])
 let {pub} fk_hash_2 : u32 -> u64 -> u64 -> u32 :=
-  | wv q0 q1 -> (
+  | wv q0 q1 -> fk_hash_3 wv q0 q1 0
+
+let {pub} fk_hash_3 : u32 -> u64 -> u64 -> u64 -> u32 :=
+  | wv q0 q1 q2 -> (
     let p0 := u128 (q0 ^ 0x243F6A8885A308D3) * u128 (q1 ^ (u64 wv << 32) ^ 0x13198A2E03707344);
     let h0 := u64 (p0 & 0xffffffffffffffff) ^ u64 (p0 >> 64);
-    let p1 := u128 h0 * u128 0xA4093822299F31D0;
+    let p1 := u128 (h0 ^ q2) * u128 0xA4093822299F31D0;
     let h1 := u64 (p1 & 0xffffffffffffffff) ^ u64 (p1 >> 64);
     u32 (h1 >> 32)
   )
+
+// A new key may bypass the full scan only when no tag can match and the
+// primary line has room. Stale bytes in unused positions can only cause
+// a fallback to the ordinary lookup.
+let can_insert : ref (vec u64) -> u32 -> u32 -> bool :=
+  | xs base h when (base < 0xfffffff8) ∧ (base + 1 < vec.len xs) -> (
+    let hi := xs[base + 1];
+    let n := u32 (hi >> 32);
+    match n with
+      | 0 -> true
+      | _ when n < nearline_places -> (
+        let rep := u64 ((h >> 5) & 0xff) * 0x0101010101010101;
+        let lo := xs[base] ^ rep;
+        let last := hi ^ rep;
+        match (lo - 0x0101010101010101) & ~lo & 0x8080808080808080 with
+          | 0 -> (match (last - 0x01010101) & ~last & 0x80808080 with
+            | 0 -> true
+            | _ -> n ≤ 8)
+          | _ -> false
+      )
+      | _ -> false
+  )
+  | _ _ _ -> false
+
+let {pub} fk_nl_can_insert : mut ram -> bool -> u32 -> u32 -> bool :=
+  | m false line h -> can_insert m.fk_nl_c (line << 3) h
+  | m true line h -> can_insert m.fk_nl_o (line << 3) h
 
 // ---- Tier.tab operations
 

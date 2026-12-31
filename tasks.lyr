@@ -113,6 +113,7 @@ let test_name : u32 -> string :=
   | 3 -> "base"
   | 4 -> "bignum"
   | 5 -> "sha256"
+  | 7 -> "native"
   | _ -> "level"
 
 let verify : u32 -> u8 / async, process, log, alloc, diverge, fs.write :=
@@ -124,6 +125,7 @@ let verify : u32 -> u8 / async, process, log, alloc, diverge, fs.write :=
   | 3 -> compare "base" "ab34effcfd9c4c422ab05599306dc8d887f8096539d23ddb3a78efb1f165974e" (tool "./build/base_test")
   | 4 -> compare "bignum" "4f6942f6817900337e2a40cf6b35bae5fda6dfe035feab11074019b59eb69b98" (tool "./build/bignum_test")
   | 5 -> compare "sha256" "944d1bfac463c417f1601376a23a3ea4de6f9d5662b9c4adb2993ebd255b734c" (tool "./build/sha256_test")
+  | 7 -> passed (tool "./build/native_test")
   | _ -> compare "level" "d0341b4e430ca42f24befca77782ea1c746646eb39c5ca24b5dc4621de06d732" (tool "./build/level_test")
 
 let tests : u32 -> u32 -> u8 / async, process, log, alloc, io, diverge, fs.read, fs.write :=
@@ -183,7 +185,7 @@ let dispatch :=
     | "tools" -> tools 0
     | "hot" -> passed (build "test/hot.lyr" "hot")
     | "test-profile" -> profile_test ()
-    | "test" -> tests 0 7
+    | "test" -> tests 0 8
     | "test-stock" -> tests 0 6
     | "test-isolated" -> tests 6 7
     | "test-level" -> tests 6 7

@@ -228,6 +228,32 @@ let {pub} val_is_2 : mut ram -> u32 -> u32 -> u64 -> u64 -> bool :=
       )
   )
 
+let write_three : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | xs b w q0 q1 q2 -> (
+    (match vec.len xs < b + 12 with | true -> fk_zero_grow xs (b + 12) | false -> ());
+    match true with
+      | _ when (b < 0xfffffff4) ∧ (b + 11 < vec.len xs) -> (
+        xs[b] := w;
+        xs[b + 1] := 0;
+        xs[b + 2] := 0;
+        xs[b + 3] := 0;
+        xs[b + 4] := 0;
+        xs[b + 5] := 0;
+        xs[b + 6] := u32 (q0 & 0xffffffff);
+        xs[b + 7] := u32 (q0 >> 32);
+        xs[b + 8] := u32 (q1 & 0xffffffff);
+        xs[b + 9] := u32 (q1 >> 32);
+        xs[b + 10] := u32 (q2 & 0xffffffff);
+        xs[b + 11] := u32 (q2 >> 32);
+      )
+      | _ -> fail (declined "invalid three-word value")
+  )
+
+let {pub} val_write_3 : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m id w q0 q1 q2 -> match id < open_ with
+    | true -> write_three m.fk_c (id << 1) w q0 q1 q2
+    | false -> write_three m.fk_o ((id ^ open_) << 1) w q0 q1 q2
+
 // Pure native k=1 equality check (zero VM reads, zero / fail escape!)
 let {pub} val_is_1 : mut ram -> u32 -> u32 -> u64 -> bool :=
   | m id w q0 -> (

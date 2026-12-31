@@ -13,8 +13,8 @@ Linux で [Lyren](https://github.com/ubugeeei-prod/lyren) の `lyr` を用意し
 |コマンド|内容|
 |---|---|
 |`./tasks all`|[本体](src/entry.lyr) を `build/pluplu` にビルド|
-|`./tasks test`|machine、proc、options、base、bignum、sha256、level をビルドして検証|
-|`./tasks test-stock`|level を除く 6 種類を検証|
+|`./tasks test`|machine、proc、options、base、bignum、sha256、level、native をビルドして検証|
+|`./tasks test-stock`|先頭の 6 種類を検証|
 |`./tasks test-level` または `./tasks test-isolated`|level のペア比較のみ検証|
 |`./tasks tools`|下記の比較・計測用プログラムをビルド|
 |`./tasks test-profile`|関数別集計の境界、末尾ジャンプ、不正な入力を検証|

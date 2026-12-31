@@ -1,8 +1,11 @@
 // Port of pluplu's fast_whnf.cpp (lines 8 to 521).
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u16, u32, u64, u128)
+let env.core.option.(none, option, some)
+let env.core.result.(err, ok)
+let env.std.(vec)
 let env.package.base.(arena_release_to)
 let env.package.base_h.(
   arena_mark, genmap_find, genmap_put, vec_data, vec_get32, vec_get64, vec_len, vec_pop32, vec_push32,
@@ -50,7 +53,7 @@ let env.package.globals.(gv_g, gv_p, gv_wk)
 let env.package.lay_base_h.(arenamark_sizeof, str_len, str_s, vec_n)
 let env.package.lay_bignum_h.(bn_n)
 let env.package.lay_fast_h.(
-  fk_arena, fk_bigs, fk_c_major, fk_field_rows_used, fk_format, fk_l, fk_left_out, fk_list_size,
+  fk_arena, fk_bigs, fk_c_major, fk_field_rows_used, fk_format, fk_hidden_at, fk_l, fk_left_out, fk_list_size,
   fk_lp, fk_quot_init, fk_sized_list, fk_stk, fkfieldfn_arity, fkfieldfn_d, fkfieldfn_idx,
   fkfieldfn_sname, fkfieldrow_arity, fkfieldrow_d, fkfieldrow_idx, fkfieldrow_lets, fkfieldrow_row,
   fkfieldrow_sname,
@@ -72,7 +75,7 @@ let env.package.lay_wk_h.(
   wellknown_string, wellknown_string_oflist, wellknown_uint8, wellknown_uint8_ofnat,
 )
 let env.package.machine.(
-  div64, escape, i32_of_u32, ld16, ld32, ld64, ld8, ldb, lit, memset, mod64, ram, st16, st32, st64,
+  div64, escape, i32_of_u32, ld16, ld32, ld64, ld8, ldb, lit, memset, mod64, ram, rec_info, st16, st32, st64,
   stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
 )
 let env.package.prelude_h.(prelude_list_arity, prelude_list_op, prelude_op)
@@ -721,14 +724,10 @@ let fast_whnf_copy_cells : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, st
 
 // the right side applied to the arguments  (fast_whnf.cpp:229-247); returns 0 if none, else V
 let ind_reduce_apply :
-  mut ram -> u64 -> u32 -> bool -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v cheap_proj rec_ rec_fn major major_rule nfields na major_idx -> (
+  mut ram -> u64 -> u32 -> bool -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v cheap_proj nfixed rec_fn major major_rule nfields na major_idx -> (
     // The rule's arguments: params, motives, minors, then the constructor's
     // fields. A frame has the last first.
-    let n1 := ld32 m (rec_ + decl_n1);
-    let n3 := ld32 m (rec_ + decl_n3);
-    let n4 := ld32 m (rec_ + decl_n4);
-    let nfixed := n1 + n3 + n4;
     let nrhs := nfixed + nfields;
     let save := m.fk_fsp_v;
     let t := fkf_alloc m nrhs;
@@ -769,15 +768,15 @@ let ind_reduce_apply :
 
 // get_rec_rule_for  (fast_whnf.cpp:214-228)
 let ind_reduce_with_major :
-  mut ram -> u64 -> u32 -> bool -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v cheap_proj rec_ rec_fn major nrules rules na major_idx -> (
+  mut ram -> u64 -> u32 -> bool -> ref rec_info -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v cheap_proj info rec_fn major na -> (
     let mfn := fk_head m self major;
     let tg := fk_tag m self mfn;
     match decide_bool (tg = v_const) with
       | false -> 0
       | true -> (
         let mname := fast_whnf_val_a m self mfn;
-        let rule := ind_reduce_rule m rules nrules mname 0;
+        let rule := ind_reduce_rule m info.rules info.nrules mname 0;
         match rule with
           | 0 -> 0
           | _ -> (
@@ -788,19 +787,21 @@ let ind_reduce_with_major :
               | false -> (
                 let lvs := fast_whnf_val_b m self rec_fn;
                 let lp := vec_get32 m (self + fk_lp) lvs;
-                let nlp := ld32 m (rec_ + decl_nlp);
+                let nlp := info.nlp;
                 match decide_bool (lp = nlp) with
                   | false -> 0
-                  | true -> ind_reduce_apply m self v cheap_proj rec_ rec_fn major rule nfields na major_idx
+                  | true -> ind_reduce_apply m self v cheap_proj info.fixed rec_fn major rule nfields na (u32 (info.major_idx & 0xffffffff))
               )
           )
       )
   )
 
 // the major premise made a constructor application  (fast_whnf.cpp:204-213)
-let ind_reduce_major : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self major0 induct rec_ -> (
-    let flags := ld8 m (rec_ + decl_flags);
+let ind_reduce_major : mut ram -> u64 -> u32 -> ref rec_info -> u32 / alloc, state, diverge, fail escape :=
+  | m self major0 info -> (
+    let rec_ := info.decl;
+    let induct := info.induct;
+    let flags := info.flags;
     let major1 := match flags & rf_k with
       | 0 -> major0
       | _ -> (
@@ -818,7 +819,7 @@ let ind_reduce_major : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state
     match natlit with
       | true -> fk_nat_lit_to_ctor m self major
       | false -> (
-        let format := ld32 m (self + fk_format);
+        let format := info.format;
         match decide_bool (tg = v_str) ∧ (i32_of_u32 format < 32) with
           | true -> (
             let expand := ldb m (gv_p + prelude_str_expand);
@@ -829,67 +830,97 @@ let ind_reduce_major : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state
               )
               | false -> major
           )
-          | false -> fk_to_ctor_when_structure m self induct rec_ major
+          | false -> match info.iflags & if_eta with
+            | 0 -> major
+            | _ -> fk_to_ctor_when_structure m self induct rec_ major
       )
   )
 
-// behind the tests of the recursor  (fast_whnf.cpp:195-203)
-let ind_reduce_rec : mut ram -> u64 -> u32 -> bool -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v cheap_proj rec_ rec_fn nrules rules -> (
-    let induct_name := fk_major_induct m self rec_;
-    match decide_bool (induct_name = none_) with
-      | true -> 0
-      | false -> (
-        let induct := fk_find m self induct_name;
-        match induct with
-          | 0 -> 0
-          | _ -> (
-            let kind := ld8 m (induct + decl_kind);
-            match decide_bool (kind = dk_induct) with
-              | false -> 0
-              | true -> (
-                let format := ld32 m (self + fk_format);
-                let iflags := ld8 m (induct + decl_flags);
-                match (32 ≤ i32_of_u32 format) ∧ decide_bool (iflags & if_large_elim = 0) with
-                  | true -> 0
-                  | false -> (
-                    let na := fk_nargs m self v;
-                    let major_idx64 := fast_whnf_major_idx m rec_;
-                    match u64 na ≤ major_idx64 with
-                      | true -> 0
-                      | false -> (
-                        let major_idx := u32 (major_idx64 & 0xffffffff);
-                        let major0 := fk_arg m self v major_idx;
-                        let major := ind_reduce_major m self major0 induct rec_;
-                        ind_reduce_with_major m self v cheap_proj rec_ rec_fn major nrules rules na major_idx
-                      )
-                  )
-              )
-          )
-      )
+// Decl is 64 bytes. The full key is checked on lookup, so a collision
+// only replaces an entry and cannot change visibility.
+let rec_slot : u64 -> u32 :=
+  | d -> u32 ((d >> 6) & 31)
+
+// Grow lazily to at most 32 entries. Padding with the same key is safe
+// because each declaration can only hit in its own slot. On allocation
+// failure the caller still has the validated result for this reduction.
+let remember_rec : mut ram -> u32 -> rec_info -> () / alloc, state, diverge :=
+  | m i info when i < vec.len m.fk_rec -> (m.fk_rec[i] := info;)
+  | m i info -> match vec.push info m.fk_rec with
+    | ok _ -> remember_rec m i info
+    | err _ -> ()
+
+// Only cache successful lookups. A hidden declaration may become visible later.
+let ind_prepare : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> option rec_info / alloc, state, diverge, fail escape :=
+  | m self rec_ hidden rules nrules -> (
+    let name := fk_major_induct m self rec_;
+    let induct := match decide_bool (name = none_) with
+      | true -> u64 0
+      | false -> fk_find m self name;
+    match induct with
+      | 0 -> none
+      | _ -> match ld8 m (induct + decl_kind) with
+        | kind when kind = dk_induct -> (
+          let format := ld32 m (self + fk_format);
+          let iflags := ld8 m (induct + decl_flags);
+          match (32 ≤ i32_of_u32 format) ∧ decide_bool (iflags & if_large_elim = 0) with
+            | true -> none
+            | false -> (
+              let fixed := u64 (ld32 m (rec_ + decl_n1)) + u64 (ld32 m (rec_ + decl_n3))
+                + u64 (ld32 m (rec_ + decl_n4));
+              let idx := fixed + u64 (ld32 m (rec_ + decl_n2));
+              let flags := ld8 m (rec_ + decl_flags);
+              let nlp := ld32 m (rec_ + decl_nlp);
+              let info := rec_info (owner := self, hidden := hidden, decl := rec_,
+                induct := induct, rules := rules, nrules := nrules, major_idx := idx,
+                fixed := u32 (fixed & 0xffffffff), nlp := nlp, flags := flags,
+                iflags := iflags, format := format);
+              remember_rec m (rec_slot rec_) info;
+              some info
+            )
+        )
+        | _ -> none
+  )
+
+let ind_lookup : mut ram -> u64 -> u64 -> option rec_info / alloc, state, diverge, fail escape :=
+  | m self rec_ -> (
+    // hidden_at and hidden_n are adjacent u32s. Visibility changes within
+    // a session as each part of an inductive block becomes available.
+    let hidden := ld64 m (self + fk_hidden_at);
+    let i := rec_slot rec_;
+    match true with
+      | _ when (i < vec.len m.fk_rec) ∧ (rec_ = m.fk_rec[i].decl)
+        ∧ (self = m.fk_rec[i].owner) ∧ (hidden = m.fk_rec[i].hidden) -> some m.fk_rec[i]
+      | _ -> match ld8 m (rec_ + decl_kind) with
+        | kind when kind = dk_rec -> (
+          let ext := ld64 m (rec_ + decl_ext);
+          let rules := ext + 4 + u64 (ld32 m ext) * 4;
+          match ld32 m rules with
+            | 0 -> none
+            | nrules -> ind_prepare m self rec_ hidden rules nrules
+        )
+        | _ -> none
   )
 
 // V FK::ind_reduce(V v, bool cheap_proj)  (fast_whnf.cpp:188); 0 = false
 let {pub} fk_ind_reduce : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self v cheap_proj -> (
     let rec_fn := fast_whnf_val_a m self v;
-    let rec_ := fk_decl_of m self rec_fn;
-    match rec_ with
+    match fk_decl_of m self rec_fn with
       | 0 -> 0
-      | _ -> (
-        let kind := ld8 m (rec_ + decl_kind);
-        match decide_bool (kind = dk_rec) with
-          | false -> 0
-          | true -> (
-            let ext := ld64 m (rec_ + decl_ext);
-            let n0 := ld32 m ext;
-            let rules := ext + 4 + u64 n0 * 4;
-            let nrules := ld32 m rules;
-            match nrules with
-              | 0 -> 0
-              | _ -> ind_reduce_rec m self v cheap_proj rec_ rec_fn nrules rules
-          )
-      )
+      | rec_ -> match ind_lookup m self rec_ with
+        | none -> 0
+        | some info -> (
+          // Reducing the major premise can recursively replace the cache.
+          let na := fk_nargs m self v;
+          match u64 na ≤ info.major_idx with
+            | true -> 0
+            | false -> (
+              let major0 := fk_arg m self v (u32 (info.major_idx & 0xffffffff));
+              let major := ind_reduce_major m self major0 info;
+              ind_reduce_with_major m self v cheap_proj info rec_fn major na
+            )
+        )
   )
 
 // behind the choice of the positions  (fast_whnf.cpp:262-269)

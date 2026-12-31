@@ -46,6 +46,14 @@ let {pub} escape := (
   | bug string          // CHECK failed, or the port went wrong: "internal error: <text>", status 134
 )
 
+// Validated recursor lookups. Only immutable declaration metadata lives
+// here. In particular this never holds a Val or a pointer into a Tier.
+let {pub} rec_info := (
+  owner : u64, hidden : u64, decl : u64, induct : u64, rules : u64,
+  nrules : u32, major_idx : u64, fixed : u32, nlp : u32,
+  flags : u8, iflags : u8, format : u32,
+)
+
 let {pub} ram := (
   w : vec u64,          // the words that have been written, in pages of 8192; the first page stays zero
   pt : vec u32,         // for each 64 KiB of addresses the first word of its page in w, 0 while nothing is written
@@ -92,6 +100,7 @@ let {pub} ram := (
   fk_cn_lim : u64,      // packed (closed tier_lim << 32) | closed tier_n
   fk_on_lim : u64,      // packed (open tier_lim << 32) | open tier_n
   fk_decls_p : u64,     // cached G.decls VM pointer
+  fk_rec : vec rec_info,
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -192,6 +201,7 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_cn_lim := 0,
       fk_on_lim := 0,
       fk_decls_p := 0,
+      fk_rec := vec.empty (),
     ));
     grown m;
     set_brk m globals_end;

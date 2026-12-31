@@ -45,13 +45,13 @@ let env.package.fk_frame.(
 )
 let env.package.fk_map.(fkm_clear, fkm_open_clear)
 let env.package.fk_intern.(
-  fk_bk_alloc, fk_hash_1, fk_hash_2, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_find_2, fk_nl_get_id,
+  fk_bk_alloc, fk_hash_1, fk_hash_2, fk_hash_3, fk_nl_can_insert, fk_nl_clear, fk_nl_find, fk_nl_find_1, fk_nl_find_2, fk_nl_get_id,
   fk_nl_get_n, fk_nl_put, fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get,
   fk_tab_init_native, fk_tab_set, fk_tab_zero_native,
 )
 let env.package.fk_val.(
   val_clear_tier, val_copy_q_to_ram, val_copy_rest_to_ram, val_get_u32, val_get_u64, val_get_wa,
-  val_init_tiers, val_is_1, val_is_2, val_set_u32, val_spread_rest, val_write_1, val_write_2, val_write_new,
+  val_init_tiers, val_is_1, val_is_2, val_set_u32, val_spread_rest, val_write_1, val_write_2, val_write_3, val_write_new,
 )
 let env.package.globals.(gv_g, gv_g_stack_limit, gv_p, gv_wk)
 let env.package.lay_base_h.(genmap_sizeof, str_len, str_s, vec_d, vec_n, vec_sizeof)
@@ -517,6 +517,34 @@ let {pub} fk_intern_here : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / a
 let {pub} fk_intern : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q k newest -> fk_intern_here m self w q k newest
 
+// Four or five arguments and the head fit in three words. Only materialize
+// a VM key if the tag filter cannot rule out a hit or the line is full.
+let fk_intern_3 : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self w q0 q1 q2 newest -> (
+    let is_open := open_ ≤ newest;
+    let line := (match is_open with | false -> newest | true -> newest ^ open_) >> (line_shift & 31);
+    let h := fk_hash_3 w q0 q1 q2;
+    match (ph < newest) ∧ fk_nl_can_insert m is_open line h with
+      | true -> (
+        let t := match is_open with | true -> self + fk_tier + tier_sizeof | false -> self + fk_tier;
+        let id := fk_alloc_id m self t 3;
+        val_write_3 m id w q0 q1 q2;
+        fk_nl_put m is_open false line h id;
+        id
+      )
+      | false -> (
+        let stop := stack_top m;
+        let q := stack_alloc m 32;
+        st64 m q q0;
+        st64 m (q + 8) q1;
+        st64 m (q + 16) q2;
+        st64 m (q + 24) 0;
+        let id := fk_intern_here m self w q 3 newest;
+        stack_release m stop;
+        id
+      )
+  )
+
 // Fast zero-stack_alloc k=2 interning directly from registers (w, q0, q1)
 let fk_intern_far_2_from :
   mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -933,42 +961,27 @@ let {pub} native_op : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape
 
 // u32 const_hash(u64 name_list)  (fast_eval.cpp:309)
 let {pub} const_hash : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m name_list -> (
-    let top := stack_top m;
-    let q := stack_alloc m 32;
-    st64 m q name_list;
-    st64 m (q + 8) 0;
-    st64 m (q + 16) 0;
-    st64 m (q + 24) 0;
-    let h := vec_hash_words m v_const q 1;
-    stack_release m top;
-    h
-  )
+  | _ name_list -> fk_hash_1 v_const name_list
 
-// u32 FK::hash_of(V v)  (fast_eval.cpp:313)
+// Rehash small values in the native table with the same zero padding used
+// when they were interned. Const keys contain only the name and level list.
 let {pub} fk_hash_of : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
     let w := val_get_u32 m v 0;
     match decide_bool ((w & 15) = v_const) with
-      | true -> (
-        let first := val_get_u64 m v 6;
-        const_hash m first
-      )
-      | false -> (
-        let k := fk_words m self v;
-        let top := stack_top m;
-        let bytes := match k < vec_at_once with
-          | true -> u64 32
-          | false -> 8 * u64 k;
-        let q := stack_alloc m bytes;
-        (match k < vec_at_once with
-          | true -> memset m q 0 32
-          | false -> ());
-        val_copy_q_to_ram m v q k;
-        let h := vec_hash_words m w q k;
-        stack_release m top;
-        h
-      )
+      | true -> fk_hash_1 v_const (val_get_u64 m v 6)
+      | false -> match fk_words m self v with
+        | 1 -> fk_hash_1 w (val_get_u64 m v 6)
+        | 2 -> fk_hash_2 w (val_get_u64 m v 6) (val_get_u64 m v 8)
+        | 3 -> fk_hash_3 w (val_get_u64 m v 6) (val_get_u64 m v 8) (val_get_u64 m v 10)
+        | k -> (
+          let top := stack_top m;
+          let q := stack_alloc m (8 * u64 k);
+          val_copy_q_to_ram m v q k;
+          let h := vec_hash_words m w q k;
+          stack_release m top;
+          h
+        )
   )
 
 // const_place(under(name, list)) = ConstSlot{under(name, list), id, 0};  (fast_eval.cpp:336, 359)
@@ -2663,34 +2676,53 @@ let fk_eval_app_head : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc
 
 let fk_eval_app_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx fn3 a0 a1 a2 -> (
-    let stop := stack_top m;
-    let q := stack_alloc m (u64 (div (app_inline + spare) 2 + 1) * 8);
-    st64 m q (u64 a0 << 32);
-    st64 m (q + 8) (u64 a1 | (u64 a2 << 32));
-    st64 m (q + 16) 0;
-    st64 m (q + 24) 0;
     let n1 := match a0 < a1 with | true -> a1 | false -> a0;
     let n2 := match n1 < a2 with | true -> a2 | false -> n1;
     let (_, fn4, xb3) := row_get_wab m fn3;
     let a3 := fk_eval m self xb3 top cx;
     let n3 := match n2 < a3 with | true -> a3 | false -> n2;
     let w4 := row_get_w m fn4;
-    let (fn_, n, newest, long_) := match decide_bool ((w4 & 15) = t_app) with
+    match decide_bool ((w4 & 15) = t_app) with
       | false -> (
-        st64 m (q + 16) (u64 a3);
-        (fn4, u32 4, n3, false)
+        let h := fk_eval m self fn4 top cx;
+        let hw := val_get_u32 m h 0;
+        let th := hw & 15;
+        match decide_bool ((th = v_app) ∨ (th = v_lam)) with
+          | true -> (
+            let save := m.fk_fsp_v;
+            let f := fkf_alloc m 4;
+            fkf_set m f 0 a0;
+            fkf_set m f 1 a1;
+            fkf_set m f 2 a2;
+            fkf_set m f 3 a3;
+            let r := fk_mk_app m self h f 4;
+            m.fk_fsp_v := save;
+            r
+          )
+          | false -> (
+            let newest := match n3 < h with | true -> h | false -> n3;
+            let word := v_app | (hw & vf_head) | (u32 4 << (vsub_shift & 31));
+            fk_intern_3 m self word ((u64 a0 << 32) | u64 h) ((u64 a2 << 32) | u64 a1) (u64 a3) newest
+          )
       )
-      | true -> fk_eval_app_args m self top cx q fn4 4 (u64 a3) n3;
-    match long_ with
       | true -> (
-        stack_release m stop;
-        fk_eval_app_long m self row top cx
-      )
-      | false -> (
-        let h := fk_eval m self fn_ top cx;
-        let v := fk_eval_app_head m self q h n newest;
-        stack_release m stop;
-        v
+        let stop := stack_top m;
+        let q := stack_alloc m (u64 (div (app_inline + spare) 2 + 1) * 8);
+        st64 m q (u64 a0 << 32);
+        st64 m (q + 8) (u64 a1 | (u64 a2 << 32));
+        st64 m (q + 24) 0;
+        let (fn_, n, newest, long_) := fk_eval_app_args m self top cx q fn4 4 (u64 a3) n3;
+        match long_ with
+          | true -> (
+            stack_release m stop;
+            fk_eval_app_long m self row top cx
+          )
+          | false -> (
+            let h := fk_eval m self fn_ top cx;
+            let v := fk_eval_app_head m self q h n newest;
+            stack_release m stop;
+            v
+          )
       )
   )
 
@@ -3117,6 +3149,7 @@ let {pub} fk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     st64 m (self + fk_fsp) 0;
     m.fk_fsp_v := 0;
     m.fk_decls_p := ld64 m (gv_g + store_decls);
+    vec.truncate 0 m.fk_rec;
     fk_init_caches m self k
   )
 
@@ -3237,6 +3270,7 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     st64 m (st + faststats_resets) (resets + 1);
     st32 m (self + fk_tasks_seen) 0;
     m.fk_decls_p := ld64 m (gv_g + store_decls);
+    vec.truncate 0 m.fk_rec;
     fk_reset_open m self;
     let t := self + fk_tier;
     let made := ld32 m (t + tier_made);

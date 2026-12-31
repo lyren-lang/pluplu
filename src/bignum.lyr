@@ -15,6 +15,7 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(i32, u8, u32, u64, u128)
+let env.core.simd.(simd)
 let env.std.(vec)
 
 // BN* bn_new(Arena* A, size_t n)  (bignum.cpp:6)
@@ -57,8 +58,13 @@ let bn_set_word : mut (vec u64) -> u32 -> u64 -> () / state :=
   | w i v when i < vec.len w -> (w[i] := v;)
   | _ _ _ -> ()
 
-// Fast 4x-unrolled word zeroing and copying (reusing bn_pages1 / bn_pages2)
+// The page helpers bound each run. Store unaligned vectors for full blocks,
+// then finish the last partial block without writing into the following value.
 let bn_zero_words : mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+  | w di cnt when (48 ≤ cnt) ∧ (di < 0xffffffd0) ∧ (di + 48 ≤ vec.len w) -> (
+    simd.store (simd.splat 48 (u64 0)) w[di..di + 48];
+    bn_zero_words w (di + 48) (cnt - 48)
+  )
   | w di cnt when (4 ≤ cnt) ∧ (di < 0xfffffffc) ∧ (di + 3 < vec.len w) -> (
     w[di] := 0;
     w[di + 1] := 0;
@@ -84,6 +90,12 @@ let bn_zero_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail es
 
 // Overlap-safe upward word copy (safe whenever di <= si or disjoint)
 let bn_copy_words : mut (vec u64) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | w di dend si when (di < 0xffffffe8) ∧ (di + 24 ≤ dend) ∧ (di + 24 ≤ vec.len w)
+      ∧ (si < 0xffffffe8) ∧ (si + 24 ≤ vec.len w) -> (
+    let block := simd.load w[si..si + 24];
+    simd.store block w[di..di + 24];
+    bn_copy_words w (di + 24) dend (si + 24)
+  )
   | w di dend si when (di < dend) ∧ (di < vec.len w) ∧ (si < vec.len w) -> (
     w[di] := w[si];
     bn_copy_words w (di + 1) dend (si + 1)
