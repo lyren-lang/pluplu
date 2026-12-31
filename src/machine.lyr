@@ -114,6 +114,9 @@ let {pub} rec_info := (
   owner : u64, hidden : u64, decl : u64, induct : u64, rules : u64,
   nrules : u32, major_idx : u64, fixed : u32, nlp : u32,
   flags : u8, iflags : u8, format : u32,
+  lvs : u32,            // the last level list whose length was found to be nlp, none_ at first
+  name0 : u32, nf0 : u32, rhs0 : u32,     // the first two rules as they are in decl.ext
+  name1 : u32, nf1 : u32, rhs1 : u32,
 )
 
 let {pub} ram := (
@@ -377,6 +380,32 @@ let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
           | _ -> fail_wd64 i
       )
       | _ -> fail_ld64 a
+  )
+
+let ld64x4_slow : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
+  | m a -> (
+    let x0 := ld64 m a;
+    let x1 := ld64 m (a + 8);
+    let x2 := ld64 m (a + 16);
+    let x3 := ld64 m (a + 24);
+    (x0, x1, x2, x3)
+  )
+
+// Four adjacent words at once.
+let {pub} ld64x4 : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    let at_ := u32 ((off >> 3) & 8191);
+    match (off < 0x7ffffff00) ∧ (at_ < 8189) with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        let i := page + at_;
+        match true with
+          | _ when (i < 0xfffffff0) ∧ (i + 3 < vec.len m.w) -> (m.w[i], m.w[i + 1], m.w[i + 2], m.w[i + 3])
+          | _ -> ld64x4_slow m a
+      )
+      | _ -> ld64x4_slow m a
   )
 
 let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
@@ -1060,7 +1089,7 @@ let {pub} stack_release : mut ram -> u64 -> () / alloc, state, diverge, fail esc
 // C++ compares the address of a local with a limit. Here a function that has
 // CHECK_STACK() counts itself:  stack_enter m;  let r := (the body);  stack_leave m;  r
 // A place that catches a failure sets the depth back to what it was.
-let stack_enter_slow : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} stack_enter_slow : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     // void stack_exhausted()  (base.cpp:45)
     let e := decline m "recursion too deep";

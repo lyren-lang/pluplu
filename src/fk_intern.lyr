@@ -278,53 +278,61 @@ let near_place : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u
   )
   | _ _ _ _ _ _ _ -> (0, 0)
 
-// intern_here and intern_block  (fast_eval.cpp:218, 231), as far as nothing has to grow; 0
-// if something has to
-let near_intern :
-  mut (vec u32) -> mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
-  | lines blocks vals line h id k -> (
-    let i := (id & (open_ - 1)) << 1;
-    let (got, n) := near_place lines vals (line_base line) h id i k;
-    match got with
-      | 0 -> (match n >> 4 with
-        | 0 -> 0
-        | _ -> (
-          let (got2, _) := near_place blocks vals (line_base (fk_block_idx n h)) h id i k;
-          got2
-        ))
-      | _ -> got
-  )
+// The same in the block that a full line names, if it names one.
+let near_block : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | blocks vals n h id i k -> match n >> 4 with
+    | 0 -> 0
+    | _ -> (
+      let (got, _) := near_place blocks vals (line_base (fk_block_idx n h)) h id i k;
+      got
+    )
 
-// The record is written where the next value will be, for most are new. The upper half of
-// the tier's word is how far there is memory for values, the lower the next one.
-let {pub} fk_near_intern : mut ram -> bool -> u32 -> u32 -> vkey -> u32 / state, diverge :=
-  | m false line h x -> (
+// intern_here and intern_block  (fast_eval.cpp:218, 231), as far as nothing has to grow; 0
+// if something has to. The record is written where the next value will be, for most are
+// new. The upper half of the tier's word is how far there is memory for values, the lower
+// the next one.
+let {pub} fk_near_closed : mut ram -> u32 -> u32 -> vkey -> u32 / state, diverge :=
+  | m line h x -> (
     let room := m.fk_cn_lim;
     let id := u32 (room & 0xffffffff);
+    let i := (id & (open_ - 1)) << 1;
     match u32 (room >> 32) < id + 8 + x.k with
       | true -> 0
-      | false -> match val_put m.fk_c ((id & (open_ - 1)) << 1) x.w x.q0 x.q1 x.q2 x.q3 with
+      | false -> match val_put m.fk_c i x.w x.q0 x.q1 x.q2 x.q3 with
         | false -> 0
         | true -> (
-          let got := near_intern m.fk_nl_c m.fk_bk_c m.fk_c line h id x.k;
+          let (got0, n) := near_place m.fk_nl_c m.fk_c (line_base line) h id i x.k;
+          let got := match got0 with
+            | 0 -> near_block m.fk_bk_c m.fk_c n h id i x.k
+            | _ -> got0;
           (match got ^ id with
             | 0 -> (m.fk_cn_lim := room + u64 (3 + x.k);)
             | _ -> ());
           got
         )
   )
-  | m true line h x -> (
+
+let {pub} fk_near_open : mut ram -> u32 -> u32 -> vkey -> u32 / state, diverge :=
+  | m line h x -> (
     let room := m.fk_on_lim;
     let id := u32 (room & 0xffffffff);
+    let i := (id & (open_ - 1)) << 1;
     match u32 (room >> 32) < id + 8 + x.k with
       | true -> 0
-      | false -> match val_put m.fk_o ((id & (open_ - 1)) << 1) x.w x.q0 x.q1 x.q2 x.q3 with
+      | false -> match val_put m.fk_o i x.w x.q0 x.q1 x.q2 x.q3 with
         | false -> 0
         | true -> (
-          let got := near_intern m.fk_nl_o m.fk_bk_o m.fk_o line h id x.k;
+          let (got0, n) := near_place m.fk_nl_o m.fk_o (line_base line) h id i x.k;
+          let got := match got0 with
+            | 0 -> near_block m.fk_bk_o m.fk_o n h id i x.k
+            | _ -> got0;
           (match got ^ id with
             | 0 -> (m.fk_on_lim := room + u64 (3 + x.k);)
             | _ -> ());
           got
         )
   )
+
+let {pub} fk_near_intern : mut ram -> bool -> u32 -> u32 -> vkey -> u32 / state, diverge :=
+  | m false line h x -> fk_near_closed m line h x
+  | m true line h x -> fk_near_open m line h x

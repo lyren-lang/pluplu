@@ -151,25 +151,23 @@ let {pub} val_put : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> b
 
 // Whether the records at i and j are made of the same k words, at most four.
 let {pub} val_same : ref (vec u32) -> u32 -> u32 -> u32 -> bool :=
-  | xs i j k when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) ∧ (j < 0xfffffff0) ∧ (j + 16 ≤ vec.len xs) -> (
-    let e := ref xs[i..i + 16];
-    let f := ref xs[j..j + 16];
-    let d0 := (u64 e[6] | (u64 e[7] << 32)) ^ (u64 f[6] | (u64 f[7] << 32));
-    match d0 | u64 (e[0] ^ f[0]) with
+  | xs i j k when (i < 0xfffffff0) ∧ (i + 15 < vec.len xs) ∧ (j < 0xfffffff0) ∧ (j + 15 < vec.len xs) -> (
+    let d0 := (u64 xs[i + 6] | (u64 xs[i + 7] << 32)) ^ (u64 xs[j + 6] | (u64 xs[j + 7] << 32));
+    match d0 | u64 (xs[i] ^ xs[j]) with
       | 0 -> (match k with
         | 1 -> true
         | _ -> (
-          let d1 := (u64 e[8] | (u64 e[9] << 32)) ^ (u64 f[8] | (u64 f[9] << 32));
+          let d1 := (u64 xs[i + 8] | (u64 xs[i + 9] << 32)) ^ (u64 xs[j + 8] | (u64 xs[j + 9] << 32));
           match d1 with
             | 0 -> (match k with
               | 2 -> true
               | _ -> (
-                let d2 := (u64 e[10] | (u64 e[11] << 32)) ^ (u64 f[10] | (u64 f[11] << 32));
+                let d2 := (u64 xs[i + 10] | (u64 xs[i + 11] << 32)) ^ (u64 xs[j + 10] | (u64 xs[j + 11] << 32));
                 match d2 with
                   | 0 -> (match k with
                     | 3 -> true
                     | _ -> (
-                      let d3 := (u64 e[12] | (u64 e[13] << 32)) ^ (u64 f[12] | (u64 f[13] << 32));
+                      let d3 := (u64 xs[i + 12] | (u64 xs[i + 13] << 32)) ^ (u64 xs[j + 12] | (u64 xs[j + 13] << 32));
                       match d3 with | 0 -> true | _ -> false
                     ))
                   | _ -> false
@@ -383,6 +381,70 @@ let {pub} val_get_wa : mut ram -> u32 -> (u32, u32) :=
       match true with
         | _ when (i0 < vec.len m.fk_o) ∧ (i6 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i6])
         | _ -> (0, 0)
+    )
+
+// word and type marks
+let {pub} val_get_w_ty : mut ram -> u32 -> (u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 1 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 1])
+        | _ -> (0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 1 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 1])
+        | _ -> (0, 0)
+    )
+
+// word, core and corec
+let {pub} val_get_w_core : mut ram -> u32 -> (u32, u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 3 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 2], m.fk_c[i0 + 3])
+        | _ -> (0, 0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 3 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 2], m.fk_o[i0 + 3])
+        | _ -> (0, 0, 0)
+    )
+
+// word, whnf and unf
+let {pub} val_get_w_done : mut ram -> u32 -> (u32, u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 5 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 4], m.fk_c[i0 + 5])
+        | _ -> (0, 0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 5 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 4], m.fk_o[i0 + 5])
+        | _ -> (0, 0, 0)
+    )
+
+// word, decl, a and b
+let {pub} val_get_wdab : mut ram -> u32 -> (u32, u32, u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 2], m.fk_c[i0 + 6], m.fk_c[i0 + 7])
+        | _ -> (0, 0, 0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 2], m.fk_o[i0 + 6], m.fk_o[i0 + 7])
+        | _ -> (0, 0, 0, 0)
     )
 
 let {pub} val_get_wab : mut ram -> u32 -> (u32, u32, u32) :=

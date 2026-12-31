@@ -408,7 +408,7 @@ let loose_key_slow : ref (vec u32) -> u32 -> u64 -> u64 -> loose_key / state, di
 
 // The first of the twelve cells. It is the first of all if the row reads none behind
 // them, which spares looking for the first that it reads.
-let near_from : u64 -> u32 :=
+let {pub} near_from : u64 -> u32 :=
   | mask -> match mask < 4096 with
     | true -> 0
     | false -> ctz64 mask
@@ -416,16 +416,14 @@ let near_from : u64 -> u32 :=
 let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / state, diverge :=
   | fr top mask r sub -> (
     let own := u64 r | (u64 sub << 32);
-    let from := near_from mask;
-    let near := mask >> (from & 63);
-    let lo := top - from - 12;
+    let lo := top - 12;
     match true with
-      | _ when (near < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
+      | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr) -> (
         let w := ref fr[lo..lo + 12];
         let x := simd.load w[0..4];
         let y := simd.load w[4..8];
         let z := simd.load w[8..12];
-        let has := simd.splat 4 (u32 (near & 4095));
+        let has := simd.splat 4 (u32 (mask & 4095));
         let la := simd.load lane_bits[0..4];
         let lb := simd.load lane_bits[4..8];
         let lc := simd.load lane_bits[8..12];
@@ -496,27 +494,21 @@ let loose_key_kept : ref loose_kept -> loose_key :=
     own := u64 e[12] | (u64 e[13] << 32)
   )
 
-// What the entry has for the key, which it gets at once if it has another.
-let loose_take_val : mut (vec u32) -> u32 -> loose_key -> u32 / state, diverge :=
-  | xs base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+// What the entry has for the key as a value or as a type. An entry with another key gets
+// this one at once for a value, but only with the result for a type.
+let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state, diverge :=
+  | xs typ base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
     match loose_match e k with
-      | true -> e[14]
-      | false -> (
-        loose_put_key e k 0 0;
-        0
-      )
+      | true -> (match typ with | true -> e[15] | false -> e[14])
+      | false -> (match typ with
+        | true -> 0
+        | false -> (
+          loose_put_key e k 0 0;
+          0
+        ))
   )
-  | _ _ _ -> 0
-
-let loose_have_typ : ref (vec u32) -> u32 -> loose_key -> u32 / diverge :=
-  | xs base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
-    let e := ref xs[base..base + 16];
-    match loose_match e k with
-      | true -> e[15]
-      | false -> 0
-  )
-  | _ _ _ -> 0
+  | _ _ _ _ -> 0
 
 let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state, diverge :=
   | xs base k typ_ when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
@@ -527,14 +519,19 @@ let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state, dive
   )
   | _ _ _ _ -> ()
 
-// The number that stands for the entry is where it starts.
-let {pub} fkc_loose_lookup_val : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
-  | m mask top r sub -> (
+// What the cache has for a row as a value or as a type, and where its entry starts. All
+// kinds share this one body, so that the key stays in registers.
+let {pub} fkc_loose_lookup : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | m typ mask top r sub -> (
     let k := loose_key_of m.fk_frame top mask r sub;
     let base := loose_base k m.fk_lmask;
-    let had := loose_take_val m.fk_loose_v base k;
+    let had := loose_take m.fk_loose_v typ base k;
     (had, base)
   )
+
+// Keeps the key while its type is worked out.
+let {pub} fkc_loose_wait : mut ram -> mut loose_kept -> u64 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | m wait mask top r sub -> loose_keep wait (loose_key_slow m.fk_frame top mask (u64 r | (u64 sub << 32)))
 
 let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
   | m base val_ -> (
@@ -546,16 +543,6 @@ let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state, diverge :=
           | _ -> ()
       )
       | _ -> ()
-  )
-
-let {pub} fkc_loose_lookup_typ :
-  mut ram -> mut loose_kept -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
-  | m wait mask top r sub -> (
-    let k := loose_key_of m.fk_frame top mask r sub;
-    let base := loose_base k m.fk_lmask;
-    let had := loose_have_typ m.fk_loose_v base k;
-    loose_keep wait k;
-    (had, base)
   )
 
 let {pub} fkc_loose_put_typ : mut ram -> u32 -> ref loose_kept -> u32 -> () / state, diverge :=
