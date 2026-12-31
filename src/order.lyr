@@ -1,19 +1,9 @@
 // Port of pluplu's order.cpp.
 // A function whose body fails with todo is not ported yet.
-let env.package.base.(genmap_clear)
-let env.package.base_h.(
-  genmap_ctor, genmap_dtor, genmap_slot, vec_at, vec_clear, vec_ctor, vec_dtor, vec_get32, vec_get8,
-  vec_len, vec_pop, vec_pop32, vec_push, vec_push32, vec_resize_zero, vec_set8,
-)
+let env.package.base_h.(vec_push32)
 let env.package.const_base_h.(none_)
 let env.package.const_store_h.(cref_bytes, cref_nat, cref_str, dk_ctor, dk_induct, dk_quot, safe, tk_induct)
 let env.package.globals.(gv_g, gv_p, gv_wk)
-let env.package.lay_base_h.(vec_n)
-let env.package.lay_order.(
-  depgraph_color, depgraph_path, depgraph_pool, depgraph_seen, depgraph_self_loop, depgraph_sizeof,
-  depgraph_work, depgraphframe_begin, depgraphframe_end, depgraphframe_node, depgraphframe_pos,
-  depgraphframe_sizeof,
-)
 let env.package.lay_prelude_h.(prelude_str_by_oflist)
 let env.package.lay_store_h.(
   decl_ext, decl_kind, decl_n1, decl_name, decl_safety, decl_sizeof, decl_type, decl_value, nameent_pre,
@@ -29,14 +19,17 @@ let env.package.lay_wk_h.(
   wellknown_string, wellknown_string_oflist, wellknown_uint8, wellknown_uint8_ofnat,
 )
 let env.package.machine.(
-  decline, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, memcmp, memset, ram, st32, st64, st8,
-  stack_alloc, stack_release, stack_top, stb, xfree, xmalloc,
+  decline, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, memcmp, memset, no_memory, ram, st32, st64, st8,
+  stack_alloc, stack_release, stack_top, xfree, xmalloc,
 )
-let env.package.store_h.(node_tag, row_get_wabc, store_decl_at)
+let env.package.store_h.(store_decl_at)
+let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
-let env.core.num.(i32, u32, u64)
+let env.core.num.(i32, u8, u32, u64)
+let env.core.result.(err, ok)
+let env.std.(vec)
 
 // order.cpp:9-12
 let stored_decl_at : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
@@ -281,41 +274,41 @@ let literal_str : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
     r
   )
 
-// order.cpp:79
-let crefs_decl : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m name nat str_ bytes -> match decide_bool (name = cref_nat) with
-    | true -> nat
-    | false -> match decide_bool (name = cref_str) with
-      | true -> str_
-      | false -> match decide_bool (name = cref_bytes) with
-        | true -> bytes
-        | false -> decl_p1 m name
+// order.cpp:79 (using hoisted nnames and decl_of_name)
+let crefs_decl_fast : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / fail escape :=
+  | m name nat str_ bytes nnames decl_of_name -> match name with
+    | 0xfffffffd -> nat     // cref_nat
+    | 0xfffffffe -> str_    // cref_str
+    | 0xfffffffc -> bytes   // cref_bytes
+    | _ -> match name < nnames with
+      | false -> 0
+      | true -> ld32 m (decl_of_name + u64 name * 4) + 1
 
 // the loop of the first lambda (order.cpp:77-82)
-let crefs_rename_rows : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m i hi nat str_ bytes run -> match i < hi with
+let crefs_rename_rows : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m crefs nnames decl_of_name i hi nat str_ bytes run -> match i < hi with
     | false -> run
     | true -> (
-      let crefs := ld64 m (gv_g + store_crefs);
-      let x := ld64 m (crefs + i * 8);
-      let d := crefs_decl m (u32 (x & 0xffffffff)) nat str_ bytes;
-      st64 m (crefs + i * 8) ((x & 0xFFFFFFFF00000000) | u64 d);
+      let p := crefs + i * 8;
+      let x := ld64 m p;
+      let d := crefs_decl_fast m (u32 (x & 0xffffffff)) nat str_ bytes nnames decl_of_name;
+      st64 m p ((x & 0xFFFFFFFF00000000) | u64 d);
       match run < d with
-        | true -> crefs_rename_rows m (i + 1) hi nat str_ bytes d
-        | false -> crefs_rename_rows m (i + 1) hi nat str_ bytes run
+        | true -> crefs_rename_rows m crefs nnames decl_of_name (i + 1) hi nat str_ bytes d
+        | false -> crefs_rename_rows m crefs nnames decl_of_name (i + 1) hi nat str_ bytes run
     )
 
 // in_parallel(threads, G.ncrefs, PIECE, the first lambda)  (order.cpp:75-84)
-let crefs_rename_pieces : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m lo n nat str_ bytes furthest -> match lo < n with
+let crefs_rename_pieces : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m crefs nnames decl_of_name lo n nat str_ bytes furthest -> match lo < n with
     | false -> ()
     | true -> (
       let hi := match (lo + 65536) < n with
         | true -> lo + 65536
         | false -> n;
-      let run := crefs_rename_rows m lo hi nat str_ bytes 0;
-      st32 m (furthest + (div64 lo 65536 + 1) * 4) run;
-      crefs_rename_pieces m (lo + 65536) n nat str_ bytes furthest
+      let run := crefs_rename_rows m crefs nnames decl_of_name lo hi nat str_ bytes 0;
+      st32 m (furthest + ((lo >> 16) + 1) * 4) run;
+      crefs_rename_pieces m crefs nnames decl_of_name (lo + 65536) n nat str_ bytes furthest
     )
 
 // order.cpp:85-86
@@ -332,50 +325,44 @@ let furthest_prefix : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge
     )
 
 // the binary search (order.cpp:96-101)
-let crefs_first_from : mut ram -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m row_ j n -> match n with
+let crefs_first_from : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 / diverge, fail escape :=
+  | m crefs row_ j n -> match n with
     | 0 -> j
     | _ -> (
       let half := n >> 1;
-      let crefs := ld64 m (gv_g + store_crefs);
       let x := ld64 m (crefs + (j + half) * 8);
-      match u32 ((x >> 32) & 0xffffffff) < row_ with
-        | true -> crefs_first_from m row_ (j + half + 1) (n - (half + 1))
-        | false -> crefs_first_from m row_ j half
+      match u32 (x >> 32) < row_ with
+        | true -> crefs_first_from m crefs row_ (j + half + 1) (n - (half + 1))
+        | false -> crefs_first_from m crefs row_ j half
     )
 
 // order.cpp:103-104
-let crefs_run_to : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m i j run -> match i < j with
+let crefs_run_to : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / diverge, fail escape :=
+  | m crefs i j run -> match i < j with
     | false -> run
     | true -> (
-      let crefs := ld64 m (gv_g + store_crefs);
       let x := ld64 m (crefs + i * 8);
       let d := u32 (x & 0xffffffff);
       match run < d with
-        | true -> crefs_run_to m (i + 1) j d
-        | false -> crefs_run_to m (i + 1) j run
+        | true -> crefs_run_to m crefs (i + 1) j d
+        | false -> crefs_run_to m crefs (i + 1) j run
     )
 
 // order.cpp:108-109: the rows before rows_end; gives j and run
-let crefs_run_rows : mut ram -> u32 -> u64 -> u32 -> (u64, u32) / alloc, state, diverge, fail escape :=
-  | m rows_end j run -> (
-    let ncrefs := ld64 m (gv_g + store_ncrefs);
-    match j < ncrefs with
-      | false -> (j, run)
-      | true -> (
-        let crefs := ld64 m (gv_g + store_crefs);
-        let x := ld64 m (crefs + j * 8);
-        match u32 ((x >> 32) & 0xffffffff) < rows_end with
-          | false -> (j, run)
-          | true -> (
-            let d := u32 (x & 0xffffffff);
-            match run < d with
-              | true -> crefs_run_rows m rows_end (j + 1) d
-              | false -> crefs_run_rows m rows_end (j + 1) run
-          )
-      )
-  )
+let crefs_run_rows : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> (u64, u32) / diverge, fail escape :=
+  | m crefs ncrefs rows_end j run -> match j < ncrefs with
+    | false -> (j, run)
+    | true -> (
+      let x := ld64 m (crefs + j * 8);
+      match u32 (x >> 32) < rows_end with
+        | false -> (j, run)
+        | true -> (
+          let d := u32 (x & 0xffffffff);
+          match run < d with
+            | true -> crefs_run_rows m crefs ncrefs rows_end (j + 1) d
+            | false -> crefs_run_rows m crefs ncrefs rows_end (j + 1) run
+        )
+    )
 
 // order.cpp:121
 let block_is_out : mut ram -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
@@ -388,35 +375,34 @@ let block_is_out : mut ram -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, d
         | false -> true
 
 // the loop over the declarations of a block (order.cpp:117-123)
-let block_in_record : mut ram -> u32 -> u32 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m i first n block ok_ -> match i < (first + n) with
+let block_in_record : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m decls i first n block ok_ -> match i < (first + n) with
     | false -> ok_
     | true -> (
-      let decls := ld64 m (gv_g + store_decls);
       let d := decls + u64 i * decl_sizeof;
       let safety := ld8 m (d + decl_safety);
       match decide_bool (safety = safe) with
-        | false -> block_in_record m (i + 1) first n block ok_
+        | false -> block_in_record m decls (i + 1) first n block ok_
         | true -> (
           let rep := rep_of m d;
           let is_out := block_is_out m rep first n block;
           let ok2 := match is_out with
             | true -> false
             | false -> ok_;
-          block_in_record m (i + 1) first n rep ok2
+          block_in_record m decls (i + 1) first n rep ok2
         )
     )
 
 // order.cpp:111-123
-let order_induct_task : mut ram -> u64 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m t run ok_ -> (
+let order_induct_task : mut ram -> u64 -> u64 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m decls t run ok_ -> (
     st8 m (t + task_careful) 1;
     let n := decls_in m t;
     let first := ld32 m (t + task_first);
     let ok2 := match (first + n) < run with
       | true -> false
       | false -> ok_;
-    block_in_record m first first n none_ ok2
+    block_in_record m decls first first n none_ ok2
   )
 
 // d.kind == DK_QUOT && eq > T.first
@@ -429,10 +415,9 @@ let quot_before_eq : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverg
   )
 
 // order.cpp:125-128
-let order_decl_task : mut ram -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m t eq run ok_ -> (
+let order_decl_task : mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m decls t eq run ok_ -> (
     let first := ld32 m (t + task_first);
-    let decls := ld64 m (gv_g + store_decls);
     let d := decls + u64 first * decl_sizeof;
     // The quotient's constants stand on `Eq`, which their types need not name.
     let careful := match first < run with
@@ -453,55 +438,50 @@ let order_decl_task : mut ram -> u64 -> u32 -> u32 -> bool -> bool / alloc, stat
   )
 
 // the loop over the records of a piece (order.cpp:106-130)
-let order_tasks : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m t hi eq j run ok_ -> match t < hi with
+let order_tasks : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m tasks decls crefs ncrefs t hi eq j run ok_ -> match t < hi with
     | false -> ok_
     | true -> (
-      let tasks := ld64 m (gv_g + store_tasks);
       let task_ := tasks + u64 t * task_sizeof;
       let rows_end := ld32 m (task_ + task_rows_end);
-      let (j2, run2) := crefs_run_rows m rows_end j run;
+      let (j2, run2) := crefs_run_rows m crefs ncrefs rows_end j run;
       let kind := ld8 m (task_ + task_kind);
       let ok2 := match decide_bool (kind = tk_induct) with
-        | true -> order_induct_task m task_ run2 ok_
-        | false -> order_decl_task m task_ eq run2 ok_;
-      order_tasks m (t + 1) hi eq j2 run2 ok2
+        | true -> order_induct_task m decls task_ run2 ok_
+        | false -> order_decl_task m decls task_ eq run2 ok_;
+      order_tasks m tasks decls crefs ncrefs (t + 1) hi eq j2 run2 ok2
     )
 
 // Where the rows of the first of these records begin.  (order.cpp:95)
-let order_first_row : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m lo -> match lo with
+let order_first_row : mut ram -> u64 -> u64 -> u32 / fail escape :=
+  | m tasks lo -> match lo with
     | 0 -> 0
-    | _ -> (
-      let tasks := ld64 m (gv_g + store_tasks);
-      ld32 m (tasks + (lo - 1) * task_sizeof + task_rows_end)
-    )
+    | _ -> ld32 m (tasks + (lo - 1) * task_sizeof + task_rows_end)
 
 // the second lambda (order.cpp:93-132): false where it stores false in in_order
-let order_piece : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m furthest eq lo hi -> (
-    let row_ := order_first_row m lo;
-    let ncrefs := ld64 m (gv_g + store_ncrefs);
-    let j := crefs_first_from m row_ 0 ncrefs;
-    let piece_ := div64 j 65536;
+let order_piece : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m tasks decls crefs ncrefs furthest eq lo hi -> (
+    let row_ := order_first_row m tasks lo;
+    let j := crefs_first_from m crefs row_ 0 ncrefs;
+    let piece_ := j >> 16;
     let before := ld32 m (furthest + piece_ * 4);
-    let run := crefs_run_to m (piece_ * 65536) j before;
-    order_tasks m (u32 (lo & 0xffffffff)) (u32 (hi & 0xffffffff)) eq j run true
+    let run := crefs_run_to m crefs (piece_ << 16) j before;
+    order_tasks m tasks decls crefs ncrefs (u32 (lo & 0xffffffff)) (u32 (hi & 0xffffffff)) eq j run true
   )
 
 // in_parallel(threads, G.ntasks, 1u << 12, the second lambda): gives in_order
-let order_pieces : mut ram -> u64 -> u32 -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m furthest eq lo n in_order -> match lo < n with
+let order_pieces : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m tasks decls crefs ncrefs furthest eq lo n in_order -> match lo < n with
     | false -> in_order
     | true -> (
       let hi := match (lo + 4096) < n with
         | true -> lo + 4096
         | false -> n;
-      let ok_ := order_piece m furthest eq lo hi;
+      let ok_ := order_piece m tasks decls crefs ncrefs furthest eq lo hi;
       let now := match ok_ with
         | true -> in_order
         | false -> false;
-      order_pieces m furthest eq (lo + 4096) n now
+      order_pieces m tasks decls crefs ncrefs furthest eq (lo + 4096) n now
     )
 
 // bool file_order_is_replayable(int threads)  (order.cpp:60)
@@ -519,11 +499,16 @@ let {pub} file_order_is_replayable : mut ram -> i32 -> bool / alloc, state, dive
     // The reader noted every row that names a constant or is a literal: the
     // name gives way to its declaration, plus one. Of each piece of the list the
     // last such declaration is wanted below.
+    let crefs := ld64 m (gv_g + store_crefs);
     let ncrefs := ld64 m (gv_g + store_ncrefs);
-    let nfurthest := div64 ncrefs 65536 + 2;   // in the pieces before this one
+    let nnames := ld32 m (gv_g + store_nnames);
+    let decl_of_name := ld64 m (gv_g + store_decl_of_name);
+    let tasks := ld64 m (gv_g + store_tasks);
+    let decls := ld64 m (gv_g + store_decls);
+    let nfurthest := (ncrefs >> 16) + 2;   // in the pieces before this one
     let furthest := xmalloc m (nfurthest * 4);
     memset m furthest 0 (nfurthest * 4);
-    crefs_rename_pieces m 0 ncrefs nat str_ bytes furthest;
+    crefs_rename_pieces m crefs nnames decl_of_name 0 ncrefs nat str_ bytes furthest;
     furthest_prefix m furthest 1 nfurthest;
 
     // Rows only name rows before them, and a record only rows before it. So
@@ -531,32 +516,209 @@ let {pub} file_order_is_replayable : mut ram -> i32 -> bool / alloc, state, dive
     // declaration that any of that names, plus one.
     let eq := wk_p1 m wellknown_eq;
     let ntasks := ld32 m (gv_g + store_ntasks);
-    let in_order := order_pieces m furthest eq 0 (u64 ntasks) true;
+    let in_order := order_pieces m tasks decls crefs ncrefs furthest eq 0 (u64 ntasks) true;
     st64 m (gv_g + store_crefs) 0;   // the memory is not the array's own: see Spare in reader.cpp
     st64 m (gv_g + store_ncrefs) 0;
     xfree m furthest;
     in_order
   )
 
-// void DepGraph::DepGraph()  (order.cpp:176)
-let {pub} depgraph_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    genmap_ctor m (self + depgraph_seen);
-    vec_ctor m (self + depgraph_work);
-    vec_ctor m (self + depgraph_pool);
-    vec_ctor m (self + depgraph_color);
-    vec_ctor m (self + depgraph_path);
-    stb m (self + depgraph_self_loop) false
+// ---- Native DepGraph (zero virtual-ram GenMap / Vec allocations)
+
+let ndepgraph := (
+  decls : u64,
+  decl_of_name : u64,
+  nnames : u32,
+  ndecls : u32,
+  wk_nat : u32,
+  wk_str : u32,
+  wk_bytes : u32,
+  wk_eq : u32,
+  wk_of_list : u32,
+  wk_of_nat : u32,
+  wk_cons : u32,
+  wk_nil : u32,
+  str_by_oflist : bool,
+  self_loop : bool,
+  seen_mask : u32,
+  seen_used : u32,
+  seen_gen : u32,
+  seen_t : vec u64,
+  work : vec u32,
+  pool : vec u32,
+  color : vec u8,
+  path : vec u64,
+)
+
+let ndg_push32 : mut (vec u32) -> u32 -> () / alloc, state, fail escape :=
+  | xs v -> match vec.push v xs with
+    | ok _ -> ()
+    | err _ -> fail no_memory
+
+let ndg_push64 : mut (vec u64) -> u64 -> () / alloc, state, fail escape :=
+  | xs v -> match vec.push v xs with
+    | ok _ -> ()
+    | err _ -> fail no_memory
+
+let ndg_zero64 : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (
+      let z : array u64 32 := [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ];
+      match vec.append z[0..32] xs with
+        | ok _ -> ndg_zero64 xs want
+        | err _ -> fail no_memory
+    )
+
+let ndg_zero8 : mut (vec u8) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (
+      let z : array u8 32 := [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ];
+      match vec.append z[0..32] xs with
+        | ok _ -> ndg_zero8 xs want
+        | err _ -> fail no_memory
+    )
+
+let ndg_hash : u32 -> u32 :=
+  | k -> (
+    let x := k ^ (k >> 16);
+    let y := x * 0x7feb352d;
+    let z := y ^ (y >> 15);
+    let w := z * 0x846ca68b;
+    w ^ (w >> 16)
   )
 
-// void DepGraph::~DepGraph()  (order.cpp:176)
-let {pub} depgraph_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    vec_dtor m (self + depgraph_path);
-    vec_dtor m (self + depgraph_color);
-    vec_dtor m (self + depgraph_pool);
-    vec_dtor m (self + depgraph_work);
-    genmap_dtor m (self + depgraph_seen)
+let ndg_new : mut ram -> ndepgraph / alloc, state, diverge, fail escape :=
+  | m -> (
+    let st := mut (vec.empty ());
+    ndg_zero64 st 64;
+    let decls := ld64 m (gv_g + store_decls);
+    let don := ld64 m (gv_g + store_decl_of_name);
+    let nnames := ld32 m (gv_g + store_nnames);
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    let wk_nat := ld32 m (gv_wk + wellknown_nat);
+    let wk_str := ld32 m (gv_wk + wellknown_string);
+    let wk_bytes := ld32 m (gv_wk + wellknown_bytearray);
+    let wk_eq := ld32 m (gv_wk + wellknown_eq);
+    let wk_of_list := ld32 m (gv_wk + wellknown_string_oflist);
+    let wk_of_nat := ld32 m (gv_wk + wellknown_char_ofnat);
+    let wk_cons := ld32 m (gv_wk + wellknown_list_cons);
+    let wk_nil := ld32 m (gv_wk + wellknown_list_nil);
+    let sbo := ldb m (gv_p + prelude_str_by_oflist);
+    ndepgraph (
+      decls := decls,
+      decl_of_name := don,
+      nnames := nnames,
+      ndecls := ndecls,
+      wk_nat := wk_nat,
+      wk_str := wk_str,
+      wk_bytes := wk_bytes,
+      wk_eq := wk_eq,
+      wk_of_list := wk_of_list,
+      wk_of_nat := wk_of_nat,
+      wk_cons := wk_cons,
+      wk_nil := wk_nil,
+      str_by_oflist := sbo,
+      self_loop := false,
+      seen_mask := 63,
+      seen_used := 0,
+      seen_gen := 1,
+      seen_t := st,
+      work := vec.empty (),
+      pool := vec.empty (),
+      color := vec.empty (),
+      path := vec.empty (),
+    )
+  )
+
+let ndg_seen_clear : mut ndepgraph -> () / state, diverge :=
+  | g -> (
+    let gen := g.seen_gen + 1;
+    g.seen_used := 0;
+    match gen with
+      | 0 -> (
+        g.seen_gen := 1;
+        let n := vec.len g.seen_t;
+        ndg_seen_wipe g.seen_t 0 n
+      )
+      | _ -> (g.seen_gen := gen;)
+  )
+
+let ndg_seen_wipe : mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+  | t i n -> match i < n with
+    | false -> ()
+    | true -> (
+      (match true with | _ when i < vec.len t -> (t[i] := 0;) | _ -> ());
+      ndg_seen_wipe t (i + 1) n
+    )
+
+let ndg_seen_place : mut (vec u64) -> u32 -> u64 -> u32 -> () / state, diverge :=
+  | t mask entry idx -> match true with
+    | _ when idx < vec.len t -> (
+      let cur := t[idx];
+      match cur with
+        | 0 -> (match true with | _ when idx < vec.len t -> (t[idx] := entry;) | _ -> ())
+        | _ -> ndg_seen_place t mask entry ((idx + 1) & mask)
+    )
+    | _ -> ()
+
+let ndg_seen_rehash_loop : mut (vec u64) -> mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | old nt mask gen i n -> match i < n with
+    | false -> ()
+    | true -> (
+      let entry := match true with | _ when i < vec.len old -> old[i] | _ -> 0;
+      (match decide_bool (u32 (entry >> 32) = gen) with
+        | false -> ()
+        | true -> ndg_seen_place nt mask entry (ndg_hash (u32 (entry & 0xffffffff)) & mask));
+      ndg_seen_rehash_loop old nt mask gen (i + 1) n
+    )
+
+let ndg_seen_grow : mut ndepgraph -> () / alloc, state, diverge, fail escape :=
+  | g -> (
+    let old_cap := g.seen_mask + 1;
+    let new_cap := old_cap << 1;
+    let new_mask := new_cap - 1;
+    let nt := mut (vec.empty ());
+    ndg_zero64 nt new_cap;
+    let gen := g.seen_gen;
+    ndg_seen_rehash_loop g.seen_t nt new_mask gen 0 old_cap;
+    g.seen_t := nt;
+    g.seen_mask := new_mask;
+  )
+
+// Returns true if key was already seen in current generation; else marks it and returns false.
+let ndg_seen_probe : mut ndepgraph -> u32 -> u32 -> u32 -> u32 -> bool / state, diverge :=
+  | g key gen mask idx -> match true with
+    | _ when idx < vec.len g.seen_t -> (
+      let entry := g.seen_t[idx];
+      match decide_bool (u32 (entry >> 32) = gen) with
+        | false -> (
+          (match true with | _ when idx < vec.len g.seen_t -> (g.seen_t[idx] := u64 key | (u64 gen << 32);) | _ -> ());
+          g.seen_used := g.seen_used + 1;
+          false
+        )
+        | true -> match decide_bool (u32 (entry & 0xffffffff) = key) with
+          | true -> true
+          | false -> ndg_seen_probe g key gen mask ((idx + 1) & mask)
+    )
+    | _ -> true
+
+let ndg_seen_mark : mut ndepgraph -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | g key -> (
+    let cap := g.seen_mask + 1;
+    (match (cap >> 1) + (cap >> 2) ≤ g.seen_used with
+      | true -> ndg_seen_grow g
+      | false -> ());
+    let mask := g.seen_mask;
+    let gen := g.seen_gen;
+    ndg_seen_probe g key gen mask (ndg_hash key & mask)
   )
 
 // A block names its own types and constructors; anything else that
@@ -569,316 +731,230 @@ let is_type_or_ctor : mut ram -> u64 -> bool / alloc, state, diverge, fail escap
       | false -> decide_bool (kind = dk_ctor)
   )
 
-let depgraph_edge_back : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self d block -> (
-    let own := match block with
-      | true -> is_type_or_ctor m d
-      | false -> false;
-    match own with
-      | true -> ()
-      | false -> stb m (self + depgraph_self_loop) true
-  )
+let ndg_stored_decl : mut ram -> mut ndepgraph -> u32 -> u64 / alloc, state, fail escape :=
+  | m g name -> match name < g.nnames with
+    | false -> 0
+    | true -> (
+      let i := ld32 m (g.decl_of_name + u64 name * 4);
+      match decide_bool (i = none_) with
+        | true -> 0
+        | false -> g.decls + u64 i * decl_sizeof
+    )
 
-// void DepGraph::edge(u32 name, u32 self, bool block)  (order.cpp:186)
-let {pub} depgraph_edge : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self name from block -> (
-    let d := stored_decl m name;
+let ndg_edge : mut ram -> mut ndepgraph -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m g name from block -> (
+    let d := ndg_stored_decl m g name;
     match d with
       | 0 -> ()
       | _ -> (
         let r := rep_of m d;
         match decide_bool (r = from) with
-          | true -> depgraph_edge_back m self d block
-          | false -> vec_push32 m (self + depgraph_pool) r
+          | true -> (
+            let own := match block with | true -> is_type_or_ctor m d | false -> false;
+            match own with | true -> () | false -> (g.self_loop := true;)
+          )
+          | false -> ndg_push32 g.pool r
       )
   )
 
-// order.cpp:216-223
-let depgraph_consts_str : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self from block -> (
-    let string_ := ld32 m (gv_wk + wellknown_string);
-    depgraph_edge m self string_ from block;
-    let by_oflist := ldb m (gv_p + prelude_str_by_oflist);
-    match by_oflist with
+let ndg_consts_str : mut ram -> mut ndepgraph -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m g from block -> (
+    let s := g.wk_str;
+    ndg_edge m g s from block;
+    match g.str_by_oflist with
       | false -> ()
       | true -> (
-        let of_list := ld32 m (gv_wk + wellknown_string_oflist);
-        depgraph_edge m self of_list from block;
-        let of_nat := ld32 m (gv_wk + wellknown_char_ofnat);
-        depgraph_edge m self of_nat from block;
-        let cons_ := ld32 m (gv_wk + wellknown_list_cons);
-        depgraph_edge m self cons_ from block;
-        let nil_ := ld32 m (gv_wk + wellknown_list_nil);
-        depgraph_edge m self nil_ from block;
-        let nat := ld32 m (gv_wk + wellknown_nat);
-        depgraph_edge m self nat from block
+        let of_list := g.wk_of_list;
+        let of_nat := g.wk_of_nat;
+        let cons_ := g.wk_cons;
+        let nil_ := g.wk_nil;
+        let nat := g.wk_nat;
+        ndg_edge m g of_list from block;
+        ndg_edge m g of_nat from block;
+        ndg_edge m g cons_ from block;
+        ndg_edge m g nil_ from block;
+        ndg_edge m g nat from block
       )
   )
 
-// the switch (order.cpp:210-231). A literal stands on its type and on what the
-// kernels look up when they type it (infer_lit).
-let depgraph_consts_node : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self e from block -> (
-    let (w, a, b, c) := row_get_wabc m e;
-    let tag := node_tag m w;
-    match tag with
-      | 2 -> depgraph_edge m self a from block   // T_CONST
-      | 8 -> (   // T_NAT
-        let nat := ld32 m (gv_wk + wellknown_nat);
-        depgraph_edge m self nat from block
-      )
-      | 9 -> depgraph_consts_str m self from block   // T_STR
-      | 10 -> (   // T_BYTES
-        let bytearray := ld32 m (gv_wk + wellknown_bytearray);
-        depgraph_edge m self bytearray from block
-      )
-      | 3 -> (vec_push32 m (self + depgraph_work) a; vec_push32 m (self + depgraph_work) b)   // T_APP
-      | 4 -> (vec_push32 m (self + depgraph_work) a; vec_push32 m (self + depgraph_work) b)   // T_LAM
-      | 5 -> (vec_push32 m (self + depgraph_work) a; vec_push32 m (self + depgraph_work) b)   // T_PI
-      | 6 -> (   // T_LET
-        vec_push32 m (self + depgraph_work) a;
-        vec_push32 m (self + depgraph_work) b;
-        vec_push32 m (self + depgraph_work) c
-      )
-      | 7 -> vec_push32 m (self + depgraph_work) c   // T_PROJ
-      | 11 -> vec_push32 m (self + depgraph_work) a  // T_MDATA
-      | _ -> ()
-  )
-
-// while (work.n)  (order.cpp:203-232)
-let depgraph_consts_work : mut ram -> u64 -> u32 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self from block was -> (
-    let n := vec_len m (self + depgraph_work);
+let ndg_consts_work : mut ram -> mut ndepgraph -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m g from block -> (
+    let n := vec.len g.work;
     match n with
       | 0 -> ()
       | _ -> (
-        let e := vec_pop32 m (self + depgraph_work);
-        let s := genmap_slot m (self + depgraph_seen) (u64 e) was;
-        let found := ldb m was;
-        (match found with
+        let idx := n - 1;
+        let e := match true with | _ when idx < vec.len g.work -> g.work[idx] | _ -> 0;
+        vec.truncate idx g.work;
+        (match ndg_seen_mark g e with
           | true -> ()
           | false -> (
-            st32 m s 1;
-            depgraph_consts_node m self e from block
+            let ni := e << 1;
+            let (w, a, b, c) := match true with
+              | _ when (ni < 0xfffffffd) ∧ (ni + 3 < vec.len m.nodes) ->
+                (m.nodes[ni], m.nodes[ni + 1], m.nodes[ni + 2], m.nodes[ni + 3])
+              | _ -> (0, 0, 0, 0);
+            match w & 15 with
+              | 2 -> ndg_edge m g a from block
+              | 8 -> (let nat := g.wk_nat; ndg_edge m g nat from block)
+              | 9 -> ndg_consts_str m g from block
+              | 10 -> (let ba := g.wk_bytes; ndg_edge m g ba from block)
+              | 3 -> (ndg_push32 g.work a; ndg_push32 g.work b)
+              | 4 -> (ndg_push32 g.work a; ndg_push32 g.work b)
+              | 5 -> (ndg_push32 g.work a; ndg_push32 g.work b)
+              | 6 -> (ndg_push32 g.work a; ndg_push32 g.work b; ndg_push32 g.work c)
+              | 7 -> ndg_push32 g.work c
+              | 11 -> ndg_push32 g.work a
+              | _ -> ()
           ));
-        depgraph_consts_work m self from block was
+        ndg_consts_work m g from block
       )
   )
 
-// void DepGraph::consts(u32 root, u32 self, bool block)  (order.cpp:200)
-let {pub} depgraph_consts : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self root from block -> (
-    vec_clear m (self + depgraph_work);
-    vec_push32 m (self + depgraph_work) root;
-    let top := stack_top m;
-    let was := stack_alloc m 1;
-    depgraph_consts_work m self from block was;
-    stack_release m top
+let ndg_consts : mut ram -> mut ndepgraph -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
+  | m g root from block -> (
+    vec.truncate 0 g.work;
+    ndg_push32 g.work root;
+    ndg_consts_work m g from block
   )
 
-// order.cpp:254-255
-let depgraph_deps_plain : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self node d -> (
-    let ty := ld32 m (d + decl_type);
-    depgraph_consts m self ty node false;
-    let val_ := ld32 m (d + decl_value);
-    match decide_bool (val_ = none_) with
-      | true -> ()
-      | false -> depgraph_consts m self val_ node false
-  )
+let ndg_deps_ctors : mut ram -> mut ndepgraph -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g node ctors j n -> match j < n with
+    | false -> ()
+    | true -> (
+      let name := ld32 m (ctors + (1 + u64 j) * 4);
+      let c := ndg_stored_decl m g name;
+      (match c with
+        | 0 -> ()
+        | _ -> (
+          let ck := ld8 m (c + decl_kind);
+          match decide_bool (ck = dk_ctor) with
+            | false -> ()
+            | true -> (let ty := ld32 m (c + decl_type); ndg_consts m g ty node true)
+        ));
+      ndg_deps_ctors m g node ctors (j + 1) n
+    )
 
-// the loop over the constructors (order.cpp:246-249)
-let depgraph_deps_ctors : mut ram -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self node ctors j -> (
-    let n := ld32 m ctors;
-    match j < n with
-      | false -> ()
-      | true -> (
-        let name := ld32 m (ctors + (1 + u64 j) * 4);
-        let c := stored_decl m name;
-        (match c with
-          | 0 -> ()
-          | _ -> depgraph_deps_ctor m self node c);
-        depgraph_deps_ctors m self node ctors (j + 1)
-      )
-  )
+let ndg_deps_block : mut ram -> mut ndepgraph -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g node all i n -> match i < n with
+    | false -> ()
+    | true -> (
+      let name := ld32 m (all + (1 + u64 i) * 4);
+      let m_ := ndg_stored_decl m g name;
+      (match is_induct m m_ with
+        | false -> ()
+        | true -> (
+          let ty := ld32 m (m_ + decl_type);
+          ndg_consts m g ty node true;
+          let ext := ld64 m (m_ + decl_ext);
+          let nall := ld32 m ext;
+          let ctors := ext + 4 + u64 nall * 4;
+          let nc := ld32 m ctors;
+          ndg_deps_ctors m g node ctors 0 nc
+        ));
+      ndg_deps_block m g node all (i + 1) n
+    )
 
-// order.cpp:248
-let depgraph_deps_ctor : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self node c -> (
-    let kind := ld8 m (c + decl_kind);
-    match decide_bool (kind = dk_ctor) with
-      | false -> ()
-      | true -> (
-        let ty := ld32 m (c + decl_type);
-        depgraph_consts m self ty node true
-      )
-  )
-
-// order.cpp:244-249, for a type m_ of the block
-let depgraph_deps_type : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self node m_ -> (
-    let ty := ld32 m (m_ + decl_type);
-    depgraph_consts m self ty node true;
-    let ext := ld64 m (m_ + decl_ext);
-    let nall := ld32 m ext;
-    let ctors := ext + 4 + u64 nall * 4;
-    depgraph_deps_ctors m self node ctors 0
-  )
-
-// the loop over the types of the block (order.cpp:241-250)
-let depgraph_deps_block : mut ram -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self node all i -> (
-    let n := ld32 m all;
-    match i < n with
-      | false -> ()
-      | true -> (
-        let name := ld32 m (all + (1 + u64 i) * 4);
-        let m_ := stored_decl m name;
-        let is_ := is_induct m m_;
-        (match is_ with
-          | false -> ()
-          | true -> depgraph_deps_type m self node m_);
-        depgraph_deps_block m self node all (i + 1)
-      )
-  )
-
-// void DepGraph::deps(u32 node)  (order.cpp:236)
-let {pub} depgraph_deps : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self node -> (
-    let decls := ld64 m (gv_g + store_decls);
-    let d := decls + u64 node * decl_sizeof;
-    genmap_clear m (self + depgraph_seen);
-    let kind := ld8 m (d + decl_kind);
-    match kind with
+let ndg_deps : mut ram -> mut ndepgraph -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g node -> (
+    let d := g.decls + u64 node * decl_sizeof;
+    ndg_seen_clear g;
+    let dk := ld8 m (d + decl_kind);
+    match dk with
       | 5 -> (   // DK_INDUCT
         let all := ld64 m (d + decl_ext);
-        depgraph_deps_block m self node all 0
+        let n := ld32 m all;
+        ndg_deps_block m g node all 0 n
       )
       | 4 -> (   // DK_QUOT
-        let eq := ld32 m (gv_wk + wellknown_eq);
-        depgraph_edge m self eq node false
+        let eq := g.wk_eq;
+        ndg_edge m g eq node false
       )
       | 6 -> ()   // DK_CTOR
       | 7 -> ()   // DK_REC
-      | _ -> depgraph_deps_plain m self node d
-  )
-
-// void DepGraph::open(u32 node)  (order.cpp:259)
-let {pub} depgraph_open : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self node -> (
-    vec_set8 m (self + depgraph_color) node 1;
-    let top := stack_top m;
-    let f := stack_alloc m depgraphframe_sizeof;
-    st32 m (f + depgraphframe_node) node;
-    let begin_ := vec_len m (self + depgraph_pool);
-    st32 m (f + depgraphframe_begin) begin_;
-    depgraph_deps m self node;
-    let end_ := vec_len m (self + depgraph_pool);
-    st32 m (f + depgraphframe_end) end_;
-    let b := ld32 m (f + depgraphframe_begin);
-    st32 m (f + depgraphframe_pos) b;
-    vec_push m (self + depgraph_path) depgraphframe_sizeof f;
-    stack_release m top
-  )
-
-// order.cpp:282-284: true: a circle
-let depgraph_cyclic_edge : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self f pos -> (
-    st32 m (f + depgraphframe_pos) (pos + 1);
-    let t := vec_get32 m (self + depgraph_pool) pos;
-    let c := vec_get8 m (self + depgraph_color) t;
-    match c with
-      | 1 -> true
-      | 0 -> (
-        depgraph_open m self t;
-        false
+      | _ -> (
+        let ty := ld32 m (d + decl_type);
+        ndg_consts m g ty node false;
+        let val_ := ld32 m (d + decl_value);
+        match decide_bool (val_ = none_) with
+          | true -> ()
+          | false -> ndg_consts m g val_ node false
       )
-      | _ -> false
   )
 
-// order.cpp:286-288
-let depgraph_cyclic_done : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self f -> (
-    let node := ld32 m (f + depgraphframe_node);
-    vec_set8 m (self + depgraph_color) node 2;
-    let begin_ := ld32 m (f + depgraphframe_begin);
-    st32 m (self + depgraph_pool + vec_n) begin_;
-    let _ := vec_pop m (self + depgraph_path) depgraphframe_sizeof;
-    ()
+let ndg_open : mut ram -> mut ndepgraph -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g node -> (
+    (match true with | _ when node < vec.len g.color -> (g.color[node] := 1;) | _ -> ());
+    let begin_ := vec.len g.pool;
+    ndg_deps m g node;
+    let end_ := vec.len g.pool;
+    ndg_push64 g.path (u64 node | (u64 begin_ << 32));
+    ndg_push64 g.path (u64 begin_ | (u64 end_ << 32))
   )
 
-// while (path.n)  (order.cpp:278-290): true: a circle
-let depgraph_cyclic_path : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let n := vec_len m (self + depgraph_path);
+let ndg_cyclic_path : mut ram -> mut ndepgraph -> bool / alloc, state, diverge, fail escape :=
+  | m g -> (
+    let n := vec.len g.path;
     match n with
       | 0 -> false
-      | _ -> (
-        let self_loop := ldb m (self + depgraph_self_loop);
-        match self_loop with
-          | true -> true
-          | false -> (
-            let found := depgraph_cyclic_top m self n;
-            match found with
-              | true -> true
-              | false -> depgraph_cyclic_path m self
-          )
-      )
+      | _ -> match g.self_loop with
+        | true -> true
+        | false -> (
+          let f0i := n - 2;
+          let f1i := n - 1;
+          let (w0, w1) := match true with
+            | _ when (f0i < vec.len g.path) ∧ (f1i < vec.len g.path) -> (g.path[f0i], g.path[f1i])
+            | _ -> (0, 0);
+          let pos := u32 (w1 & 0xffffffff);
+          let end_ := u32 (w1 >> 32);
+          match pos < end_ with
+            | true -> (
+              (match true with
+                | _ when f1i < vec.len g.path -> (g.path[f1i] := u64 (pos + 1) | (u64 end_ << 32);)
+                | _ -> ());
+              let t := match true with | _ when pos < vec.len g.pool -> g.pool[pos] | _ -> 0;
+              let c := match true with | _ when t < vec.len g.color -> g.color[t] | _ -> 0;
+              match c with
+                | 1 -> true
+                | 0 -> (ndg_open m g t; ndg_cyclic_path m g)
+                | _ -> ndg_cyclic_path m g
+            )
+            | false -> (
+              let node := u32 (w0 & 0xffffffff);
+              let begin_ := u32 (w0 >> 32);
+              (match true with | _ when node < vec.len g.color -> (g.color[node] := 2;) | _ -> ());
+              vec.truncate begin_ g.pool;
+              vec.truncate f0i g.path;
+              ndg_cyclic_path m g
+            )
+        )
   )
 
-// order.cpp:280-289
-let depgraph_cyclic_top : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self n -> (
-    let f := vec_at m (self + depgraph_path) depgraphframe_sizeof (n - 1);
-    let pos := ld32 m (f + depgraphframe_pos);
-    let end_ := ld32 m (f + depgraphframe_end);
-    match pos < end_ with
-      | true -> depgraph_cyclic_edge m self f pos
-      | false -> (
-        depgraph_cyclic_done m self f;
-        false
-      )
-  )
+let ndg_cyclic_from : mut ram -> mut ndepgraph -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m g i -> match i < g.ndecls with
+    | false -> false
+    | true -> (
+      let d := g.decls + u64 i * decl_sizeof;
+      let safety := ld8 m (d + decl_safety);
+      let found := match decide_bool (safety = safe) with
+        | false -> false
+        | true -> (
+          let r := rep_of m d;
+          let c := match true with | _ when r < vec.len g.color -> g.color[r] | _ -> 0;
+          match c with
+            | 0 -> (ndg_open m g r; ndg_cyclic_path m g)
+            | _ -> false
+        );
+      match found with
+        | true -> true
+        | false -> ndg_cyclic_from m g (i + 1)
+    )
 
-// order.cpp:275-290, for a safe declaration d
-let depgraph_cyclic_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self d -> (
-    let r := rep_of m d;
-    let c := vec_get8 m (self + depgraph_color) r;
-    match c with
-      | 0 -> (
-        depgraph_open m self r;
-        depgraph_cyclic_path m self
-      )
-      | _ -> false
-  )
-
-// the loop over the declarations (order.cpp:272-291)
-let depgraph_cyclic_from : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self i -> (
-    let ndecls := ld32 m (gv_g + store_ndecls);
-    match i < ndecls with
-      | false -> false
-      | true -> (
-        let decls := ld64 m (gv_g + store_decls);
-        let d := decls + u64 i * decl_sizeof;
-        let safety := ld8 m (d + decl_safety);
-        let found := match decide_bool (safety = safe) with
-          | false -> false
-          | true -> depgraph_cyclic_decl m self d;
-        match found with
-          | true -> true
-          | false -> depgraph_cyclic_from m self (i + 1)
-      )
-  )
-
-// bool DepGraph::cyclic()  (order.cpp:270)
-let {pub} depgraph_cyclic : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let ndecls := ld32 m (gv_g + store_ndecls);
-    vec_resize_zero m (self + depgraph_color) 1 (u64 ndecls);
-    depgraph_cyclic_from m self 0
+let ndg_cyclic : mut ram -> mut ndepgraph -> bool / alloc, state, diverge, fail escape :=
+  | m g -> (
+    let ndecls := g.ndecls;
+    ndg_zero8 g.color ndecls;
+    ndg_cyclic_from m g 0
   )
 
 // order.cpp:307: true if m_ lists the same types as d
@@ -1108,58 +1184,47 @@ let {pub} has_cycle : mut ram -> bool / alloc, state, diverge, fail escape :=
         let e := decline m "the types of a block do not list the same types; Lean 4.37 might not mind";
         fail e
       ));
-    let top := stack_top m;
-    let g := stack_alloc m depgraph_sizeof;
-    depgraph_ctor m g;
-    let r := depgraph_cyclic m g;
-    depgraph_dtor m g;
-    stack_release m top;
-    r
+    let g := mut (ndg_new m);
+    ndg_cyclic m g
   )
 
 // the loop over the declarations of the record (order.cpp:349-356)
-let record_deps_decls : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m g t i n last -> match i < n with
+let record_deps_decls : mut ram -> mut ndepgraph -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g first i n last -> match i < n with
     | false -> ()
     | true -> (
-      let decls := ld64 m (gv_g + store_decls);
-      let first := ld32 m (t + task_first);
-      let d := decls + u64 (first + i) * decl_sizeof;
+      let d := g.decls + u64 (first + i) * decl_sizeof;
       let safety := ld8 m (d + decl_safety);
       match decide_bool (safety = safe) with
-        | false -> record_deps_decls m g t (i + 1) n last
+        | false -> record_deps_decls m g first (i + 1) n last
         | true -> (
           let r := rep_of m d;
           match decide_bool (r = last) with
-            | true -> record_deps_decls m g t (i + 1) n last
+            | true -> record_deps_decls m g first (i + 1) n last
             | false -> (
-              depgraph_deps m g r;
-              record_deps_decls m g t (i + 1) n r
+              ndg_deps m g r;
+              record_deps_decls m g first (i + 1) n r
             )
         )
     )
 
 // order.cpp:357
-let record_deps_out : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m g reps i -> (
-    let n := vec_len m (g + depgraph_pool);
-    match i < n with
-      | false -> ()
-      | true -> (
-        let x := vec_get32 m (g + depgraph_pool) i;
-        vec_push32 m reps x;
-        record_deps_out m g reps (i + 1)
-      )
-  )
+let record_deps_out : mut ram -> mut ndepgraph -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m g reps i n -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := match true with | _ when i < vec.len g.pool -> g.pool[i] | _ -> 0;
+      vec_push32 m reps x;
+      record_deps_out m g reps (i + 1) n
+    )
 
 // void record_deps(u32 task, Vec<unsigned int>* reps)  (order.cpp:344)
 let {pub} record_deps : mut ram -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m task reps -> (
-    let top := stack_top m;
-    let g := stack_alloc m depgraph_sizeof;
-    depgraph_ctor m g;
+    let g := mut (ndg_new m);
     let tasks := ld64 m (gv_g + store_tasks);
     let t := tasks + u64 task * task_sizeof;
+    let first := ld32 m (t + task_first);
     let kind := ld8 m (t + task_kind);
     let n := match decide_bool (kind = tk_induct) with
       | true -> (
@@ -1169,8 +1234,7 @@ let {pub} record_deps : mut ram -> u32 -> u64 -> () / alloc, state, diverge, fai
         ntypes + nctors + nrecs
       )
       | false -> 1;
-    record_deps_decls m g t 0 n none_;
-    record_deps_out m g reps 0;
-    depgraph_dtor m g;
-    stack_release m top
+    record_deps_decls m g first 0 n none_;
+    let pn := vec.len g.pool;
+    record_deps_out m g reps 0 pn
   )

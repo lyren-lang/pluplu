@@ -1,9 +1,4 @@
-// Port of pluplu's prelude.cpp (lines 12 to 593).
-let env.package.base.(genmap_clear)
-let env.package.base_h.(
-  genmap_ctor, genmap_dtor, genmap_find, genmap_has, genmap_put, genmap_slot, vec_at, vec_clear, vec_ctor,
-  vec_data, vec_dtor, vec_get32, vec_len, vec_new, vec_pop, vec_pop32, vec_push, vec_push32, vec_release,
-)
+// Port of pluplu's prelude.cpp (lines 12 to 958).
 let env.package.const_base_h.(none_)
 let env.package.const_closed.(ctor, row)
 let env.package.const_fast_h.(value)
@@ -19,16 +14,10 @@ let env.package.globals.(
   gv_g, gv_p, gv_pin_roots, gv_pins, gv_prelude_admit_names, gv_prelude_admit_pins, gv_prelude_admit_st,
   gv_to_hex_hx, gv_wk,
 )
-let env.package.lay_base_h.(vec_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n)
 let env.package.lay_prelude.(
-  d16_b, d16_odd, d16_sizeof, equations_k, equations_sizeof, equations_succ, equations_x, equations_y,
-  equations_zero, fingerprints_closure, fingerprints_cmemo, fingerprints_consts, fingerprints_digs,
-  fingerprints_ememo, fingerprints_lmemo, fingerprints_mentions, fingerprints_met, fingerprints_nmemo,
-  fingerprints_seen, fingerprints_sizeof, fingerprints_todo, fingerprints_walked, fingerprints_work,
-  fingerprintsconst_from, fingerprintsconst_local, fingerprintsconst_n, fingerprintsconst_name,
-  fingerprintsconst_odd, fingerprintsconst_sizeof, fingerprintsframe_e, fingerprintsframe_phase,
-  fingerprintsframe_sizeof, pin_hex, pin_name, pin_release, pin_sizeof,
+  equations_k, equations_sizeof, equations_succ, equations_x, equations_y, equations_zero,
+  pin_hex, pin_name, pin_release, pin_sizeof,
 )
 let env.package.lay_prelude_h.(
   prelude_ba_get, prelude_ba_size, prelude_ball_lt, prelude_beq, prelude_bytes, prelude_bytes_data,
@@ -37,7 +26,6 @@ let env.package.lay_prelude_h.(
   prelude_native, prelude_str, prelude_str_by_oflist, prelude_str_expand,
 )
 let env.package.lay_ref_h.(rk_cur_is_block, rk_format, rk_fuel, rk_quot_init, rk_s, rstore_lv)
-let env.package.lay_sha256_h.(sha256_sizeof)
 let env.package.lay_store_h.(
   decl_ext, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4, decl_nlp, decl_safety, decl_sizeof,
   decl_type, decl_value, levelent_a, levelent_b, levelent_kind, levelent_sizeof, nameent_num, nameent_pre,
@@ -55,10 +43,10 @@ let env.package.lay_wk_h.(
 )
 let env.package.level_h.(levels_param, levels_succ)
 let env.package.machine.(
-  attempt_begin, attempt_end, div32, escape, g_escape, i32_of_u32, is_rejected, ld32, ld64, ld8, ldb,
-  left, lit, made, memcmp, memcpy, memset, need_names, out, out_of_fuel, ram, say, say_cstr, st32, st64,
-  st8, stack_alloc, stack_release, stack_top, stb, strcmp, tell, tell_bytes, tell_cstr, unknown, xfree,
-  xmalloc,
+  attempt_begin, attempt_end, escape, g_escape, i32_of_u32, is_rejected, ld32, ld64, ld8,
+  ldb, left, lit, made, memset, need_names, no_memory, out, out_of_fuel, ram, say, say_cstr,
+  st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strcmp, tell, tell_bytes, tell_cstr, unknown,
+  xfree, xmalloc,
 )
 let env.package.prelude_h.(prelude_ctor, prelude_op)
 let env.package.reader_1.(odd)
@@ -67,18 +55,24 @@ let env.package.ref_h.(rk_ctor, rk_dtor)
 let env.package.ref_tc_1.(rk_begin_task, rk_init)
 let env.package.ref_tc_2.(rk_is_def_eq)
 let env.package.ref_term.(rstore_mk_app, rstore_mk_const, rstore_mk_sort, rstore_new_local)
-let env.package.sha256.(sha256_add, sha256_finish)
-let env.package.sha256_h.(sha256_add_u32, sha256_add_u64, sha256_add_u8, sha256_ctor)
-let env.package.store_h.(
-  name_kind, name_len, node_tag, row_get_a, row_get_b, row_get_const_levels, row_get_u64, row_get_wa,
-  row_get_wab, row_get_wabc, store_decl_at,
+let env.package.sha256.(
+  nsha, nsha_add_d16, nsha_add_d32, nsha_add_ram, nsha_add_u32, nsha_add_u64, nsha_add_u8,
+  nsha_finish_d16, nsha_finish_d32, nsha_new, sha256_tag1, sha256_tag_d16, sha256_tag_d16_u32,
+  sha256_tag_d16_u32_d16, sha256_tag_d16x2, sha256_tag_d16x3, sha256_tag_u32,
 )
+let env.package.store_h.(
+  name_kind, name_len, node_tag, row_get_a, row_get_b, row_get_const_levels, row_get_wa, row_get_wab,
+  store_decl_at,
+)
+let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u8, u32, u64)
+let env.core.option.(none, some)
 let env.core.result.(err, ok)
 let env.core.text.(str, string)
+let env.std.(vec)
 
 // const Decl* safe_decl(u32 name)  (prelude.cpp:12)
 let {pub} prelude_safe_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
@@ -731,1012 +725,6 @@ let {pub} bytes_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
     match c with | 0 -> false | _ -> true
   )
 
-// void D16::D16()  (prelude.cpp:249)
-let {pub} d16_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> stb m (self + d16_odd) false
-
-// void Fingerprints::Fingerprints()  (prelude.cpp:254)
-let {pub} fingerprints_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    genmap_ctor m (self + fingerprints_ememo); genmap_ctor m (self + fingerprints_lmemo);
-    genmap_ctor m (self + fingerprints_nmemo); vec_ctor m (self + fingerprints_digs);
-    genmap_ctor m (self + fingerprints_cmemo); vec_ctor m (self + fingerprints_consts);
-    vec_ctor m (self + fingerprints_mentions); genmap_ctor m (self + fingerprints_met);
-    genmap_ctor m (self + fingerprints_walked); vec_ctor m (self + fingerprints_work);
-    genmap_ctor m (self + fingerprints_seen); vec_ctor m (self + fingerprints_todo);
-    vec_ctor m (self + fingerprints_closure)
-  )
-
-// void Fingerprints::Const::Const()  (prelude.cpp:257)
-let {pub} fingerprints_const_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> d16_ctor m (self + fingerprintsconst_name)
-
-// void Fingerprints::~Fingerprints()  (prelude.cpp:274)
-let {pub} fingerprints_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    vec_release m (self + fingerprints_digs); vec_release m (self + fingerprints_consts);
-    vec_release m (self + fingerprints_mentions); vec_release m (self + fingerprints_work);
-    vec_release m (self + fingerprints_todo); vec_release m (self + fingerprints_closure);
-    vec_dtor m (self + fingerprints_closure); vec_dtor m (self + fingerprints_todo);
-    genmap_dtor m (self + fingerprints_seen); vec_dtor m (self + fingerprints_work);
-    genmap_dtor m (self + fingerprints_walked); genmap_dtor m (self + fingerprints_met);
-    vec_dtor m (self + fingerprints_mentions); vec_dtor m (self + fingerprints_consts);
-    genmap_dtor m (self + fingerprints_cmemo); vec_dtor m (self + fingerprints_digs);
-    genmap_dtor m (self + fingerprints_nmemo); genmap_dtor m (self + fingerprints_lmemo);
-    genmap_dtor m (self + fingerprints_ememo)
-  )
-
-// D16 Fingerprints::cut(Sha256* s, bool odd)  (prelude.cpp:283)
-// ret is where the result goes, a D16
-let {pub} fingerprints_cut : mut ram -> u64 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m s odd ret -> (
-    let top := stack_top m;
-    let full := stack_alloc m 32;
-    sha256_finish m s full;
-    memcpy m (ret + d16_b) full 16;
-    stb m (ret + d16_odd) odd;
-    stack_release m top
-  )
-
-// D16 Fingerprints::keep(GenMap* memo, u32 id, D16 d)  (prelude.cpp:291)
-// d is the address of a D16 (passed by value in C++)
-// ret is where the result goes, a D16
-let {pub} fingerprints_keep : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self memo id d ret -> (
-    vec_push m (self + fingerprints_digs) d16_sizeof d;
-    let n := vec_len m (self + fingerprints_digs);
-    genmap_put m memo (u64 id) n;
-    memcpy m ret d d16_sizeof
-  )
-
-// The loop that collects the chain in name_dig (prelude.cpp:303).
-let prelude_name_chain : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m chain n -> match n with
-    | 0 -> ()
-    | _ -> (
-      let nn := ld32 m (gv_g + store_nnames);
-      match n < nn with
-        | false -> ()
-        | true -> prelude_name_chain_push m chain n
-    )
-
-let prelude_name_chain_push : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m chain n -> (
-    let count := vec_len m chain;
-    match count < 4096 with
-      | false -> ()
-      | true -> (
-        vec_push32 m chain n;
-        let names := ld64 m (gv_g + store_names);
-        let pre := ld32 m (names + u64 n * nameent_sizeof + nameent_pre);
-        prelude_name_chain m chain pre
-      )
-  )
-
-// The body of the second loop of name_dig (prelude.cpp:305-313); x is &G.names[chain[i]].
-let prelude_name_part : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m s x -> (
-    let k := name_kind m x;
-    sha256_add_u8 m s (u8 (k & 0xff));
-    match decide_bool (k = nk_num) with
-      | true -> (
-        let number := ld64 m (x + nameent_num);
-        sha256_add_u64 m s number
-      )
-      | false -> (
-        let bytes := name_len m x;
-        sha256_add_u32 m s bytes;
-        let text := ld64 m (x + nameent_str);
-        sha256_add m s text (u64 bytes)
-      )
-  )
-
-// for (u32 i = chain.n; i-- > 0;) of name_dig (prelude.cpp:304-314)
-let prelude_name_parts : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m s chain i -> match i with
-    | 0 -> ()
-    | _ -> (
-      let j := i - 1;
-      let n := vec_get32 m chain j;
-      let names := ld64 m (gv_g + store_names);
-      prelude_name_part m s (names + u64 n * nameent_sizeof);
-      prelude_name_parts m s chain j
-    )
-
-// name_dig when the memo has nothing (prelude.cpp:299-317).
-let prelude_name_dig_new : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self name ret -> (
-    let top := stack_top m;
-    let s := stack_alloc m sha256_sizeof;
-    sha256_ctor m s;
-    sha256_add_u8 m s 32;    // 0x20
-    // components from the root down
-    let chain := stack_alloc m vec_sizeof;
-    vec_ctor m chain;
-    prelude_name_chain m chain name;
-    let count := vec_len m chain;
-    prelude_name_parts m s chain count;
-    let odd_ := match count < 4096 with
-      | true -> false
-      | false -> true;
-    vec_release m chain;
-    vec_dtor m chain;
-    let d := stack_alloc m d16_sizeof;
-    fingerprints_cut m s odd_ d;
-    fingerprints_keep m self (self + fingerprints_nmemo) name d ret;
-    stack_release m top
-  )
-
-// `return digs[*m - 1];` of name_dig and level_dig; slot is the pointer m.
-let prelude_dig_found : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self slot ret -> (
-    let i := ld32 m slot;
-    let d := vec_at m (self + fingerprints_digs) d16_sizeof (i - 1);
-    memcpy m ret d d16_sizeof
-  )
-
-// D16 Fingerprints::name_dig(u32 name)  (prelude.cpp:297)
-// ret is where the result goes, a D16
-let {pub} fingerprints_name_dig : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self name ret -> (
-    let slot := genmap_find m (self + fingerprints_nmemo) (u64 name);
-    match slot with
-      | 0 -> prelude_name_dig_new m self name ret
-      | _ -> prelude_dig_found m self slot ret
-  )
-
-// D16 Fingerprints::level_dig(u32 l, int depth)  (prelude.cpp:320)
-// ret is where the result goes, a D16
-let {pub} fingerprints_level_dig : mut ram -> u64 -> u32 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self l depth ret -> (
-    let slot := genmap_find m (self + fingerprints_lmemo) (u64 l);
-    match slot with
-      | 0 -> prelude_level_dig_new m self l depth ret
-      | _ -> prelude_dig_found m self slot ret
-  )
-
-// `s.add_u8(tag); s.add(a.b, 16); odd = a.odd;` of level_dig; the result is a.odd.
-let prelude_level_one : mut ram -> u64 -> u8 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m s tag a -> (
-    sha256_add_u8 m s tag;
-    sha256_add m s (a + d16_b) 16;
-    ldb m (a + d16_odd)
-  )
-
-// case L_SUCC (prelude.cpp:331-336); child is x.a.
-let prelude_level_succ : mut ram -> u64 -> u64 -> u32 -> i32 -> bool / alloc, state, diverge, fail escape :=
-  | m self s child depth -> (
-    let top := stack_top m;
-    let a := stack_alloc m d16_sizeof;
-    fingerprints_level_dig m self child (depth + 1) a;
-    let odd_ := prelude_level_one m s 17 a;    // 0x11
-    stack_release m top;
-    odd_
-  )
-
-// case L_MAX, L_IMAX (prelude.cpp:338-346); ent is &G.levels[l].
-let prelude_level_two : mut ram -> u64 -> u64 -> u64 -> i32 -> bool / alloc, state, diverge, fail escape :=
-  | m self s ent depth -> (
-    let top := stack_top m;
-    let a := stack_alloc m d16_sizeof;
-    let b := stack_alloc m d16_sizeof;
-    let ca := ld32 m (ent + levelent_a);
-    fingerprints_level_dig m self ca (depth + 1) a;
-    let cb := ld32 m (ent + levelent_b);
-    fingerprints_level_dig m self cb (depth + 1) b;
-    let k := ld32 m (ent + levelent_kind);
-    let tag := match decide_bool (k = l_max) with
-      | true -> u8 18     // 0x12
-      | false -> u8 19;   // 0x13
-    sha256_add_u8 m s tag;
-    sha256_add m s (a + d16_b) 16;
-    sha256_add m s (b + d16_b) 16;
-    let aodd := ldb m (a + d16_odd);
-    let bodd := ldb m (b + d16_odd);
-    stack_release m top;
-    match aodd with
-      | true -> true
-      | false -> bodd
-  )
-
-// default: a parameter (prelude.cpp:347-353); name is x.a.
-let prelude_level_param : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self s name -> (
-    let top := stack_top m;
-    let a := stack_alloc m d16_sizeof;
-    fingerprints_name_dig m self name a;
-    let odd_ := prelude_level_one m s 20 a;    // 0x14
-    stack_release m top;
-    odd_
-  )
-
-// switch (x.kind) of level_dig (prelude.cpp:328-354); the result is odd.
-let prelude_level_ent : mut ram -> u64 -> u64 -> u32 -> i32 -> bool / alloc, state, diverge, fail escape :=
-  | m self s l depth -> (
-    let levels := ld64 m (gv_g + store_levels);
-    let ent := levels + u64 l * levelent_sizeof;
-    let k := ld32 m (ent + levelent_kind);
-    match k with
-      | 0 -> (sha256_add_u8 m s 16; false)    // L_ZERO: 0x10
-      | 1 -> (
-        let child := ld32 m (ent + levelent_a);
-        prelude_level_succ m self s child depth
-      )
-      | 2 -> prelude_level_two m self s ent depth
-      | 3 -> prelude_level_two m self s ent depth
-      | _ -> (
-        let name := ld32 m (ent + levelent_a);
-        prelude_level_param m self s name
-      )
-  )
-
-// if (depth > 512 || l >= G.nlevels) of level_dig (prelude.cpp:324-355); the result is odd.
-let prelude_level_body : mut ram -> u64 -> u64 -> u32 -> i32 -> bool / alloc, state, diverge, fail escape :=
-  | m self s l depth -> (
-    match depth ≤ 512 with
-      | false -> (sha256_add_u8 m s 31; true)    // 0x1F
-      | true -> (
-        let nl := ld32 m (gv_g + store_nlevels);
-        match l < nl with
-          | false -> (sha256_add_u8 m s 31; true)
-          | true -> prelude_level_ent m self s l depth
-      )
-  )
-
-// level_dig when the memo has nothing (prelude.cpp:322-356).
-let prelude_level_dig_new : mut ram -> u64 -> u32 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self l depth ret -> (
-    let top := stack_top m;
-    let s := stack_alloc m sha256_sizeof;
-    sha256_ctor m s;
-    let odd_ := prelude_level_body m self s l depth;
-    let d := stack_alloc m d16_sizeof;
-    fingerprints_cut m s odd_ d;
-    fingerprints_keep m self (self + fingerprints_lmemo) l d ret;
-    stack_release m top
-  )
-
-// void Fingerprints::want(u32 name)  (prelude.cpp:360)
-let {pub} fingerprints_want : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self name -> (
-    let top := stack_top m;
-    let was := stack_alloc m 1;
-    let slot := genmap_slot m (self + fingerprints_met) (u64 name) was;
-    let found := ldb m was;
-    (match found with
-      | true -> ()
-      | false -> (st32 m slot 1; vec_push32 m (self + fingerprints_mentions) name));
-    stack_release m top
-  )
-
-// D16 Fingerprints::memo(u32 e)  (prelude.cpp:368)
-// ret is where the result goes, a D16
-let {pub} fingerprints_memo : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self e ret -> (
-    let slot := genmap_find m (self + fingerprints_ememo) (u64 e);
-    let i := ld32 m slot;
-    let d := vec_at m (self + fingerprints_digs) d16_sizeof (i - 1);
-    memcpy m ret d d16_sizeof
-  )
-
-// The lambda `add` of expr_dig and of constant (prelude.cpp:418-421, 472-475):
-// s.add(d.b, 16); odd |= d.odd;  odd_ is the address of the bool.
-let prelude_fp_add : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m s odd_ d -> (
-    sha256_add m s (d + d16_b) 16;
-    let o := ldb m (d + d16_odd);
-    match o with
-      | true -> stb m odd_ true
-      | false -> ()
-  )
-
-// expr_dig keeps its locals in one block blk:
-//   kids u32[3] (0), s Sha256 (16), tmp D16 (128), a second D16 (160), was bool (192), odd bool (193).
-
-// for (u32 i = 0; i < ls[0]; i++) add(level_dig(ls[1 + i]));  (prelude.cpp:429)
-let prelude_expr_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk ls i -> (
-    let n := ld32 m ls;
-    match i < n with
-      | false -> ()
-      | true -> (
-        let l := ld32 m (ls + 4 + u64 i * 4);
-        fingerprints_level_dig m self l 0 (blk + 128);
-        prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
-        prelude_expr_levels m self blk ls (i + 1)
-      )
-  )
-
-// case T_CONST (prelude.cpp:425-431); e is the row id.
-let prelude_expr_const : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e -> (
-    let name := row_get_a m e;
-    fingerprints_name_dig m self name (blk + 128);
-    prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
-    let ls := row_get_const_levels m e;
-    let n := ld32 m ls;
-    sha256_add_u32 m (blk + 16) n;
-    prelude_expr_levels m self blk ls 0
-  )
-
-// case T_PROJ (prelude.cpp:432-436)
-let prelude_expr_proj : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e -> (
-    let (_, name, field) := row_get_wab m e;
-    fingerprints_name_dig m self name (blk + 128);
-    prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
-    sha256_add_u32 m (blk + 16) field;
-    let kid := ld32 m blk;
-    fingerprints_memo m self kid (blk + 128);
-    prelude_fp_add m (blk + 16) (blk + 193) (blk + 128)
-  )
-
-// for (u32 i = 0; i < b->n; i++) s.add_u64(b->d[i]);  (prelude.cpp:441)
-let prelude_expr_limbs : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m s b i -> (
-    let n := ld32 m (b + bn_n);
-    match i < n with
-      | false -> ()
-      | true -> (
-        let limb := ld64 m (b + bn_d + u64 i * 8);
-        sha256_add_u64 m s limb;
-        prelude_expr_limbs m s b (i + 1)
-      )
-  )
-
-// case T_NAT (prelude.cpp:437-447)
-let prelude_expr_nat : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m s e w -> (
-    let v := row_get_u64 m e;
-    match decide_bool ((w & f_x) = 0) with
-      | false -> (
-        let n := ld32 m (v + bn_n);
-        sha256_add_u32 m s n;
-        prelude_expr_limbs m s v 0
-      )
-      | true -> (
-        let count := match v with
-          | 0 -> u32 0
-          | _ -> u32 1;
-        sha256_add_u32 m s count;
-        match v with
-          | 0 -> ()
-          | _ -> sha256_add_u64 m s v
-      )
-  )
-
-// for (u32 i = 0; i < nk; i++) add(memo(kids[i]));  (prelude.cpp:454)
-let prelude_expr_memos : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk i nk -> match i < nk with
-    | false -> ()
-    | true -> (
-      let kid := ld32 m (blk + u64 i * 4);
-      fingerprints_memo m self kid (blk + 128);
-      prelude_fp_add m (blk + 16) (blk + 193) (blk + 128);
-      prelude_expr_memos m self blk (i + 1) nk
-    )
-
-// switch (t) of the digest in expr_dig (prelude.cpp:422-456)
-let prelude_expr_body : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e w t nk -> match t with
-    | 0 -> (    // T_BVAR
-      let idx := row_get_a m e;
-      sha256_add_u32 m (blk + 16) idx
-    )
-    | 1 -> (    // T_SORT
-      let l := row_get_a m e;
-      fingerprints_level_dig m self l 0 (blk + 128);
-      prelude_fp_add m (blk + 16) (blk + 193) (blk + 128)
-    )
-    | 2 -> prelude_expr_const m self blk e    // T_CONST
-    | 7 -> prelude_expr_proj m self blk e     // T_PROJ
-    | 8 -> prelude_expr_nat m (blk + 16) e w  // T_NAT
-    // T_STR, T_BYTES: no release has a string in the definitions looked at here, and
-    // a string's own meaning rests on some of them.
-    | 9 -> stb m (blk + 193) true
-    | 10 -> stb m (blk + 193) true
-    | _ -> prelude_expr_memos m self blk 0 nk
-
-// The digest of the node e and keep (prelude.cpp:415-457).
-let prelude_expr_hash : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e w t nk -> (
-    sha256_ctor m (blk + 16);
-    sha256_add_u8 m (blk + 16) (u8 ((1 + t) & 0xff));
-    stb m (blk + 193) false;
-    prelude_expr_body m self blk e w t nk;
-    let odd_ := ldb m (blk + 193);
-    fingerprints_cut m (blk + 16) odd_ (blk + 128);
-    fingerprints_keep m self (self + fingerprints_ememo) e (blk + 128) (blk + 160)
-  )
-
-// From `work.pop();` to the end of the loop body of expr_dig (prelude.cpp:409-457).
-let prelude_expr_finish : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e w t nk -> (
-    let popped := vec_pop m (self + fingerprints_work) fingerprintsframe_sizeof;
-    let has := genmap_has m (self + fingerprints_ememo) (u64 e);
-    match has with
-      | true -> ()
-      | false -> (match t with
-        | 11 -> (    // T_MDATA
-          let kid := ld32 m blk;
-          fingerprints_memo m self kid (blk + 128);
-          fingerprints_keep m self (self + fingerprints_ememo) e (blk + 128) (blk + 160)
-        )
-        | _ -> prelude_expr_hash m self blk e w t nk)
-  )
-
-// switch (t) that sets kids and nk (prelude.cpp:383-389); the result is nk.
-let prelude_expr_kids : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m a b c t kids -> (
-    match t with
-      | 3 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_APP
-      | 4 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_LAM
-      | 5 -> (st32 m kids a; st32 m (kids + 4) b; 2)                        // T_PI
-      | 6 -> (st32 m kids a; st32 m (kids + 4) b; st32 m (kids + 8) c; 3)   // T_LET
-      | 7 -> (st32 m kids c; 1)                                             // T_PROJ
-      | 11 -> (st32 m kids a; 1)                                            // T_MDATA
-      | _ -> 0
-  )
-
-// switch (t) that wants what the term mentions (prelude.cpp:398-402)
-let prelude_expr_want : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self a t -> match t with
-    | 2 -> fingerprints_want m self a   // T_CONST
-    | 7 -> fingerprints_want m self a   // T_PROJ
-    | 8 -> (    // T_NAT
-      let nat := ld32 m (gv_wk + wellknown_nat);
-      fingerprints_want m self nat
-    )
-    | _ -> ()
-
-// work.push({e, 0});
-let prelude_expr_push : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self e -> (
-    let f := vec_new m (self + fingerprints_work) fingerprintsframe_sizeof;
-    st32 m (f + fingerprintsframe_e) e;
-    st32 m (f + fingerprintsframe_phase) 0
-  )
-
-// for (u32 i = 0; i < nk; i++) work.push({kids[i], 0});  (prelude.cpp:405)
-let prelude_expr_push_kids : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self kids i nk -> match i < nk with
-    | false -> ()
-    | true -> (
-      let kid := ld32 m (kids + u64 i * 4);
-      prelude_expr_push m self kid;
-      prelude_expr_push_kids m self kids (i + 1) nk
-    )
-
-// if (nk) { work.back().phase = 1; ... continue; }  (prelude.cpp:403-407)
-let prelude_expr_descend : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk nk -> (
-    let n := vec_len m (self + fingerprints_work);
-    let back := vec_at m (self + fingerprints_work) fingerprintsframe_sizeof (n - 1);
-    st32 m (back + fingerprintsframe_phase) 1;
-    prelude_expr_push_kids m self blk 0 nk
-  )
-
-// if (f.phase == 0) of expr_dig, and what follows it (prelude.cpp:390-457)
-let prelude_expr_enter : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e w a t nk -> (
-    let slot := genmap_slot m (self + fingerprints_walked) (u64 e) (blk + 192);
-    let was := ldb m (blk + 192);
-    match was with
-      | true -> (
-        let popped := vec_pop m (self + fingerprints_work) fingerprintsframe_sizeof;
-        ()
-      )
-      | false -> (
-        st32 m slot 1;
-        prelude_expr_want m self a t;
-        match nk with
-          | 0 -> prelude_expr_finish m self blk e w t nk
-          | _ -> prelude_expr_descend m self blk nk
-      )
-  )
-
-// The body of the loop of expr_dig (prelude.cpp:377-457)
-let prelude_expr_step : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self blk -> (
-    let n := vec_len m (self + fingerprints_work);
-    let back := vec_at m (self + fingerprints_work) fingerprintsframe_sizeof (n - 1);
-    let e := ld32 m (back + fingerprintsframe_e);
-    let phase := ld32 m (back + fingerprintsframe_phase);
-    let (w, a, b, c) := row_get_wabc m e;
-    let t := node_tag m w;
-    let nk := prelude_expr_kids m a b c t blk;
-    match phase with
-      | 0 -> prelude_expr_enter m self blk e w a t nk
-      | _ -> prelude_expr_finish m self blk e w t nk
-  )
-
-// while (work.n) of expr_dig (prelude.cpp:376)
-let prelude_expr_loop : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self blk -> (
-    let n := vec_len m (self + fingerprints_work);
-    match n with
-      | 0 -> ()
-      | _ -> (
-        prelude_expr_step m self blk;
-        prelude_expr_loop m self blk
-      )
-  )
-
-// D16 Fingerprints::expr_dig(u32 root)  (prelude.cpp:373)
-// ret is where the result goes, a D16
-let {pub} fingerprints_expr_dig : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self root ret -> (
-    vec_clear m (self + fingerprints_work);
-    prelude_expr_push m self root;
-    let top := stack_top m;
-    let blk := stack_alloc m 208;
-    prelude_expr_loop m self blk;
-    stack_release m top;
-    fingerprints_memo m self root ret
-  )
-
-// constant keeps its locals in one block blk:
-//   tmp D16 (0), odd bool (24), s Sha256 (32).
-
-// add(name_dig(name));
-let prelude_const_name : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk name -> (
-    fingerprints_name_dig m self name blk;
-    prelude_fp_add m (blk + 32) (blk + 24) blk
-  )
-
-// add(expr_dig(e));
-let prelude_const_expr : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk e -> (
-    fingerprints_expr_dig m self e blk;
-    prelude_fp_add m (blk + 32) (blk + 24) blk
-  )
-
-// for (u32 i = 0; i < d->nlp; i++) add(name_dig(d->lps[i]));  (prelude.cpp:484)
-let prelude_const_lps : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk d i -> (
-    let nlp := ld32 m (d + decl_nlp);
-    match i < nlp with
-      | false -> ()
-      | true -> (
-        let lps := ld64 m (d + decl_lps);
-        let name := ld32 m (lps + u64 i * 4);
-        prelude_const_name m self blk name;
-        prelude_const_lps m self blk d (i + 1)
-      )
-  )
-
-// add(name_dig(list[1 + i])); want(list[1 + i]); for i below list[0]  (prelude.cpp:498-501, 504-507)
-let prelude_const_names : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk list i -> (
-    let n := ld32 m list;
-    match i < n with
-      | false -> ()
-      | true -> (
-        let name := ld32 m (list + 4 + u64 i * 4);
-        prelude_const_name m self blk name;
-        fingerprints_want m self name;
-        prelude_const_names m self blk list (i + 1)
-      )
-  )
-
-// case DK_INDUCT (prelude.cpp:493-509)
-let prelude_const_induct : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self d blk -> (
-    let n1 := ld32 m (d + decl_n1);
-    sha256_add_u32 m (blk + 32) n1;
-    let n2 := ld32 m (d + decl_n2);
-    sha256_add_u32 m (blk + 32) n2;
-    let all := ld64 m (d + decl_ext);
-    let na := ld32 m all;
-    sha256_add_u32 m (blk + 32) na;
-    prelude_const_names m self blk all 0;
-    let cs := all + 4 + u64 na * 4;
-    let nc := ld32 m cs;
-    sha256_add_u32 m (blk + 32) nc;
-    prelude_const_names m self blk cs 0
-  )
-
-// case DK_CTOR (prelude.cpp:510-516)
-let prelude_const_ctor_case : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self d blk -> (
-    let n1 := ld32 m (d + decl_n1);
-    prelude_const_name m self blk n1;
-    let n2 := ld32 m (d + decl_n2);
-    sha256_add_u32 m (blk + 32) n2;
-    let n3 := ld32 m (d + decl_n3);
-    sha256_add_u32 m (blk + 32) n3;
-    let n4 := ld32 m (d + decl_n4);
-    sha256_add_u32 m (blk + 32) n4;
-    fingerprints_want m self n1
-  )
-
-// for (u32 i = 0; i < all[0]; i++) want(all[1 + i]);  (prelude.cpp:523)
-let prelude_const_wants : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self all i -> (
-    let n := ld32 m all;
-    match i < n with
-      | false -> ()
-      | true -> (
-        let name := ld32 m (all + 4 + u64 i * 4);
-        fingerprints_want m self name;
-        prelude_const_wants m self all (i + 1)
-      )
-  )
-
-// for (u32 i = 0; i < rules[0]; i++) of case DK_REC  (prelude.cpp:526-530)
-let prelude_const_rules : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self blk rules i -> (
-    let n := ld32 m rules;
-    match i < n with
-      | false -> ()
-      | true -> (
-        let rule := rules + u64 i * 12;
-        let name := ld32 m (rule + 4);
-        prelude_const_name m self blk name;
-        let fields := ld32 m (rule + 8);
-        sha256_add_u32 m (blk + 32) fields;
-        let rhs := ld32 m (rule + 12);
-        prelude_const_expr m self blk rhs;
-        prelude_const_rules m self blk rules (i + 1)
-      )
-  )
-
-// default: DK_REC, made by the kernel from its types (prelude.cpp:517-532)
-let prelude_const_rec : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self d blk -> (
-    let n1 := ld32 m (d + decl_n1);
-    sha256_add_u32 m (blk + 32) n1;
-    let n2 := ld32 m (d + decl_n2);
-    sha256_add_u32 m (blk + 32) n2;
-    let n3 := ld32 m (d + decl_n3);
-    sha256_add_u32 m (blk + 32) n3;
-    let n4 := ld32 m (d + decl_n4);
-    sha256_add_u32 m (blk + 32) n4;
-    let all := ld64 m (d + decl_ext);
-    prelude_const_wants m self all 0;
-    let na := ld32 m all;
-    let rules := all + 4 + u64 na * 4;
-    let nr := ld32 m rules;
-    sha256_add_u32 m (blk + 32) nr;
-    prelude_const_rules m self blk rules 0
-  )
-
-// switch (d->kind) of constant (prelude.cpp:486-533)
-let prelude_const_kind : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self d blk -> (
-    let kind := ld8 m (d + decl_kind);
-    match u32 kind with
-      | 1 -> (    // DK_DEF
-        let value_ := ld32 m (d + decl_value);
-        prelude_const_expr m self blk value_
-      )
-      | 3 -> (    // DK_OPAQUE
-        let value_ := ld32 m (d + decl_value);
-        prelude_const_expr m self blk value_
-      )
-      | 2 -> ()   // DK_THM
-      | 0 -> ()   // DK_AXIOM
-      | 4 -> (    // DK_QUOT
-        let n1 := ld32 m (d + decl_n1);
-        sha256_add_u32 m (blk + 32) n1;
-        let eq_ := ld32 m (gv_wk + wellknown_eq);
-        fingerprints_want m self eq_
-      )
-      | 5 -> prelude_const_induct m self d blk       // DK_INDUCT
-      | 6 -> prelude_const_ctor_case m self d blk    // DK_CTOR
-      | _ -> prelude_const_rec m self d blk
-  )
-
-// The else of `if (!d)` in constant (prelude.cpp:481-533)
-let prelude_const_decl : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self d blk -> (
-    let kind := ld8 m (d + decl_kind);
-    sha256_add_u8 m (blk + 32) (u8 ((64 + u32 kind) & 0xff));    // 0x40 + kind
-    let nlp := ld32 m (d + decl_nlp);
-    sha256_add_u32 m (blk + 32) nlp;
-    prelude_const_lps m self blk d 0;
-    let ty := ld32 m (d + decl_type);
-    prelude_const_expr m self blk ty;
-    prelude_const_kind m self d blk
-  )
-
-// constant from `const Decl* d = safe_decl(name);` to `s.finish(c.local); c.odd = odd;`
-// (prelude.cpp:470-536). c is the Const.
-let prelude_const_digest : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self name c -> (
-    let top := stack_top m;
-    let blk := stack_alloc m 144;
-    sha256_ctor m (blk + 32);
-    let name_odd := ldb m (c + fingerprintsconst_name + d16_odd);
-    stb m (blk + 24) name_odd;
-    let d := prelude_safe_decl m name;
-    (match d with
-      | 0 -> (
-        // An unsafe or missing constant: nothing a release's closure has.
-        stb m (blk + 24) true;
-        sha256_add_u8 m (blk + 32) 255
-      )
-      | _ -> prelude_const_decl m self d blk);
-    sha256_finish m (blk + 32) (c + fingerprintsconst_local);
-    let odd_ := ldb m (blk + 24);
-    stb m (c + fingerprintsconst_odd) odd_;
-    stack_release m top
-  )
-
-// constant when cmemo has nothing (prelude.cpp:465-540)
-let prelude_constant_new : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self name -> (
-    genmap_clear m (self + fingerprints_met);
-    genmap_clear m (self + fingerprints_walked);
-    let top := stack_top m;
-    let c := stack_alloc m fingerprintsconst_sizeof;
-    fingerprints_const_ctor m c;
-    fingerprints_name_dig m self name (c + fingerprintsconst_name);
-    let from := vec_len m (self + fingerprints_mentions);
-    st32 m (c + fingerprintsconst_from) from;
-    prelude_const_digest m self name c;
-    let end_ := vec_len m (self + fingerprints_mentions);
-    let start := ld32 m (c + fingerprintsconst_from);
-    st32 m (c + fingerprintsconst_n) (end_ - start);
-    vec_push m (self + fingerprints_consts) fingerprintsconst_sizeof c;
-    let count := vec_len m (self + fingerprints_consts);
-    genmap_put m (self + fingerprints_cmemo) (u64 name) count;
-    let now := vec_len m (self + fingerprints_consts);
-    stack_release m top;
-    now - 1
-  )
-
-// u32 Fingerprints::constant(u32 name)  (prelude.cpp:463)
-let {pub} fingerprints_constant : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self name -> (
-    let slot := genmap_find m (self + fingerprints_cmemo) (u64 name);
-    match slot with
-      | 0 -> prelude_constant_new m self name
-      | _ -> (
-        let v := ld32 m slot;
-        v - 1
-      )
-  )
-
-// &consts[i]
-let prelude_const_at : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self i -> vec_at m (self + fingerprints_consts) fingerprintsconst_sizeof i
-
-// for (u32 k = 0; k < consts[i].n; k++) of run  (prelude.cpp:557-564)
-let prelude_run_mentions : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self i k -> (
-    let c := prelude_const_at m self i;
-    let n := ld32 m (c + fingerprintsconst_n);
-    match k < n with
-      | false -> ()
-      | true -> (
-        let from := ld32 m (c + fingerprintsconst_from);
-        let name := vec_get32 m (self + fingerprints_mentions) (from + k);
-        prelude_run_see m self name;
-        prelude_run_mentions m self i (k + 1)
-      )
-  )
-
-// bool was; u32* slot = seen.slot(name, &was); ...  (prelude.cpp:559-563)
-let prelude_run_see : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self name -> (
-    let top := stack_top m;
-    let was := stack_alloc m 1;
-    let slot := genmap_slot m (self + fingerprints_seen) (u64 name) was;
-    let found := ldb m was;
-    (match found with
-      | true -> ()
-      | false -> (
-        st32 m slot 1;
-        vec_push32 m (self + fingerprints_todo) name
-      ));
-    stack_release m top
-  )
-
-// while (todo.n) of run (prelude.cpp:552-565); false where run returns false.
-let prelude_run_loop : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let n := vec_len m (self + fingerprints_todo);
-    match n with
-      | 0 -> true
-      | _ -> (
-        let size := vec_len m (self + fingerprints_closure);
-        match 20000 < size with
-          | true -> false    // far beyond any prelude closure
-          | false -> prelude_run_one m self
-      )
-  )
-
-let prelude_run_one : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let name := vec_pop32 m (self + fingerprints_todo);
-    let i := fingerprints_constant m self name;
-    let c := prelude_const_at m self i;
-    let odd_ := ldb m (c + fingerprintsconst_odd);
-    match odd_ with
-      | true -> false
-      | false -> (
-        vec_push32 m (self + fingerprints_closure) i;
-        prelude_run_mentions m self i 0;
-        prelude_run_loop m self
-      )
-  )
-
-// The lambda of std::sort in run (prelude.cpp:568-571).
-let prelude_closure_less : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self a b -> (
-    let ca := prelude_const_at m self a;
-    let cb := prelude_const_at m self b;
-    let c := memcmp m (ca + fingerprintsconst_name + d16_b) (cb + fingerprintsconst_name + d16_b) 16;
-    match decide_bool (c = 0) with
-      | false -> c < 0
-      | true -> a < b
-  )
-
-// std::sort of closure (prelude.cpp:568), written out: insertion sort below 16
-// elements, else heap sort. d is the u32 array.
-// Put x into the sorted d[0 .. j].
-let prelude_sort_insert : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self d x j -> match j with
-    | 0 -> st32 m d x
-    | _ -> (
-      let y := ld32 m (d + u64 (j - 1) * 4);
-      let before := prelude_closure_less m self x y;
-      match before with
-        | false -> st32 m (d + u64 j * 4) x
-        | true -> (
-          st32 m (d + u64 j * 4) y;
-          prelude_sort_insert m self d x (j - 1)
-        )
-    )
-
-let prelude_sort_insertion : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self d i n -> match i < n with
-    | false -> ()
-    | true -> (
-      let x := ld32 m (d + u64 i * 4);
-      prelude_sort_insert m self d x i;
-      prelude_sort_insertion m self d (i + 1) n
-    )
-
-let prelude_sort_swap : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m d i j -> (
-    let x := ld32 m (d + u64 i * 4);
-    let y := ld32 m (d + u64 j * 4);
-    st32 m (d + u64 i * 4) y;
-    st32 m (d + u64 j * 4) x
-  )
-
-// The larger child of the heap's node, `child` being the first one.
-let prelude_sort_child : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self d child n -> match (child + 1) < n with
-    | false -> child
-    | true -> (
-      let x := ld32 m (d + u64 child * 4);
-      let y := ld32 m (d + u64 (child + 1) * 4);
-      let smaller := prelude_closure_less m self x y;
-      match smaller with
-        | true -> child + 1
-        | false -> child
-    )
-
-let prelude_sort_sift : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self d start n -> (
-    let first := 2 * start + 1;
-    match first < n with
-      | false -> ()
-      | true -> (
-        let child := prelude_sort_child m self d first n;
-        let x := ld32 m (d + u64 start * 4);
-        let y := ld32 m (d + u64 child * 4);
-        let smaller := prelude_closure_less m self x y;
-        match smaller with
-          | false -> ()
-          | true -> (
-            prelude_sort_swap m d start child;
-            prelude_sort_sift m self d child n
-          )
-      )
-  )
-
-// sift the nodes below i, from the last one down
-let prelude_sort_build : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self d i n -> match i with
-    | 0 -> ()
-    | _ -> (
-      prelude_sort_sift m self d (i - 1) n;
-      prelude_sort_build m self d (i - 1) n
-    )
-
-let prelude_sort_drain : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self d end_ -> match 1 < end_ with
-    | false -> ()
-    | true -> (
-      let last := end_ - 1;
-      prelude_sort_swap m d 0 last;
-      prelude_sort_sift m self d 0 last;
-      prelude_sort_drain m self d last
-    )
-
-let prelude_sort_closure : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let d := vec_data m (self + fingerprints_closure);
-    let n := vec_len m (self + fingerprints_closure);
-    match n < 16 with
-      | true -> prelude_sort_insertion m self d 1 n
-      | false -> (
-        prelude_sort_build m self d (div32 n 2) n;
-        prelude_sort_drain m self d n
-      )
-  )
-
-// for (u32 i = 0; i < closure.n; i++) of the hash in run  (prelude.cpp:575-578)
-let prelude_run_add : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self s i -> (
-    let n := vec_len m (self + fingerprints_closure);
-    match i < n with
-      | false -> ()
-      | true -> (
-        let j := vec_get32 m (self + fingerprints_closure) i;
-        let c := prelude_const_at m self j;
-        sha256_add m s (c + fingerprintsconst_name + d16_b) 16;
-        sha256_add m s (c + fingerprintsconst_local) 32;
-        prelude_run_add m self s (i + 1)
-      )
-  )
-
-// run after `if (!safe_decl(root)) return false;`  (prelude.cpp:547-580)
-let prelude_run_body : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self root out_ nconsts -> (
-    genmap_clear m (self + fingerprints_seen);
-    vec_clear m (self + fingerprints_todo);
-    vec_clear m (self + fingerprints_closure);
-    genmap_put m (self + fingerprints_seen) (u64 root) 1;
-    vec_push32 m (self + fingerprints_todo) root;
-    let all := prelude_run_loop m self;
-    match all with
-      | false -> false
-      | true -> (
-        (match nconsts with
-          | 0 -> ()
-          | _ -> (
-            let count := vec_len m (self + fingerprints_closure);
-            st32 m nconsts count
-          ));
-        // In order of name digest, so that the order of the file does not matter.
-        prelude_sort_closure m self;
-        prelude_run_hash m self out_;
-        true
-      )
-  )
-
-// The last Sha256 of run  (prelude.cpp:572-579)
-let prelude_run_hash : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self out_ -> (
-    let top := stack_top m;
-    let s := stack_alloc m sha256_sizeof;
-    sha256_ctor m s;
-    sha256_add_u8 m s 126;    // 0x7E
-    let n := vec_len m (self + fingerprints_closure);
-    sha256_add_u32 m s n;
-    prelude_run_add m self s 0;
-    sha256_finish m s out_;
-    stack_release m top
-  )
-
-// bool Fingerprints::run(u32 root, u8* out, u32* nconsts)  (prelude.cpp:544)
-let {pub} fingerprints_run : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self root out_ nconsts -> (
-    (match nconsts with
-      | 0 -> ()
-      | _ -> st32 m nconsts 0);
-    let d := prelude_safe_decl m root;
-    match d with
-      | 0 -> false
-      | _ -> prelude_run_body m self root out_ nconsts
-  )
-
 // The loop in to_hex (prelude.cpp:586-589).
 let prelude_to_hex_loop : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m d dst hx i -> match i < 32 with
@@ -1755,17 +743,6 @@ let {pub} to_hex : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail esc
   | m d dst -> (
     let hx := ld64 m gv_to_hex_hx;
     prelude_to_hex_loop m d dst hx 0
-  )
-
-// bool fingerprint(Fingerprints* f, u32 name, char* hex, u32* nconsts)  (prelude.cpp:593)
-let {pub} fingerprint : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m f name hex nconsts -> (
-    let top := stack_top m;
-    let d := stack_alloc m 32;
-    let ok := fingerprints_run m f name d nconsts;
-    (match ok with | false -> () | true -> to_hex m d hex);
-    stack_release m top;
-    ok
   )
 
 // PINS[i] = {name, hex, release}  (prelude.cpp:607-609)
@@ -1932,6 +909,879 @@ let {pub} prelude_init : mut ram -> () / alloc, state, diverge, fail escape :=
 
 // Port of pluplu's prelude.cpp (lines 614 to 958).
 
+// ---- Native Fingerprints (compact zero-ram maps, vecs, and native SHA-256)
+
+let nfp_push32 : mut (vec u32) -> u32 -> () / alloc, state, fail escape :=
+  | xs v -> match vec.push v xs with | ok _ -> () | err _ -> fail no_memory
+
+let nfp_push64 : mut (vec u64) -> u64 -> () / alloc, state, fail escape :=
+  | xs v -> match vec.push v xs with | ok _ -> () | err _ -> fail no_memory
+
+let nfp_zero64 : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (
+      let tile : array u64 32 := [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ];
+      match vec.append tile[0..32] xs with
+        | ok _ -> nfp_zero64 xs want
+        | err _ -> fail no_memory
+    )
+
+let nfp_clear64 : mut (vec u64) -> u32 -> () / state, diverge :=
+  | xs i when i < vec.len xs -> (xs[i] := 0; nfp_clear64 xs (i + 1))
+  | _ _ -> ()
+
+let nmap_hash : u32 -> u32 :=
+  | k -> u32 ((u64 k * 0x9e3779b97f4a7c15) >> 32)
+
+// Append-only u32 -> u32 map (val != 0); slot = key | (val << 32).
+let nmap := (t : vec u64, mask : u32, count : u32)
+
+let nmap_new : () -> nmap / alloc :=
+  | () -> nmap (t := vec.empty (), mask := 0, count := 0)
+
+let nmap_find_loop : ref (vec u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | t mask k i -> match true with
+    | _ when i < vec.len t -> (
+      let e := t[i];
+      let val_ := u32 (e >> 32);
+      match val_ with
+        | 0 -> 0
+        | _ -> match u32 (e & 0xffffffff) ^ k with
+          | 0 -> val_
+          | _ -> nmap_find_loop t mask k ((i + 1) & mask)
+    )
+    | _ -> 0
+
+let nmap_find : ref nmap -> u32 -> u32 / diverge :=
+  | g k -> match vec.len g.t with
+    | 0 -> 0
+    | _ -> nmap_find_loop (ref g.t) g.mask k (nmap_hash k & g.mask)
+
+let nmap_place : mut (vec u64) -> u32 -> u64 -> u32 -> () / state, diverge :=
+  | nt nmask entry j -> match true with
+    | _ when j < vec.len nt -> (
+      match nt[j] >> 32 with
+        | 0 -> (match true with | _ when j < vec.len nt -> (nt[j] := entry;) | _ -> ())
+        | _ -> nmap_place nt nmask entry ((j + 1) & nmask)
+    )
+    | _ -> ()
+
+let nmap_rehash : ref (vec u64) -> u32 -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+  | ot ocap nt nmask i when i < ocap -> (
+    (match true with
+      | _ when i < vec.len ot -> (
+        let e := ot[i];
+        match e >> 32 with
+          | 0 -> ()
+          | _ -> nmap_place nt nmask e (nmap_hash (u32 (e & 0xffffffff)) & nmask)
+      )
+      | _ -> ());
+    nmap_rehash ot ocap nt nmask (i + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let nmap_grow : mut nmap -> () / alloc, state, diverge, fail escape :=
+  | g -> (
+    let ocap := vec.len g.t;
+    let ncap := match ocap with | 0 -> u32 256 | _ -> ocap * 2;
+    let nt := mut (vec.empty ());
+    nfp_zero64 nt ncap;
+    let nmask := ncap - 1;
+    nmap_rehash (ref g.t) ocap nt nmask 0;
+    g.t := nt;
+    g.mask := nmask;
+  )
+
+let nmap_put_loop : mut nmap -> u32 -> u64 -> u32 -> () / state, diverge :=
+  | g k entry i -> match true with
+    | _ when i < vec.len g.t -> (
+      let e := g.t[i];
+      match e >> 32 with
+        | 0 -> (
+          (match true with | _ when i < vec.len g.t -> (g.t[i] := entry;) | _ -> ());
+          g.count := g.count + 1;
+        )
+        | _ -> match u32 (e & 0xffffffff) ^ k with
+          | 0 -> (match true with | _ when i < vec.len g.t -> (g.t[i] := entry;) | _ -> ())
+          | _ -> nmap_put_loop g k entry ((i + 1) & g.mask)
+    )
+    | _ -> ()
+
+let nmap_put : mut nmap -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | g k val_ -> (
+    (match u64 g.mask < u64 (g.count + 1) * 2 with
+      | true -> nmap_grow g
+      | false -> ());
+    nmap_put_loop g k (u64 k | (u64 val_ << 32)) (nmap_hash k & g.mask)
+  )
+
+// Clearable u32 generational hash set; slot = key | (gen << 32).
+let ngset := (t : vec u64, mask : u32, count : u32, gen : u32)
+
+let ngset_new : () -> ngset / alloc :=
+  | () -> ngset (t := vec.empty (), mask := 0, count := 0, gen := 1)
+
+let ngset_clear : mut ngset -> () / state, diverge :=
+  | s -> (
+    s.count := 0;
+    match vec.len s.t with
+      | 0 -> ()
+      | _ -> (
+        let ng := s.gen + 1;
+        match ng with
+          | 0 -> (nfp_clear64 s.t 0; s.gen := 1;)
+          | _ -> (s.gen := ng;)
+      )
+  )
+
+let ngset_rehash : ref (vec u64) -> u32 -> u32 -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+  | ot ocap ogen nt nmask i when i < ocap -> (
+    (match true with
+      | _ when i < vec.len ot -> (
+        let e := ot[i];
+        match u32 (e >> 32) ^ ogen with
+          | 0 -> (
+            let k := u32 (e & 0xffffffff);
+            nmap_place nt nmask (u64 k | (u64 1 << 32)) (nmap_hash k & nmask)
+          )
+          | _ -> ()
+      )
+      | _ -> ());
+    ngset_rehash ot ocap ogen nt nmask (i + 1)
+  )
+  | _ _ _ _ _ _ -> ()
+
+let ngset_grow : mut ngset -> () / alloc, state, diverge, fail escape :=
+  | s -> (
+    let ocap := vec.len s.t;
+    let ncap := match ocap with | 0 -> u32 256 | _ -> ocap * 2;
+    let nt := mut (vec.empty ());
+    nfp_zero64 nt ncap;
+    let nmask := ncap - 1;
+    ngset_rehash (ref s.t) ocap s.gen nt nmask 0;
+    s.t := nt;
+    s.mask := nmask;
+    s.gen := 1;
+  )
+
+let ngset_mark_loop : mut ngset -> u64 -> u32 -> bool / state, diverge :=
+  | s want i -> match true with
+    | _ when i < vec.len s.t -> (
+      let e := s.t[i];
+      match e ^ want with
+        | 0 -> true
+        | _ -> match u32 (e >> 32) ^ s.gen with
+          | 0 -> ngset_mark_loop s want ((i + 1) & s.mask)
+          | _ -> (
+            (match true with | _ when i < vec.len s.t -> (s.t[i] := want;) | _ -> ());
+            s.count := s.count + 1;
+            false
+          )
+    )
+    | _ -> false
+
+let ngset_mark : mut ngset -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | s k -> (
+    (match u64 s.mask < u64 (s.count + 1) * 2 with
+      | true -> ngset_grow s
+      | false -> ());
+    ngset_mark_loop s (u64 k | (u64 s.gen << 32)) (nmap_hash k & s.mask)
+  )
+
+// Compact native Fingerprints state:
+//   digs  : 2 u64s per digest (d0, d1); map value = ((idx + 1) << 1) | odd_bit
+//   cdigs : 6 u64s per constant (name0, name1, loc0, loc1, loc2, loc3)
+//   cmeta : 1 u64 per constant = from | (n << 32) | (odd << 63)
+//   work  : 1 u64 per frame = (e << 1) | phase
+let nfp := (
+  ememo : nmap,
+  lmemo : nmap,
+  nmemo : nmap,
+  cmemo : nmap,
+  digs : vec u64,
+  cdigs : vec u64,
+  cmeta : vec u64,
+  mentions : vec u32,
+  met : ngset,
+  walked : ngset,
+  seen : ngset,
+  work : vec u64,
+  todo : vec u32,
+  closure : vec u32,
+  chain : vec u32,
+  nnames : u32,
+  names : u64,
+  nlevels : u32,
+  levels : u64,
+  decls : u64,
+  decl_of_name : u64,
+  wk_nat : u32,
+  wk_eq : u32,
+)
+
+let nfp_new : mut ram -> nfp / alloc, fail escape :=
+  | m -> nfp (
+    ememo := nmap_new (),
+    lmemo := nmap_new (),
+    nmemo := nmap_new (),
+    cmemo := nmap_new (),
+    digs := vec.empty (),
+    cdigs := vec.empty (),
+    cmeta := vec.empty (),
+    mentions := vec.empty (),
+    met := ngset_new (),
+    walked := ngset_new (),
+    seen := ngset_new (),
+    work := vec.empty (),
+    todo := vec.empty (),
+    closure := vec.empty (),
+    chain := vec.empty (),
+    nnames := ld32 m (gv_g + store_nnames),
+    names := ld64 m (gv_g + store_names),
+    nlevels := ld32 m (gv_g + store_nlevels),
+    levels := ld64 m (gv_g + store_levels),
+    decls := ld64 m (gv_g + store_decls),
+    decl_of_name := ld64 m (gv_g + store_decl_of_name),
+    wk_nat := ld32 m (gv_wk + wellknown_nat),
+    wk_eq := ld32 m (gv_wk + wellknown_eq),
+  )
+
+let nfp_dig_get : ref nfp -> u32 -> (u64, u64, bool) :=
+  | f code -> (
+    let odd_ := 0 < (code & 1);
+    let idx := ((code >> 1) - 1) << 1;
+    match true with
+      | _ when (idx < 0xfffffffe) ∧ (idx + 1 < vec.len f.digs) -> (f.digs[idx], f.digs[idx + 1], odd_)
+      | _ -> (0, 0, odd_)
+  )
+
+let nfp_keep_dig : mut nfp -> u64 -> u64 -> bool -> u32 / alloc, state, fail escape :=
+  | f d0 d1 odd_ -> (
+    nfp_push64 f.digs d0;
+    nfp_push64 f.digs d1;
+    let cnt := vec.len f.digs >> 1;
+    (cnt << 1) | (match odd_ with | true -> u32 1 | false -> u32 0)
+  )
+
+let nfp_safe_decl : mut ram -> ref nfp -> u32 -> u64 / fail escape :=
+  | m f name -> match name < f.nnames with
+    | false -> 0
+    | true -> (
+      let di := ld32 m (f.decl_of_name + u64 name * 4);
+      match di with
+        | 0xffffffff -> 0
+        | _ -> (
+          let d := f.decls + u64 di * decl_sizeof;
+          match ld8 m (d + decl_safety) with | 0 -> d | _ -> 0
+        )
+    )
+
+let nfp_name_chain : mut ram -> mut nfp -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f n -> match n with
+    | 0 -> ()
+    | _ -> match (n < f.nnames) ∧ (vec.len f.chain < 4096) with
+      | false -> ()
+      | true -> (
+        nfp_push32 f.chain n;
+        let pre := ld32 m (f.names + u64 n * nameent_sizeof + nameent_pre);
+        nfp_name_chain m f pre
+      )
+
+let nfp_name_parts : mut ram -> ref nfp -> mut nsha -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f s i -> match i with
+    | 0 -> ()
+    | _ -> (
+      let j := i - 1;
+      let n := match true with | _ when j < vec.len f.chain -> f.chain[j] | _ -> 0;
+      let x := f.names + u64 n * nameent_sizeof;
+      let k := name_kind m x;
+      nsha_add_u8 s (u8 (k & 0xff));
+      (match decide_bool (k = nk_num) with
+        | true -> nsha_add_u64 s (ld64 m (x + nameent_num))
+        | false -> (
+          let bytes := name_len m x;
+          nsha_add_u32 s bytes;
+          let text := ld64 m (x + nameent_str);
+          nsha_add_ram m s text (u64 bytes)
+        ));
+      nfp_name_parts m f s j
+    )
+
+let nfp_name_dig : mut ram -> mut nfp -> u32 -> (u64, u64, bool) / alloc, state, diverge, fail escape :=
+  | m f name -> match nmap_find (ref f.nmemo) name with
+    | 0 -> (
+      let s := mut (nsha_new ());
+      nsha_add_u8 s 32;
+      vec.truncate 0 f.chain;
+      nfp_name_chain m f name;
+      let count := vec.len f.chain;
+      nfp_name_parts m (ref f) s count;
+      let odd_ := 4096 ≤ count;
+      let (d0, d1) := nsha_finish_d16 s;
+      let code := nfp_keep_dig f d0 d1 odd_;
+      nmap_put f.nmemo name code;
+      (d0, d1, odd_)
+    )
+    | code -> nfp_dig_get (ref f) code
+
+let nfp_level_dig : mut ram -> mut nfp -> u32 -> i32 -> (u64, u64, bool) / alloc, state, diverge, fail escape :=
+  | m f l depth -> match nmap_find (ref f.lmemo) l with
+    | 0 -> (
+      let (d0, d1, odd_) := match (depth ≤ 512) ∧ (l < f.nlevels) with
+        | false -> (let (a0, a1) := sha256_tag1 31; (a0, a1, true))
+        | true -> (
+          let ent := f.levels + u64 l * levelent_sizeof;
+          let k := ld32 m (ent + levelent_kind);
+          match k with
+            | 0 -> (let (a0, a1) := sha256_tag1 16; (a0, a1, false))
+            | 1 -> (
+              let ca := ld32 m (ent + levelent_a);
+              let (a0, a1, ao) := nfp_level_dig m f ca (depth + 1);
+              let (r0, r1) := sha256_tag_d16 17 a0 a1;
+              (r0, r1, ao)
+            )
+            | 2 -> (
+              let ca := ld32 m (ent + levelent_a);
+              let cb := ld32 m (ent + levelent_b);
+              let (a0, a1, ao) := nfp_level_dig m f ca (depth + 1);
+              let (b0, b1, bo) := nfp_level_dig m f cb (depth + 1);
+              let (r0, r1) := sha256_tag_d16x2 18 a0 a1 b0 b1;
+              (r0, r1, ao ∨ bo)
+            )
+            | 3 -> (
+              let ca := ld32 m (ent + levelent_a);
+              let cb := ld32 m (ent + levelent_b);
+              let (a0, a1, ao) := nfp_level_dig m f ca (depth + 1);
+              let (b0, b1, bo) := nfp_level_dig m f cb (depth + 1);
+              let (r0, r1) := sha256_tag_d16x2 19 a0 a1 b0 b1;
+              (r0, r1, ao ∨ bo)
+            )
+            | _ -> (
+              let nm := ld32 m (ent + levelent_a);
+              let (a0, a1, ao) := nfp_name_dig m f nm;
+              let (r0, r1) := sha256_tag_d16 20 a0 a1;
+              (r0, r1, ao)
+            )
+        );
+      let code := nfp_keep_dig f d0 d1 odd_;
+      nmap_put f.lmemo l code;
+      (d0, d1, odd_)
+    )
+    | code -> nfp_dig_get (ref f) code
+
+let nfp_want : mut nfp -> u32 -> () / alloc, state, diverge, fail escape :=
+  | f name -> match ngset_mark f.met name with
+    | true -> ()
+    | false -> nfp_push32 f.mentions name
+
+let nfp_memo : ref nfp -> u32 -> (u64, u64, bool) / diverge :=
+  | f e -> nfp_dig_get f (nmap_find (ref f.ememo) e)
+
+let nfp_expr_levels : mut ram -> mut nfp -> mut nsha -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f s ls i n odd_ -> match i < n with
+    | false -> odd_
+    | true -> (
+      let l := ld32 m (ls + 4 + u64 i * 4);
+      let (d0, d1, o) := nfp_level_dig m f l 0;
+      nsha_add_d16 s d0 d1;
+      nfp_expr_levels m f s ls (i + 1) n (odd_ ∨ o)
+    )
+
+let nfp_expr_const : mut ram -> mut nfp -> u32 -> u32 -> u32 -> (u64, u64, bool) / alloc, state, diverge, fail escape :=
+  | m f a b c -> (
+    let (nd0, nd1, no) := nfp_name_dig m f a;
+    let ls := u64 b | (u64 c << 32);
+    let n := ld32 m ls;
+    match n with
+      | 0 -> (let (r0, r1) := sha256_tag_d16_u32 3 nd0 nd1 0; (r0, r1, no))
+      | 1 -> (
+        let l0 := ld32 m (ls + 4);
+        let (ld0, ld1, lo) := nfp_level_dig m f l0 0;
+        let (r0, r1) := sha256_tag_d16_u32_d16 3 nd0 nd1 1 ld0 ld1;
+        (r0, r1, no ∨ lo)
+      )
+      | _ -> (
+        let s := mut (nsha_new ());
+        nsha_add_u8 s 3;
+        nsha_add_d16 s nd0 nd1;
+        nsha_add_u32 s n;
+        let odd_ := nfp_expr_levels m f s ls 0 n no;
+        let (r0, r1) := nsha_finish_d16 s;
+        (r0, r1, odd_)
+      )
+  )
+
+let nfp_expr_limbs : mut ram -> mut nsha -> u64 -> u32 -> u32 -> () / state, diverge, fail escape :=
+  | m s b i n -> match i < n with
+    | false -> ()
+    | true -> (
+      nsha_add_u64 s (ld64 m (b + bn_d + u64 i * 8));
+      nfp_expr_limbs m s b (i + 1) n
+    )
+
+let nfp_expr_nat : mut ram -> u32 -> u32 -> u32 -> (u64, u64, bool) / state, diverge, fail escape :=
+  | m w a b -> (
+    let v := u64 a | (u64 b << 32);
+    match w & f_x with
+      | 0 -> (match v with
+        | 0 -> (let (r0, r1) := sha256_tag_u32 9 0; (r0, r1, false))
+        | _ -> (
+          let s := mut (nsha_new ());
+          nsha_add_u8 s 9;
+          nsha_add_u32 s 1;
+          nsha_add_u64 s v;
+          let (r0, r1) := nsha_finish_d16 s;
+          (r0, r1, false)
+        ))
+      | _ -> (
+        let n := ld32 m (v + bn_n);
+        let s := mut (nsha_new ());
+        nsha_add_u8 s 9;
+        nsha_add_u32 s n;
+        nfp_expr_limbs m s v 0 n;
+        let (r0, r1) := nsha_finish_d16 s;
+        (r0, r1, false)
+      )
+  )
+
+let nfp_expr_hash : mut ram -> mut nfp -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f e w a b c t -> (
+    let (d0, d1, odd_) := match t with
+      | 0 -> (let (r0, r1) := sha256_tag_u32 1 a; (r0, r1, false))
+      | 1 -> (
+        let (l0, l1, lo) := nfp_level_dig m f a 0;
+        let (r0, r1) := sha256_tag_d16 2 l0 l1;
+        (r0, r1, lo)
+      )
+      | 2 -> nfp_expr_const m f a b c
+      | 3 -> (
+        let (a0, a1, ao) := nfp_memo (ref f) a;
+        let (b0, b1, bo) := nfp_memo (ref f) b;
+        let (r0, r1) := sha256_tag_d16x2 4 a0 a1 b0 b1;
+        (r0, r1, ao ∨ bo)
+      )
+      | 4 -> (
+        let (a0, a1, ao) := nfp_memo (ref f) a;
+        let (b0, b1, bo) := nfp_memo (ref f) b;
+        let (r0, r1) := sha256_tag_d16x2 5 a0 a1 b0 b1;
+        (r0, r1, ao ∨ bo)
+      )
+      | 5 -> (
+        let (a0, a1, ao) := nfp_memo (ref f) a;
+        let (b0, b1, bo) := nfp_memo (ref f) b;
+        let (r0, r1) := sha256_tag_d16x2 6 a0 a1 b0 b1;
+        (r0, r1, ao ∨ bo)
+      )
+      | 6 -> (
+        let (a0, a1, ao) := nfp_memo (ref f) a;
+        let (b0, b1, bo) := nfp_memo (ref f) b;
+        let (c0, c1, co) := nfp_memo (ref f) c;
+        let (r0, r1) := sha256_tag_d16x3 7 a0 a1 b0 b1 c0 c1;
+        (r0, r1, ao ∨ bo ∨ co)
+      )
+      | 7 -> (
+        let (nd0, nd1, no) := nfp_name_dig m f a;
+        let (k0, k1, ko) := nfp_memo (ref f) c;
+        let (r0, r1) := sha256_tag_d16_u32_d16 8 nd0 nd1 b k0 k1;
+        (r0, r1, no ∨ ko)
+      )
+      | 8 -> nfp_expr_nat m w a b
+      | 9 -> (let (r0, r1) := sha256_tag1 10; (r0, r1, true))
+      | 10 -> (let (r0, r1) := sha256_tag1 11; (r0, r1, true))
+      | _ -> (let (r0, r1) := sha256_tag1 (u8 ((1 + t) & 0xff)); (r0, r1, false));
+    let code := nfp_keep_dig f d0 d1 odd_;
+    nmap_put f.ememo e code
+  )
+
+let nfp_expr_finish : mut ram -> mut nfp -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f e w a b c t -> (
+    let _ := vec.pop f.work;
+    match nmap_find (ref f.ememo) e with
+      | 0 -> (match t with
+        | 11 -> (
+          let code := nmap_find (ref f.ememo) a;
+          nmap_put f.ememo e code
+        )
+        | _ -> nfp_expr_hash m f e w a b c t)
+      | _ -> ()
+  )
+
+let nfp_expr_loop : mut ram -> mut nfp -> () / alloc, state, diverge, fail escape :=
+  | m f -> (
+    let wn := vec.len f.work;
+    match wn with
+      | 0 -> ()
+      | _ -> (
+        let top := wn - 1;
+        let fr := match true with | _ when top < vec.len f.work -> f.work[top] | _ -> 0;
+        let e := u32 ((fr >> 1) & 0xffffffff);
+        let ni := e << 1;
+        let (w, a, b, c) := match true with
+          | _ when (ni < 0xfffffffd) ∧ (ni + 3 < vec.len m.nodes) ->
+            (m.nodes[ni], m.nodes[ni + 1], m.nodes[ni + 2], m.nodes[ni + 3])
+          | _ -> (0, 0, 0, 0);
+        let t := w & 15;
+        (match fr & 1 with
+          | 0 -> (match ngset_mark f.walked e with
+            | true -> (let _ := vec.pop f.work; ())
+            | false -> (
+              (match t with
+                | 2 -> nfp_want f a
+                | 7 -> nfp_want f a
+                | 8 -> (let wkn := f.wk_nat; nfp_want f wkn)
+                | _ -> ());
+              match t with
+                | 3 -> (
+                  (match true with | _ when top < vec.len f.work -> (f.work[top] := fr | 1;) | _ -> ());
+                  nfp_push64 f.work (u64 a << 1); nfp_push64 f.work (u64 b << 1)
+                )
+                | 4 -> (
+                  (match true with | _ when top < vec.len f.work -> (f.work[top] := fr | 1;) | _ -> ());
+                  nfp_push64 f.work (u64 a << 1); nfp_push64 f.work (u64 b << 1)
+                )
+                | 5 -> (
+                  (match true with | _ when top < vec.len f.work -> (f.work[top] := fr | 1;) | _ -> ());
+                  nfp_push64 f.work (u64 a << 1); nfp_push64 f.work (u64 b << 1)
+                )
+                | 6 -> (
+                  (match true with | _ when top < vec.len f.work -> (f.work[top] := fr | 1;) | _ -> ());
+                  nfp_push64 f.work (u64 a << 1); nfp_push64 f.work (u64 b << 1); nfp_push64 f.work (u64 c << 1)
+                )
+                | 7 -> (
+                  (match true with | _ when top < vec.len f.work -> (f.work[top] := fr | 1;) | _ -> ());
+                  nfp_push64 f.work (u64 c << 1)
+                )
+                | 11 -> (
+                  (match true with | _ when top < vec.len f.work -> (f.work[top] := fr | 1;) | _ -> ());
+                  nfp_push64 f.work (u64 a << 1)
+                )
+                | _ -> nfp_expr_finish m f e w a b c t
+            ))
+          | _ -> nfp_expr_finish m f e w a b c t);
+        nfp_expr_loop m f
+      )
+  )
+
+let nfp_expr_dig : mut ram -> mut nfp -> u32 -> (u64, u64, bool) / alloc, state, diverge, fail escape :=
+  | m f root -> (
+    vec.truncate 0 f.work;
+    nfp_push64 f.work (u64 root << 1);
+    nfp_expr_loop m f;
+    nfp_memo (ref f) root
+  )
+
+let nfp_const_lps : mut ram -> mut nfp -> mut nsha -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f s lps i nlp odd_ -> match i < nlp with
+    | false -> odd_
+    | true -> (
+      let lp := ld32 m (lps + u64 i * 4);
+      let (d0, d1, o) := nfp_name_dig m f lp;
+      nsha_add_d16 s d0 d1;
+      nfp_const_lps m f s lps (i + 1) nlp (odd_ ∨ o)
+    )
+
+let nfp_const_names : mut ram -> mut nfp -> mut nsha -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f s list i n odd_ -> match i < n with
+    | false -> odd_
+    | true -> (
+      let name := ld32 m (list + 4 + u64 i * 4);
+      let (d0, d1, o) := nfp_name_dig m f name;
+      nsha_add_d16 s d0 d1;
+      nfp_want f name;
+      nfp_const_names m f s list (i + 1) n (odd_ ∨ o)
+    )
+
+let nfp_const_wants : mut ram -> mut nfp -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f all i n -> match i < n with
+    | false -> ()
+    | true -> (
+      nfp_want f (ld32 m (all + 4 + u64 i * 4));
+      nfp_const_wants m f all (i + 1) n
+    )
+
+let nfp_const_rules : mut ram -> mut nfp -> mut nsha -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f s rules i n odd_ -> match i < n with
+    | false -> odd_
+    | true -> (
+      let rule := rules + u64 i * 12;
+      let rname := ld32 m (rule + 4);
+      let (d0, d1, o1) := nfp_name_dig m f rname;
+      nsha_add_d16 s d0 d1;
+      nsha_add_u32 s (ld32 m (rule + 8));
+      let rhs := ld32 m (rule + 12);
+      let (e0, e1, o2) := nfp_expr_dig m f rhs;
+      nsha_add_d16 s e0 e1;
+      nfp_const_rules m f s rules (i + 1) n (odd_ ∨ o1 ∨ o2)
+    )
+
+let nfp_const_decl : mut ram -> mut nfp -> mut nsha -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f s d odd0 -> (
+    let kind := u32 (ld8 m (d + decl_kind));
+    nsha_add_u8 s (u8 ((64 + kind) & 0xff));
+    let nlp := ld32 m (d + decl_nlp);
+    nsha_add_u32 s nlp;
+    let odd1 := match nlp with
+      | 0 -> odd0
+      | _ -> (let lps := ld64 m (d + decl_lps); nfp_const_lps m f s lps 0 nlp odd0);
+    let ty := ld32 m (d + decl_type);
+    let (t0, t1, to_) := nfp_expr_dig m f ty;
+    nsha_add_d16 s t0 t1;
+    let odd2 := odd1 ∨ to_;
+    match kind with
+      | 1 -> (let dv := ld32 m (d + decl_value); let (v0, v1, vo) := nfp_expr_dig m f dv; nsha_add_d16 s v0 v1; odd2 ∨ vo)
+      | 3 -> (let dv := ld32 m (d + decl_value); let (v0, v1, vo) := nfp_expr_dig m f dv; nsha_add_d16 s v0 v1; odd2 ∨ vo)
+      | 2 -> odd2
+      | 0 -> odd2
+      | 4 -> (nsha_add_u32 s (ld32 m (d + decl_n1)); let eq_ := f.wk_eq; nfp_want f eq_; odd2)
+      | 5 -> (
+        nsha_add_u32 s (ld32 m (d + decl_n1));
+        nsha_add_u32 s (ld32 m (d + decl_n2));
+        let all := ld64 m (d + decl_ext);
+        let na := ld32 m all;
+        nsha_add_u32 s na;
+        let odd3 := nfp_const_names m f s all 0 na odd2;
+        let cs := all + 4 + u64 na * 4;
+        let nc := ld32 m cs;
+        nsha_add_u32 s nc;
+        nfp_const_names m f s cs 0 nc odd3
+      )
+      | 6 -> (
+        let n1 := ld32 m (d + decl_n1);
+        let (n0_, n1_, no_) := nfp_name_dig m f n1;
+        nsha_add_d16 s n0_ n1_;
+        nsha_add_u32 s (ld32 m (d + decl_n2));
+        nsha_add_u32 s (ld32 m (d + decl_n3));
+        nsha_add_u32 s (ld32 m (d + decl_n4));
+        nfp_want f n1;
+        odd2 ∨ no_
+      )
+      | _ -> (
+        nsha_add_u32 s (ld32 m (d + decl_n1));
+        nsha_add_u32 s (ld32 m (d + decl_n2));
+        nsha_add_u32 s (ld32 m (d + decl_n3));
+        nsha_add_u32 s (ld32 m (d + decl_n4));
+        let all := ld64 m (d + decl_ext);
+        let na := ld32 m all;
+        nfp_const_wants m f all 0 na;
+        let rules := all + 4 + u64 na * 4;
+        let nr := ld32 m rules;
+        nsha_add_u32 s nr;
+        nfp_const_rules m f s rules 0 nr odd2
+      )
+  )
+
+let nfp_constant : mut ram -> mut nfp -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m f name -> match nmap_find (ref f.cmemo) name with
+    | 0 -> (
+      ngset_clear f.met;
+      ngset_clear f.walked;
+      let (nd0, nd1, nodd) := nfp_name_dig m f name;
+      let from := vec.len f.mentions;
+      let s := mut (nsha_new ());
+      let d := nfp_safe_decl m (ref f) name;
+      let odd_ := match d with
+        | 0 -> (nsha_add_u8 s 255; true)
+        | _ -> nfp_const_decl m f s d nodd;
+      let (l0, l1, l2, l3) := nsha_finish_d32 s;
+      let cnt := vec.len f.mentions - from;
+      nfp_push64 f.cdigs nd0;
+      nfp_push64 f.cdigs nd1;
+      nfp_push64 f.cdigs l0;
+      nfp_push64 f.cdigs l1;
+      nfp_push64 f.cdigs l2;
+      nfp_push64 f.cdigs l3;
+      let obit := match odd_ with | true -> u64 1 << 63 | false -> u64 0;
+      nfp_push64 f.cmeta (u64 from | (u64 cnt << 32) | obit);
+      let count := vec.len f.cmeta;
+      nmap_put f.cmemo name count;
+      count - 1
+    )
+    | idx1 -> idx1 - 1
+
+let nfp_run_mentions : mut nfp -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | f from k n -> match k < n with
+    | false -> ()
+    | true -> (
+      let idx := from + k;
+      let name := match true with | _ when idx < vec.len f.mentions -> f.mentions[idx] | _ -> 0;
+      (match ngset_mark f.seen name with
+        | true -> ()
+        | false -> nfp_push32 f.todo name);
+      nfp_run_mentions f from (k + 1) n
+    )
+
+let nfp_run_loop : mut ram -> mut nfp -> bool / alloc, state, diverge, fail escape :=
+  | m f -> match vec.pop f.todo with
+    | none -> true
+    | some name -> match 20000 < vec.len f.closure with
+      | true -> false
+      | false -> (
+        let i := nfp_constant m f name;
+        let meta := match true with | _ when i < vec.len f.cmeta -> f.cmeta[i] | _ -> (u64 1 << 63);
+        match meta >> 63 with
+          | 0 -> (
+            nfp_push32 f.closure i;
+            nfp_run_mentions f (u32 (meta & 0xffffffff)) 0 (u32 ((meta >> 32) & 0x7fffffff));
+            nfp_run_loop m f
+          )
+          | _ -> false
+      )
+
+let nfp_closure_less : ref (vec u64) -> u32 -> u32 -> bool :=
+  | cdigs a b -> (
+    let ia := a * 6;
+    let ib := b * 6;
+    match true with
+      | _ when (ia < 0xfffffffa) ∧ (ia + 1 < vec.len cdigs) ∧ (ib < 0xfffffffa) ∧ (ib + 1 < vec.len cdigs) -> (
+        let a0 := cdigs[ia];
+        let b0 := cdigs[ib];
+        match decide_bool (a0 = b0) with
+          | false -> a0 < b0
+          | true -> (
+            let a1 := cdigs[ia + 1];
+            let b1 := cdigs[ib + 1];
+            match decide_bool (a1 = b1) with
+              | false -> a1 < b1
+              | true -> a < b
+          )
+      )
+      | _ -> a < b
+  )
+
+let nfp_sort_sift : ref (vec u64) -> mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
+  | cdigs d start n -> (
+    let first := 2 * start + 1;
+    match first < n with
+      | false -> ()
+      | true -> (
+        let child := match first + 1 < n with
+          | false -> first
+          | true -> (
+            let x := match true with | _ when first < vec.len d -> d[first] | _ -> 0;
+            let y := match true with | _ when first + 1 < vec.len d -> d[first + 1] | _ -> 0;
+            match nfp_closure_less cdigs x y with | true -> first + 1 | false -> first
+          );
+        let sx := match true with | _ when start < vec.len d -> d[start] | _ -> 0;
+        let cy := match true with | _ when child < vec.len d -> d[child] | _ -> 0;
+        match nfp_closure_less cdigs sx cy with
+          | false -> ()
+          | true -> (
+            (match true with | _ when start < vec.len d -> (d[start] := cy;) | _ -> ());
+            (match true with | _ when child < vec.len d -> (d[child] := sx;) | _ -> ());
+            nfp_sort_sift cdigs d child n
+          )
+      )
+  )
+
+let nfp_sort_build : ref (vec u64) -> mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
+  | cdigs d i n -> match i with
+    | 0 -> ()
+    | _ -> (
+      nfp_sort_sift cdigs d (i - 1) n;
+      nfp_sort_build cdigs d (i - 1) n
+    )
+
+let nfp_sort_drain : ref (vec u64) -> mut (vec u32) -> u32 -> () / state, diverge :=
+  | cdigs d end_ -> match 1 < end_ with
+    | false -> ()
+    | true -> (
+      let last := end_ - 1;
+      let a := match true with | _ when 0 < vec.len d -> d[0] | _ -> 0;
+      let b := match true with | _ when last < vec.len d -> d[last] | _ -> 0;
+      (match true with | _ when 0 < vec.len d -> (d[0] := b;) | _ -> ());
+      (match true with | _ when last < vec.len d -> (d[last] := a;) | _ -> ());
+      nfp_sort_sift cdigs d 0 last;
+      nfp_sort_drain cdigs d last
+    )
+
+let nfp_run_add : ref nfp -> mut nsha -> u32 -> u32 -> () / state, diverge :=
+  | f s i n when i < n -> (
+    let j := match true with | _ when i < vec.len f.closure -> f.closure[i] | _ -> 0;
+    let b := j * 6;
+    (match true with
+      | _ when (b < 0xfffffffa) ∧ (b + 5 < vec.len f.cdigs) -> (
+        nsha_add_d16 s f.cdigs[b] f.cdigs[b + 1];
+        nsha_add_d32 s f.cdigs[b + 2] f.cdigs[b + 3] f.cdigs[b + 4] f.cdigs[b + 5]
+      )
+      | _ -> ());
+    nfp_run_add f s (i + 1) n
+  )
+  | _ _ _ _ -> ()
+
+let nfp_run : mut ram -> mut nfp -> u32 -> (bool, u64, u64, u64, u64, u32) / alloc, state, diverge, fail escape :=
+  | m f root -> match nfp_safe_decl m (ref f) root with
+    | 0 -> (false, 0, 0, 0, 0, 0)
+    | _ -> (
+      ngset_clear f.seen;
+      vec.truncate 0 f.todo;
+      vec.truncate 0 f.closure;
+      let _ := ngset_mark f.seen root;
+      nfp_push32 f.todo root;
+      match nfp_run_loop m f with
+        | false -> (false, 0, 0, 0, 0, 0)
+        | true -> (
+          let count := vec.len f.closure;
+          nfp_sort_build (ref f.cdigs) f.closure (count >> 1) count;
+          nfp_sort_drain (ref f.cdigs) f.closure count;
+          let s := mut (nsha_new ());
+          nsha_add_u8 s 126;
+          nsha_add_u32 s count;
+          nfp_run_add (ref f) s 0 count;
+          let (h0, h1, h2, h3) := nsha_finish_d32 s;
+          (true, h0, h1, h2, h3, count)
+        )
+    )
+
+let nfp_hex_u64 : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m w dst hx i when i < 8 -> (
+    let byte := (w >> ((56 - (i << 3)) & 63)) & 0xff;
+    let hi := ld8 m (hx + (byte >> 4));
+    let lo := ld8 m (hx + (byte & 15));
+    st8 m (dst + u64 i * 2) hi;
+    st8 m (dst + u64 i * 2 + 1) lo;
+    nfp_hex_u64 m w dst hx (i + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let nfp_to_hex : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m h0 h1 h2 h3 dst -> (
+    let hx := ld64 m gv_to_hex_hx;
+    nfp_hex_u64 m h0 dst hx 0;
+    nfp_hex_u64 m h1 (dst + 16) hx 0;
+    nfp_hex_u64 m h2 (dst + 32) hx 0;
+    nfp_hex_u64 m h3 (dst + 48) hx 0;
+    st8 m (dst + 64) 0
+  )
+
+let nfp_pinned : mut ram -> mut nfp -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+  | m f dotted verbose -> (
+    let name := find_name_path m dotted;
+    match name with
+      | 0xffffffff -> false
+      | _ -> (
+        let (ok_, h0, h1, h2, h3, _) := nfp_run m f name;
+        match ok_ with
+          | false -> false
+          | true -> (
+            let top := stack_top m;
+            let hex := stack_alloc m 65;
+            nfp_to_hex m h0 h1 h2 h3 hex;
+            let found := pinned_find m gv_pins dotted hex;
+            (match found with
+              | true -> ()
+              | false -> (match verbose with
+                | false -> ()
+                | true -> (say m "prelude: "; say_cstr m dotted; say m " is not the definition of a known Lean release\n")));
+            stack_release m top;
+            found
+          )
+      )
+  )
+
 // The PINS loop in pinned (prelude.cpp:619-620).
 let pinned_find : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m p dotted hex -> (
@@ -1943,66 +1793,6 @@ let pinned_find : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, 
         match same with
           | 0 -> (let hash := ld64 m (p + pin_hex); let cmp := strcmp m hash hex; match cmp with | 0 -> true | _ -> pinned_find m (p + pin_sizeof) dotted hex)
           | _ -> pinned_find m (p + pin_sizeof) dotted hex
-      )
-  )
-
-// bool pinned(Fingerprints* f, const char* dotted, bool verbose)  (prelude.cpp:614)
-let {pub} pinned : mut ram -> u64 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m f dotted verbose -> (
-    let name := find_name_path m dotted;
-    match name with
-      | 0xffffffff -> false
-      | _ -> (
-        let top := stack_top m; let hex := stack_alloc m 65;
-        let ok := fingerprint m f name hex 0;
-        let result := match ok with
-          | false -> false
-          | true -> (
-            let found := pinned_find m gv_pins dotted hex;
-            (match found with
-              | true -> ()
-              | false -> (match verbose with
-                | false -> ()
-                | true -> (say m "prelude: "; say_cstr m dotted; say m " is not the definition of a known Lean release\n")));
-            found
-          );
-        stack_release m top; result
-      )
-  )
-
-// The search for the name with the digest of c (prelude.cpp:638-646): for (u32 n = 1; ...)
-let prelude_print_closure_name : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m f c hex n -> (
-    let nnames := ld32 m (gv_g + store_nnames);
-    match n < nnames with
-      | false -> ()
-      | true -> (
-        let hit := prelude_print_closure_match m f c n;
-        match hit with
-          | false -> prelude_print_closure_name m f c hex (n + 1)
-          | true -> prelude_print_closure_line m hex n
-      )
-  )
-
-// m && memcmp(f.digs[*m - 1].b, c.name.b, 16) == 0 && G.decl_of_name[n] != NONE  (prelude.cpp:640)
-let prelude_print_closure_match : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m f c n -> (
-    let slot := genmap_find m (f + fingerprints_nmemo) (u64 n);
-    match slot with
-      | 0 -> false
-      | _ -> (
-        let i := ld32 m slot;
-        let d := vec_at m (f + fingerprints_digs) d16_sizeof (i - 1);
-        let cmp := memcmp m (d + d16_b) (c + fingerprintsconst_name + d16_b) 16;
-        match cmp with
-          | 0 -> (
-            let of_name := ld64 m (gv_g + store_decl_of_name);
-            let di := ld32 m (of_name + u64 n * 4);
-            match di with
-              | 0xffffffff -> false
-              | _ -> true
-          )
-          | _ -> false
       )
   )
 
@@ -2021,40 +1811,55 @@ let prelude_print_closure_line : mut ram -> u64 -> u32 -> () / alloc, state, div
     xfree m s
   )
 
-// for (u32 i = 0; i < f.closure.n; i++)  (prelude.cpp:633-647)
-let prelude_print_closure_each : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m f i -> (
-    let n := vec_len m (f + fingerprints_closure);
-    match i < n with
-      | false -> ()
-      | true -> (
-        let top := stack_top m;
-        let index := vec_get32 m (f + fingerprints_closure) i;
-        let c := vec_at m (f + fingerprints_consts) fingerprintsconst_sizeof index;
-        let hex := stack_alloc m 65;
-        to_hex m (c + fingerprintsconst_local) hex;
-        prelude_print_closure_name m f c hex 1;
-        stack_release m top;
-        prelude_print_closure_each m f (i + 1)
-      )
-  )
+let nfp_print_closure_name : mut ram -> ref nfp -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f c0 c1 hex n -> match n < f.nnames with
+    | false -> ()
+    | true -> (
+      let hit := match nmap_find (ref f.nmemo) n with
+        | 0 -> false
+        | code -> (
+          let (d0, d1, _) := nfp_dig_get f code;
+          match decide_bool ((d0 = c0) ∧ (d1 = c1)) with
+            | false -> false
+            | true -> (
+              let di := ld32 m (f.decl_of_name + u64 n * 4);
+              match di with | 0xffffffff -> false | _ -> true
+            )
+        );
+      match hit with
+        | false -> nfp_print_closure_name m f c0 c1 hex (n + 1)
+        | true -> prelude_print_closure_line m hex n
+    )
+
+let nfp_print_closure_each : mut ram -> ref nfp -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m f i -> match i < vec.len f.closure with
+    | false -> ()
+    | true -> (
+      let top := stack_top m;
+      let index := match true with | _ when i < vec.len f.closure -> f.closure[i] | _ -> 0;
+      let b := index * 6;
+      let (c0, c1, l0, l1, l2, l3) := match true with
+        | _ when (b < 0xfffffffa) ∧ (b + 5 < vec.len f.cdigs) ->
+          (f.cdigs[b], f.cdigs[b + 1], f.cdigs[b + 2], f.cdigs[b + 3], f.cdigs[b + 4], f.cdigs[b + 5])
+        | _ -> (u64 0, u64 0, u64 0, u64 0, u64 0, u64 0);
+      let hex := stack_alloc m 65;
+      nfp_to_hex m l0 l1 l2 l3 hex;
+      nfp_print_closure_name m f c0 c1 hex 1;
+      stack_release m top;
+      nfp_print_closure_each m f (i + 1)
+    )
 
 // The part of prelude_print_closure from the local f on (prelude.cpp:629-647).
 let prelude_print_closure_run : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m dotted name -> (
-    let top := stack_top m;
-    let f := stack_alloc m fingerprints_sizeof;
-    fingerprints_ctor m f;
-    let d := stack_alloc m 32;
-    let ok := fingerprints_run m f name d 0;
+    let f := mut (nfp_new m);
+    let (ok_, _, _, _, _, _) := nfp_run m f name;
     tell m "# ";
     tell_cstr m dotted;
-    (match ok with
+    (match ok_ with
       | true -> tell m ": ok\n"
       | false -> tell m ": none\n");
-    prelude_print_closure_each m f 0;
-    fingerprints_dtor m f;
-    stack_release m top
+    nfp_print_closure_each m (ref f) 0
   )
 
 // void prelude_print_closure(const char* dotted)  (prelude.cpp:626)
@@ -2065,35 +1870,6 @@ let {pub} prelude_print_closure : mut ram -> u64 -> () / alloc, state, diverge, 
       | 0xffffffff -> ()
       | _ -> prelude_print_closure_run m dotted name
   )
-
-// name == NONE || !fingerprint(f, name, hex, &nconsts), negated (prelude.cpp:656)
-let prelude_print_pins_found : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m f name hex nconsts -> match name with
-    | 0xffffffff -> false
-    | _ -> fingerprint m f name hex nconsts
-
-// for (size_t i = 0; i < 13; i++)  (prelude.cpp:652-661)
-let prelude_print_pins_each : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m f label i -> match i < 13 with
-    | false -> ()
-    | true -> (
-      let top := stack_top m;
-      let root := ld64 m (gv_pin_roots + i * 8);
-      let name := find_name_path m root;
-      let hex := stack_alloc m 65;
-      let nconsts := stack_alloc m 4;
-      st32 m nconsts 0;
-      let found := prelude_print_pins_found m f name hex nconsts;
-      (match found with
-        | false -> (
-          tell m "// ";
-          tell_cstr m root;
-          tell m ": none in this export\n"
-        )
-        | true -> prelude_print_pins_line m root hex label nconsts);
-      stack_release m top;
-      prelude_print_pins_each m f label (i + 1)
-    )
 
 // printf("{\"%s\", \"%s\", \"%s\"},   // %u constants\n", ...)  (prelude.cpp:660)
 let prelude_print_pins_line : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -2108,15 +1884,38 @@ let prelude_print_pins_line : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc,
     tell m (made (with attempt ("\"},   // ${count} constants\n")))
   )
 
+let nfp_print_pins_each : mut ram -> mut nfp -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m f label i -> match i < 13 with
+    | false -> ()
+    | true -> (
+      let top := stack_top m;
+      let root := ld64 m (gv_pin_roots + i * 8);
+      let name := find_name_path m root;
+      let (ok_, h0, h1, h2, h3, count) := match name with
+        | 0xffffffff -> (false, u64 0, u64 0, u64 0, u64 0, u32 0)
+        | _ -> nfp_run m f name;
+      (match ok_ with
+        | false -> (
+          tell m "// ";
+          tell_cstr m root;
+          tell m ": none in this export\n"
+        )
+        | true -> (
+          let hex := stack_alloc m 65;
+          let nconsts := stack_alloc m 4;
+          nfp_to_hex m h0 h1 h2 h3 hex;
+          st32 m nconsts count;
+          prelude_print_pins_line m root hex label nconsts
+        ));
+      stack_release m top;
+      nfp_print_pins_each m f label (i + 1)
+    )
+
 // void prelude_print_pins(const char* label)  (prelude.cpp:650)
 let {pub} prelude_print_pins : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m label -> (
-    let top := stack_top m;
-    let f := stack_alloc m fingerprints_sizeof;
-    fingerprints_ctor m f;
-    prelude_print_pins_each m f label 0;
-    fingerprints_dtor m f;
-    stack_release m top
+    let f := mut (nfp_new m);
+    nfp_print_pins_each m f label 0
   )
 
 // void Equations::Equations()  (prelude.cpp:667)
@@ -3507,7 +3306,7 @@ let p2_admit_shl : mut ram -> u64 -> () / clock, alloc, state, diverge, fail esc
   )
 
 // if (name == NONE || !fn_decl(name, N, N, N)) continue; if (pinned(..)) ...  (prelude.cpp:879-881)
-let p2_admit_pin : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+let p2_admit_pin : mut ram -> mut nfp -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
   | m prints row verbose -> (
     let dotted := ld64 m row;
     let name := find_name_path m dotted;
@@ -3517,7 +3316,7 @@ let p2_admit_pin : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, 
     match fd with
       | false -> ()
       | true -> (
-        let is_pinned := pinned m prints dotted verbose;
+        let is_pinned := nfp_pinned m prints dotted verbose;
         match is_pinned with
           | false -> ()
           | true -> (
@@ -3528,7 +3327,7 @@ let p2_admit_pin : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, 
   )
 
 // for (auto& p : pins)  (prelude.cpp:878)
-let p2_admit_pins : mut ram -> u64 -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
+let p2_admit_pins : mut ram -> mut nfp -> bool -> u64 -> () / alloc, state, diverge, fail escape :=
   | m prints verbose i -> match i < 6 with
     | false -> ()
     | true -> (
@@ -3575,7 +3374,7 @@ let p2_admit_shr : mut ram -> u64 -> () / clock, alloc, state, diverge, fail esc
   )
 
 // Older releases had separate isTrue and isFalse constructors.  (prelude.cpp:887-892)
-let p2_admit_ball : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+let p2_admit_ball : mut ram -> mut nfp -> bool -> () / alloc, state, diverge, fail escape :=
   | m prints verbose -> (
     let intro_path := lit m "Decidable.intro";
     let intro := find_name_path m intro_path;
@@ -3585,7 +3384,7 @@ let p2_admit_ball : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail e
     let ball_path := lit m "Nat.decidableBallLT";
     let a := match c with
       | 0 -> false
-      | _ -> pinned m prints ball_path verbose;
+      | _ -> nfp_pinned m prints ball_path verbose;
     match a with
       | false -> ()
       | true -> (
@@ -3634,10 +3433,10 @@ let p2_admit_elem : mut ram -> u64 -> () / clock, alloc, state, diverge, fail es
 
 // The recursive Fin index carries a dependent proof. Pin the
 // entire definition, including Fin.mk and the bound on its value.  (prelude.cpp:902-907)
-let p2_admit_get_fin : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+let p2_admit_get_fin : mut ram -> mut nfp -> bool -> () / alloc, state, diverge, fail escape :=
   | m prints verbose -> (
     let get_path := lit m "List.get";
-    let is_pinned := pinned m prints get_path verbose;
+    let is_pinned := nfp_pinned m prints get_path verbose;
     match is_pinned with
       | false -> ()
       | true -> (
@@ -3650,7 +3449,7 @@ let p2_admit_get_fin : mut ram -> u64 -> bool -> () / alloc, state, diverge, fai
   )
 
 // if (list_shape())  (prelude.cpp:895-908)
-let p2_admit_lists : mut ram -> u64 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let p2_admit_lists : mut ram -> u64 -> mut nfp -> bool -> () / clock, alloc, state, diverge, fail escape :=
   | m w prints verbose -> (
     let shaped := list_shape m;
     match shaped with
@@ -3686,7 +3485,7 @@ let p2_admit_start : mut ram -> u64 -> () / clock, alloc, state, diverge, fail e
   )
 
 // The body of if (P.nat_ok)  (prelude.cpp:832-910)
-let p2_admit_nat : mut ram -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let p2_admit_nat : mut ram -> mut nfp -> bool -> () / clock, alloc, state, diverge, fail escape :=
   | m prints verbose -> (
     let top := stack_top m;
     let w := stack_alloc m p2_nat_size;
@@ -3714,12 +3513,12 @@ let p2_admit_nat : mut ram -> u64 -> bool -> () / clock, alloc, state, diverge, 
   )
 
 // safe_decl(name) && pinned(prints, dotted, verbose)
-let p2_decl_pinned : mut ram -> u64 -> u32 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
+let p2_decl_pinned : mut ram -> mut nfp -> u32 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
   | m prints name dotted verbose -> (
     let d := prelude_safe_decl m name;
     match d with
       | 0 -> false
-      | _ -> pinned m prints dotted verbose
+      | _ -> nfp_pinned m prints dotted verbose
   )
 
 // string_shape() ? STR_UNKNOWN : STR_BAD
@@ -3752,7 +3551,7 @@ let p2_admit_str_old : mut ram -> bool -> () / alloc, state, diverge, fail escap
   )
 
 // if (ba_pinned && P.nat_ok)  (prelude.cpp:934-938)
-let p2_admit_bytes_data : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+let p2_admit_bytes_data : mut ram -> mut nfp -> bool -> () / alloc, state, diverge, fail escape :=
   | m prints verbose -> (
     let of_nat := ld32 m (gv_wk + wellknown_uint8_ofnat);
     let of_nat_path := lit m "UInt8.ofNat";
@@ -3793,7 +3592,7 @@ let p2_admit_bytes_str : mut ram -> bool -> bool -> () / alloc, state, diverge, 
 // string literal is `String.ofByteArray bytes proof`, which needs the
 // bytes to be valid for this export's `String`. Both types, and the
 // functions the kernel computes on the literals, must be a release's.  (prelude.cpp:926-939)
-let p2_admit_str_new : mut ram -> u64 -> bool -> bool -> () / alloc, state, diverge, fail escape :=
+let p2_admit_str_new : mut ram -> mut nfp -> bool -> bool -> () / alloc, state, diverge, fail escape :=
   | m prints str_pinned verbose -> (
     let ba := ld32 m (gv_wk + wellknown_bytearray);
     let ba_path := lit m "ByteArray";
@@ -3808,7 +3607,7 @@ let p2_admit_str_new : mut ram -> u64 -> bool -> bool -> () / alloc, state, dive
   )
 
 // Strings and byte arrays.  (prelude.cpp:912-939)
-let p2_admit_strings : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
+let p2_admit_strings : mut ram -> mut nfp -> bool -> () / alloc, state, diverge, fail escape :=
   | m prints verbose -> (
     let string_name := ld32 m (gv_wk + wellknown_string);
     let string_path := lit m "String";
@@ -3894,9 +3693,7 @@ let p2_admit_tell : mut ram -> () / alloc, state, diverge, fail escape :=
 let {pub} prelude_admit : mut ram -> bool -> () / clock, alloc, state, diverge, fail escape :=
   | m verbose -> (
     prelude_ctor m gv_p;
-    let top := stack_top m;
-    let prints := stack_alloc m fingerprints_sizeof;
-    fingerprints_ctor m prints;
+    let prints := mut (nfp_new m);
     let nat_ok := nat_shape m;
     stb m (gv_p + prelude_nat_ok) nat_ok;
     (match nat_ok with
@@ -3905,8 +3702,6 @@ let {pub} prelude_admit : mut ram -> bool -> () / clock, alloc, state, diverge, 
     p2_admit_strings m prints verbose;
     (match verbose with
       | false -> ()
-      | true -> p2_admit_tell m);
-    fingerprints_dtor m prints;
-    stack_release m top
+      | true -> p2_admit_tell m)
   )
 

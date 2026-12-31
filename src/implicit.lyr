@@ -472,23 +472,21 @@ let {pub} exportrec_recursor : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc
   )
 
 // does the record i lack its recursor? (implicit.cpp:134-139)
-let supply_missing_one : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m missing i -> (
-    let tasks := ld64 m (gv_g + store_tasks);
+let supply_missing_one : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m tasks decls decl_of_name rec_ missing i -> (
     let t := tasks + u64 i * task_sizeof;
     let kind := ld8 m (t + task_kind);
     let ntypes := ld32 m (t + task_ntypes);
     let nrecs := ld32 m (t + task_nrecs);
     match true with
-      | _ when (kind = tk_induct) ∧ (ntypes = 1) ∧ (nrecs = 0) -> supply_missing_decl m missing i t
+      | _ when (kind = tk_induct) ∧ (ntypes = 1) ∧ (nrecs = 0) -> supply_missing_decl m decls decl_of_name rec_ missing i t
       | _ -> ()
   )
 
 // implicit.cpp:136-139
-let supply_missing_decl : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m missing i t -> (
+let supply_missing_decl : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m decls decl_of_name rec_ missing i t -> (
     let first := ld32 m (t + task_first);
-    let decls := ld64 m (gv_g + store_decls);
     let d := decls + u64 first * decl_sizeof;
     let safety := ld8 m (d + decl_safety);
     let n3 := ld32 m (d + decl_n3);
@@ -497,22 +495,20 @@ let supply_missing_decl : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, div
         let ext := ld64 m (d + decl_ext);
         let nall := ld32 m ext;
         match nall with
-          | 1 -> supply_missing_name m missing i d
+          | 1 -> supply_missing_name m decl_of_name rec_ missing i d
           | _ -> ()
       )
       | _ -> ()
   )
 
 // implicit.cpp:138-139
-let supply_missing_name : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m missing i d -> (
+let supply_missing_name : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m decl_of_name rec_ missing i d -> (
     let dname := ld32 m (d + decl_name);
-    let rec_ := lit m "rec";
     let name := find_name_str m dname rec_ 3;
     match decide_bool (name = none_) with
       | true -> ()
       | false -> (
-        let decl_of_name := ld64 m (gv_g + store_decl_of_name);
         let di := ld32 m (decl_of_name + u64 name * 4);
         match decide_bool (di = none_) with
           | false -> ()
@@ -525,16 +521,13 @@ let supply_missing_name : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, div
   )
 
 // the loop over the records (implicit.cpp:133-140)
-let supply_find_missing : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m missing i -> (
-    let ntasks := ld32 m (gv_g + store_ntasks);
-    match i < ntasks with
-      | false -> ()
-      | true -> (
-        supply_missing_one m missing i;
-        supply_find_missing m missing (i + 1)
-      )
-  )
+let supply_find_missing : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m tasks decls decl_of_name rec_ ntasks missing i -> match i < ntasks with
+    | false -> ()
+    | true -> (
+      supply_missing_one m tasks decls decl_of_name rec_ missing i;
+      supply_find_missing m tasks decls decl_of_name rec_ ntasks missing (i + 1)
+    )
 
 // the lambda of the first attempt (implicit.cpp:163-171); ok is at okp
 let supply_check_task : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
@@ -815,7 +808,12 @@ let {pub} supply_recursors : mut ram -> bool -> bool -> () / clock, alloc, state
         let top := stack_top m;
         let missing := stack_alloc m vec_sizeof;
         vec_ctor m missing;
-        supply_find_missing m missing 0;
+        let tasks := ld64 m (gv_g + store_tasks);
+        let decls := ld64 m (gv_g + store_decls);
+        let decl_of_name := ld64 m (gv_g + store_decl_of_name);
+        let ntasks := ld32 m (gv_g + store_ntasks);
+        let rec_ := lit m "rec";
+        supply_find_missing m tasks decls decl_of_name rec_ ntasks missing 0;
         let none_to_make := supply_nothing_to_do m missing;
         (match none_to_make with
           | true -> ()

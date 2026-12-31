@@ -36,7 +36,9 @@ let env.package.globals.(gv_g, gv_p, gv_wk)
 let env.package.lay_base_h.(arena_sizeof, arena_total)
 let env.package.lay_bignum_h.(bn_n)
 let env.package.lay_fast_h.(fk_bigs, fk_format, fk_lp, fk_probing, fk_step_hard, fk_steps)
-let env.package.lay_prelude_h.(prelude_ball_lt, prelude_dec_intro, prelude_list_get, prelude_nat_ok)
+let env.package.lay_prelude_h.(
+  prelude_ball_lt, prelude_dec_intro, prelude_list_get, prelude_nat_ok, prelude_native,
+)
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_n1, decl_n2, decl_n3, decl_n4, decl_name, decl_nlp, decl_type,
   decl_value, levelent_kind, levelent_sizeof, store_levels,
@@ -54,14 +56,13 @@ let env.package.machine.(
 )
 let env.package.prelude_h.(prelude_op)
 let env.package.store_h.(
-  node_sup, node_tag, row_get_b, row_get_const_levels, row_get_u64, row_get_w, row_get_wa, row_get_wab,
-  row_get_wabc,
+  node_sup, row_get_b, row_get_u64, row_get_w, row_get_wa, row_get_wab,
 )
 let env.core.arith.(div)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mem, mut)
+let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(i32, u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
@@ -74,14 +75,19 @@ let {pub} stop : mut ram -> () / alloc, state, diverge, fail escape :=
 //   h0     : the heap in use, one packed cell per word; c0 cells of it are in
 //            use and the rest is room. h1, c1: the other one, filled by a collection
 //   stk    : sp entries in use; the rest is room
-//   decls  : 256 slots of 16 u32s (name, address low and high, nlp,
-//            kind | computed << 8, value or n1, n3, n4, levels low and high)
-//            computed: 1 + the place in wk of a constant that the machine
-//            computes itself, or 0; levels: a list already seen to have nlp
-//            entries, or 0
-//   cl     : 256 u32s (slot * 2: +0 row, +1 id)
+//   decls  : 256 slots of 8 u64s (2048 u64s), indexed by (name & 255) << 3:
+//            +0: name | (((kind + 1) | (computed << 8)) << 32)  (0 iff empty)
+//            +1: seen_lv (level list pointer verified to have nlp entries, or 0)
+//            +2: what (value for dk_def, else n1) | (nlp << 32)
+//            +3: n3 | (n4 << 32)
+//            +4: d (Decl* pointer)
+//            +5: dk_rec cache: iname | (n2 << 32) | (1 << 63)  (0 if unvalidated)
+//            +6: dk_rec cache: rules pointer (ext + 4 + ext0 * 4 + 4)
+//            +7: dk_rec cache: rule_count | (fixed << 32)
+//   cl     : 128 u64s (slot: row | (id << 32))
 //   n0_v, n1_v : BN* pointers; n0_ms, n1_ms : moved | (shift << 32)
-//   wk     : 23 cached well-known / prelude IDs
+//   wk     : 22 cached well-known / prelude IDs (+ scalar copies of hottest IDs)
+//   native : cached P.native bitmask
 //   flags  : bit1=n_use, bit2=crowded, bit3=indexing,
 //            bit4=try_ranges, bit5=used_range, bit6=large_numbers, bit7=late, bit8=nat_ok
 let cmach := (
@@ -98,17 +104,25 @@ let cmach := (
   c0 : u32,
   c1 : u32,
   sp : u32,
+  native : u32,
+  wk_zero : u32,
+  wk_succ : u32,
+  wk_true : u32,
+  wk_false : u32,
+  wk_cons : u32,
+  wk_nat : u32,
+  wk_dec_intro : u32,
   h0 : vec u64,
   h1 : vec u64,
   stk : vec u32,
   prefix : vec u32,
-  cl : vec u32,
+  cl : vec u64,
   n0_v : vec u64,
   n0_ms : vec u64,
   n1_v : vec u64,
   n1_ms : vec u64,
   wk : vec u32,
-  decls : vec u32,
+  decls : vec u64,
 )
 
 // Machine::Cell in one word: kind << 60 | env << 32 | x. An env is a cell
@@ -150,6 +164,18 @@ let cm_zero_256 : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escap
       | err _ -> fail no_memory
   )
 
+let cm_zero64_32 : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | _ 0 -> ()
+  | xs k -> (
+    let z : array u64 32 := [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    match vec.append z[0..32] xs with
+      | ok _ -> cm_zero64_32 xs (k - 1)
+      | err _ -> fail no_memory
+  )
+
 let cm_wk_get : mut cmach -> u32 -> u32 :=
   | cm i -> match true with
     | _ when i < vec.len cm.wk -> cm.wk[i]
@@ -159,22 +185,32 @@ let cm_new : mut ram -> u64 -> u64 -> u64 -> bool -> u64 -> u64 -> cmach / alloc
   | m kernel ar0 ar1 try_r last_ longer_ -> (
     let steps0 := m.fk_steps_v;
     let nat_ok_ := ldb m (gv_p + prelude_nat_ok);
+    let native_ := ld32 m (gv_p + prelude_native);
     let f0 : u32 := (match try_r with | true -> u32 16 | false -> u32 0)
                   | (match nat_ok_ with | true -> u32 256 | false -> u32 0);
     let cl_ := mut (vec.empty ());
-    cm_zero_256 cl_ 8;
+    cm_zero64_32 cl_ 4;       // 128 u64s
     let decls_ := mut (vec.empty ());
-    cm_zero_256 decls_ 128;
+    cm_zero64_32 decls_ 64;   // 2048 u64s (256 * 8)
+    let w0 := ld32 m (gv_wk + wellknown_nat_zero);
+    let w1 := ld32 m (gv_wk + wellknown_nat_succ);
+    let w2 := ld32 m (gv_wk + wellknown_bool_true);
+    let w3 := ld32 m (gv_wk + wellknown_bool_false);
+    let w4 := ld32 m (gv_wk + wellknown_list_cons);
+    let w5 := ld32 m (gv_wk + wellknown_nat);
+    let w6 := ld32 m (gv_p + prelude_ball_lt);
+    let w7 := ld32 m (gv_p + prelude_list_get);
+    let w8 := ld32 m (gv_p + prelude_dec_intro);
     let wk_ := mut (vec.empty ());
-    cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_zero));       // 0
-    cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_succ));       // 1
-    cm_push32 wk_ (ld32 m (gv_wk + wellknown_bool_true));      // 2
-    cm_push32 wk_ (ld32 m (gv_wk + wellknown_bool_false));     // 3
-    cm_push32 wk_ (ld32 m (gv_wk + wellknown_list_cons));      // 4
-    cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat));            // 5
-    cm_push32 wk_ (ld32 m (gv_p + prelude_ball_lt));           // 6
-    cm_push32 wk_ (ld32 m (gv_p + prelude_list_get));          // 7
-    cm_push32 wk_ (ld32 m (gv_p + prelude_dec_intro));         // 8
+    cm_push32 wk_ w0;                                          // 0
+    cm_push32 wk_ w1;                                          // 1
+    cm_push32 wk_ w2;                                          // 2
+    cm_push32 wk_ w3;                                          // 3
+    cm_push32 wk_ w4;                                          // 4
+    cm_push32 wk_ w5;                                          // 5
+    cm_push32 wk_ w6;                                          // 6
+    cm_push32 wk_ w7;                                          // 7
+    cm_push32 wk_ w8;                                          // 8
     cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_add));        // 9
     cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_sub));        // 10
     cm_push32 wk_ (ld32 m (gv_wk + wellknown_nat_mul));        // 11
@@ -202,6 +238,14 @@ let cm_new : mut ram -> u64 -> u64 -> u64 -> bool -> u64 -> u64 -> cmach / alloc
       c0 := 0,
       c1 := 0,
       sp := 0,
+      native := native_,
+      wk_zero := w0,
+      wk_succ := w1,
+      wk_true := w2,
+      wk_false := w3,
+      wk_cons := w4,
+      wk_nat := w5,
+      wk_dec_intro := w8,
       h0 := vec.empty (),
       h1 := vec.empty (),
       stk := vec.empty (),
@@ -428,19 +472,25 @@ let cm_tick : mut cmach -> () / state, fail escape :=
     cm.steps := steps + 1;
   )
 
+// Inlined copy: cm.h1 is pre-grown to at least cm.c0 before collection starts,
+// so cm.c1 < vec.len cm.h1 always holds in the fast path.
 let cm_collect_copy : mut cmach -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | cm i -> match i with
-    | 0 -> 0
-    | _ -> (
-      let c := cm_cell_get cm i;
-      match decide_bool (cell_kind c = moved) with
-        | true -> cell_x c
-        | false -> (
-          let nid := cm_alloc_to cm c;
-          cm_cell_set cm i (cell_of moved nid 0);
+  | _ 0 -> 0
+  | cm i -> match true with
+    | _ when i < vec.len cm.h0 -> (
+      let c := cm.h0[i];
+      match c >> 60 with
+        | 9 -> u32 (c & 0xffffffff)
+        | _ -> (
+          let n := cm.c1;
+          let nid := match true with
+            | _ when n < vec.len cm.h1 -> (cm.h1[n] := c; cm.c1 := n + 1; n)
+            | _ -> cm_alloc_to cm c;
+          (match true with | _ when i < vec.len cm.h0 -> (cm.h0[i] := cell_of moved nid 0;) | _ -> ());
           nid
         )
     )
+    | _ -> 0
 
 let cm_collect_move_big : mut ram -> mut cmach -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm x -> (
@@ -466,12 +516,12 @@ let cm_collect_move : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge
   | m cm c -> (
     let ck := cell_kind c;
     let cx := cell_x c;
-    let ce2 := cm_collect_copy cm (cell_env c);
-    let cx2 := match decide_bool (ck = bind) with
-      | true -> cm_collect_copy cm cx
-      | false -> match decide_bool (ck = big) with
-        | true -> cm_collect_move_big m cm cx
-        | false -> cx;
+    let ce := cell_env c;
+    let ce2 := match ce with | 0 -> u32 0 | _ -> cm_collect_copy cm ce;
+    let cx2 := match ck with
+      | 6 -> (match cx with | 0 -> u32 0 | _ -> cm_collect_copy cm cx)
+      | 5 -> cm_collect_move_big m cm cx
+      | _ -> cx;
     cell_of ck cx2 ce2
   )
 
@@ -480,8 +530,12 @@ let cm_collect_stk : mut cmach -> u32 -> u32 -> () / alloc, state, diverge, fail
     | false -> ()
     | true -> (
       let id := match true with | _ when j < vec.len cm.stk -> cm.stk[j] | _ -> 0;
-      let id2 := cm_collect_copy cm id;
-      (match true with | _ when j < vec.len cm.stk -> (cm.stk[j] := id2;) | _ -> ());
+      (match id with
+        | 0 -> ()
+        | _ -> (
+          let id2 := cm_collect_copy cm id;
+          match true with | _ when j < vec.len cm.stk -> (cm.stk[j] := id2;) | _ -> ()
+        ));
       cm_collect_stk cm (j + 1) n
     )
 
@@ -490,8 +544,12 @@ let cm_collect_prefix : mut cmach -> u32 -> u32 -> () / alloc, state, diverge, f
     | false -> ()
     | true -> (
       let id := match true with | _ when j < vec.len cm.prefix -> cm.prefix[j] | _ -> 0;
-      let id2 := cm_collect_copy cm id;
-      (match true with | _ when j < vec.len cm.prefix -> (cm.prefix[j] := id2;) | _ -> ());
+      (match id with
+        | 0 -> ()
+        | _ -> (
+          let id2 := cm_collect_copy cm id;
+          match true with | _ when j < vec.len cm.prefix -> (cm.prefix[j] := id2;) | _ -> ()
+        ));
       cm_collect_prefix cm (j + 1) n
     )
 
@@ -499,10 +557,16 @@ let cm_collect_slots : mut cmach -> u32 -> () / alloc, state, diverge, fail esca
   | cm j -> match j < 128 with
     | false -> ()
     | true -> (
-      let idx := (j << 1) + 1;
-      let id := match true with | _ when idx < vec.len cm.cl -> cm.cl[idx] | _ -> 0;
-      let id2 := cm_collect_copy cm id;
-      (match true with | _ when idx < vec.len cm.cl -> (cm.cl[idx] := id2;) | _ -> ());
+      let entry := match true with | _ when j < vec.len cm.cl -> cm.cl[j] | _ -> 0;
+      let id := u32 (entry >> 32);
+      (match id with
+        | 0 -> ()
+        | _ -> (
+          let id2 := cm_collect_copy cm id;
+          match true with
+            | _ when j < vec.len cm.cl -> (cm.cl[j] := (entry & 0xffffffff) | (u64 id2 << 32);)
+            | _ -> ()
+        ));
       cm_collect_slots cm (j + 1)
     )
 
@@ -512,7 +576,9 @@ let cm_collect_rest : mut ram -> mut cmach -> u32 -> () / alloc, state, diverge,
     | true -> (
       let c := match true with | _ when i < vec.len cm.h1 -> cm.h1[i] | _ -> 0;
       let c2 := cm_collect_move m cm c;
-      (match true with | _ when i < vec.len cm.h1 -> (cm.h1[i] := c2;) | _ -> ());
+      (match c2 ^ c with
+        | 0 -> ()
+        | _ -> match true with | _ when i < vec.len cm.h1 -> (cm.h1[i] := c2;) | _ -> ());
       cm_collect_rest m cm (i + 1)
     )
 
@@ -524,6 +590,10 @@ let cm_collect : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fai
     (match dst_n with
       | 0 -> (vec.truncate 0 cm.n0_v; vec.truncate 0 cm.n0_ms)
       | _ -> (vec.truncate 0 cm.n1_v; vec.truncate 0 cm.n1_ms));
+    let want := match cm.c0 < 128 with | true -> u32 128 | false -> cm.c0;
+    (match vec.len cm.h1 < want with
+      | true -> cm_grow64 cm.h1 want
+      | false -> ());
     cm.c1 := 0;
     let _ := cm_alloc_to cm 0;
     let c2 := cm_collect_move m cm c;
@@ -546,34 +616,73 @@ let cm_collect : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fai
 
 let cm_extend : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm body val_ env_ -> (
-    let w := row_get_w m body;
-    let mask := node_sup m w;
-    match mask with
-      | 0 -> 0
-      | _ -> (
-        let x := match mask & 1 with | 0 -> u32 0 | _ -> val_;
-        let e := match 1 < mask with | true -> env_ | false -> u32 0;
-        cm_alloc cm (cell_of bind x e)
+    let bi := body << 1;
+    let w := match true with | _ when bi < vec.len m.nodes -> m.nodes[bi] | _ -> 0;
+    match w < 512 with
+      | true -> 0
+      | false -> (
+        let x := match w & 512 with | 0 -> u32 0 | _ -> val_;
+        let e := match 1024 ≤ w with | true -> env_ | false -> u32 0;
+        let c := cell_of bind x e;
+        let n := cm.c0;
+        match true with
+          | _ when n < vec.len cm.h0 -> (cm.h0[n] := c; cm.c0 := n + 1; n)
+          | _ -> cm_alloc_slow cm c
       )
   )
 
-let cm_lookup_from : mut cmach -> u32 -> u32 -> u32 / diverge, fail escape :=
-  | cm e i -> match e with
-    | 0 -> fail unknown
-    | _ -> (
-      let c := cm_cell_get cm e;
-      match decide_bool (cell_kind c = bind) with
-        | false -> fail unknown
-        | true -> match i with
-          | 0 -> (match cell_x c with | 0 -> fail unknown | x -> x)
-          | _ -> cm_lookup_from cm (cell_env c) (i - 1)
-    )
+// 2x-unrolled environment lookup directly over ref (vec u64).
+// h0[0] == 0 (kind 0 != bind 6), so checking (c >> 60) == 6 also catches e == 0.
+let cm_lookup_h0 : ref (vec u64) -> u32 -> u32 -> u32 / diverge, fail escape :=
+  | h0 e i -> (
+    let n := vec.len h0;
+    match true with
+      | _ when e < n -> (
+        let c0 := h0[e];
+        match c0 >> 60 with
+          | 6 -> (match i with
+            | 0 -> (match u32 (c0 & 0xffffffff) with | 0 -> fail unknown | x -> x)
+            | 1 -> (
+              let e1 := u32 ((c0 >> 32) & 0xfffffff);
+              match true with
+                | _ when e1 < n -> (
+                  let c1 := h0[e1];
+                  match c1 >> 60 with
+                    | 6 -> (match u32 (c1 & 0xffffffff) with | 0 -> fail unknown | x -> x)
+                    | _ -> fail unknown
+                )
+                | _ -> fail unknown
+            )
+            | _ -> (
+              let e1 := u32 ((c0 >> 32) & 0xfffffff);
+              match true with
+                | _ when e1 < n -> (
+                  let c1 := h0[e1];
+                  match c1 >> 60 with
+                    | 6 -> cm_lookup_h0 h0 (u32 ((c1 >> 32) & 0xfffffff)) (i - 2)
+                    | _ -> fail unknown
+                )
+                | _ -> fail unknown
+            ))
+          | _ -> fail unknown
+      )
+      | _ -> fail unknown
+  )
 
 let cm_lookup : mut cmach -> u32 -> u32 -> u32 / diverge, fail escape :=
-  | cm env_ i -> (
-    (match 4096 ≤ i with | true -> fail unknown | false -> ());
-    cm_lookup_from cm env_ i
-  )
+  | cm env_ i -> match i with
+    | 0 -> (match true with
+      | _ when env_ < vec.len cm.h0 -> (
+        let c := cm.h0[env_];
+        match c >> 60 with
+          | 6 -> (match u32 (c & 0xffffffff) with | 0 -> fail unknown | x -> x)
+          | _ -> fail unknown
+      )
+      | _ -> fail unknown)
+    | _ -> (
+      (match 4096 ≤ i with | true -> fail unknown | false -> ());
+      cm_lookup_h0 (ref cm.h0) env_ i
+    )
 
 let cm_captures_from : mut ram -> mut cmach -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm v mask i n e -> match i with
@@ -603,18 +712,21 @@ let cm_captures : mut ram -> mut cmach -> u32 -> u32 / alloc, state, diverge, fa
 
 let cm_delay_shared : mut cmach -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | cm row_ -> (
-    let s := (row_ & 127) << 1;
+    let s := row_ & 127;
     match true with
-      | _ when (s < 255) ∧ (s + 1 < vec.len cm.cl) -> (
-        let had := cm.cl[s];
-        let id := cm.cl[s + 1];
+      | _ when s < vec.len cm.cl -> (
+        let entry := cm.cl[s];
+        let had := u32 (entry & 0xffffffff);
+        let id := u32 (entry >> 32);
         match true with
           | _ when (had = row_) ∧ (0 < id) -> id
           | _ -> (
-            // the number that cm_alloc gives next
-            cm.cl[s] := row_;
-            cm.cl[s + 1] := cm.c0;
-            cm_alloc cm (cell_of row row_ 0)
+            let nid := cm.c0;
+            (match true with | _ when s < vec.len cm.cl -> (cm.cl[s] := u64 row_ | (u64 nid << 32);) | _ -> ());
+            let c := cell_of row row_ 0;
+            match true with
+              | _ when nid < vec.len cm.h0 -> (cm.h0[nid] := c; cm.c0 := nid + 1; nid)
+              | _ -> cm_alloc_slow cm c
           )
       )
       | _ -> fail unknown
@@ -622,17 +734,29 @@ let cm_delay_shared : mut cmach -> u32 -> u32 / alloc, state, diverge, fail esca
 
 let cm_delay : mut ram -> mut cmach -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm row_ env_ -> (
-    let (w, a) := row_get_wa m row_;
-    match decide_bool ((w & 15) = t_bvar) with
-      | true -> cm_lookup cm env_ a
-      | false -> (
-        let sup := node_sup m w;
-        match sup with
-          | 0 -> (match w & f_lparam with
-            | 0 -> cm_delay_shared cm row_
-            | _ -> cm_alloc cm (cell_of row row_ 0))
-          | _ -> cm_alloc cm (cell_of row row_ env_)
-      )
+    let ri := row_ << 1;
+    let (w, a) := match true with
+      | _ when (ri < 0xffffffff) ∧ (ri + 1 < vec.len m.nodes) -> (m.nodes[ri], m.nodes[ri + 1])
+      | _ -> (0, 0);
+    match w & 15 with
+      | 0 -> cm_lookup cm env_ a
+      | _ -> match w < 512 with
+        | true -> (match w & f_lparam with
+          | 0 -> cm_delay_shared cm row_
+          | _ -> (
+            let n := cm.c0;
+            let c := cell_of row row_ 0;
+            match true with
+              | _ when n < vec.len cm.h0 -> (cm.h0[n] := c; cm.c0 := n + 1; n)
+              | _ -> cm_alloc_slow cm c
+          ))
+        | false -> (
+          let n := cm.c0;
+          let c := cell_of row row_ env_;
+          match true with
+            | _ when n < vec.len cm.h0 -> (cm.h0[n] := c; cm.c0 := n + 1; n)
+            | _ -> cm_alloc_slow cm c
+        )
   )
 
 // ---- Numerals and big-number operations
@@ -752,8 +876,8 @@ let cm_masked : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state,
 
 let cm_bool_cell : mut cmach -> bool -> u64 :=
   | cm b -> match b with
-    | true -> cell_of ctor (cm_wk_get cm 2) 0
-    | false -> cell_of ctor (cm_wk_get cm 3) 0
+    | true -> cell_of ctor cm.wk_true 0
+    | false -> cell_of ctor cm.wk_false 0
 
 let cm_wide_shift : mut cmach -> u32 -> u32 -> u32 :=
   | cm ck cx -> match decide_bool (ck = big) with
@@ -905,31 +1029,29 @@ let cm_iota_induct : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge,
     ind
   )
 
-let cm_iota_major : mut ram -> mut cmach -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m cm ind mc -> match cell_kind mc with
+let cm_iota_major : mut ram -> mut cmach -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm iname mc -> match cell_kind mc with
     | 4 -> (
       (match cm.flags & 256 with | 0 -> stop m | _ -> ());
-      let name := ld32 m (ind + decl_name);
-      (match decide_bool (name = cm_wk_get cm 5) with | true -> () | false -> stop m);
+      (match decide_bool (iname = cm.wk_nat) with | true -> () | false -> stop m);
       match cell_x mc with
-        | 0 -> cell_of ctor (cm_wk_get cm 0) 0
+        | 0 -> cell_of ctor cm.wk_zero 0
         | mx -> (
           let a := cm_alloc cm (cell_of num (mx - 1) 0);
           let b := cm_alloc cm (cell_of bind a 0);
-          cell_of ctor (cm_wk_get cm 1) b
+          cell_of ctor cm.wk_succ b
         )
     )
     | 5 -> (
       (match cm.flags & 256 with | 0 -> stop m | _ -> ());
-      let name := ld32 m (ind + decl_name);
-      (match decide_bool (name = cm_wk_get cm 5) with | true -> () | false -> stop m);
+      (match decide_bool (iname = cm.wk_nat) with | true -> () | false -> stop m);
       let value := cm_big m cm (cell_kind mc) (cell_x mc);
       let ar := cm_nums_arena cm;
       let p := bn_pred m ar value;
       let pc := cm_numeral_bn m cm p;
       let a := cm_alloc cm pc;
       let b := cm_alloc cm (cell_of bind a 0);
-      cell_of ctor (cm_wk_get cm 1) b
+      cell_of ctor cm.wk_succ b
     )
     | _ -> mc
 
@@ -945,7 +1067,10 @@ let cm_iota_find : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, 
 
 let cm_iota_bind : mut ram -> mut cmach -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m cm arg body env_ -> (
-    let (w, _, b) := row_get_wab m body;
+    let bi := body << 1;
+    let (w, b) := match true with
+      | _ when (bi < 0xfffffffe) ∧ (bi + 2 < vec.len m.nodes) -> (m.nodes[bi], m.nodes[bi + 2])
+      | _ -> (0, 0);
     (match decide_bool ((w & 15) = t_lam) with | true -> () | false -> stop m);
     let e := cm_extend m cm b arg env_;
     (b, e)
@@ -969,27 +1094,25 @@ let cm_iota_fields : mut ram -> mut cmach -> u32 -> u32 -> u32 -> (u32, u32) / a
       cm_iota_fields m cm (cell_env c) b e
     )
 
-let cm_iota_rule : mut ram -> mut cmach -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m cm rec_ ind mc fixed -> (
+let cm_iota_rule : mut ram -> mut cmach -> u32 -> u32 -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm iname n2 rules rcount fixed mc -> (
     let mx := cell_x mc;
     (match decide_bool (cell_kind mc = ctor) with | true -> () | false -> stop m);
-    let ct := fk_find m cm.k mx;
-    (match ct with | 0 -> stop m | _ -> ());
-    let ckind := ld8 m (ct + decl_kind);
-    let cn1 := ld32 m (ct + decl_n1);
-    let iname := ld32 m (ind + decl_name);
-    (match true with | _ when (u32 ckind = u32 dk_ctor) ∧ (cn1 = iname) -> () | _ -> stop m);
-    let ext := ld64 m (rec_ + decl_ext);
-    let ext0 := ld32 m ext;
-    let rules := ext + 4 + u64 ext0 * 4;
-    let count := ld32 m rules;
-    let rule := cm_iota_find m (rules + 4) count mx;
+    let ci := cm_decl m cm mx;
+    let n4 := match true with
+      | _ when (ci < 0xfffffff0) ∧ (ci + 3 < vec.len cm.decls) -> (
+        let kind1 := u32 (cm.decls[ci] >> 32) & 255;
+        let cn1 := u32 (cm.decls[ci + 2] & 0xffffffff);
+        let n4_ := u32 (cm.decls[ci + 3] >> 32);
+        (match true with | _ when (kind1 = u32 dk_ctor + 1) ∧ (cn1 = iname) -> () | _ -> stop m);
+        n4_
+      )
+      | _ -> fail unknown;
+    let rule := cm_iota_find m rules rcount mx;
     let nfields := ld32 m (rule + 4);
-    let n4 := ld32 m (ct + decl_n4);
     (match decide_bool (nfields = n4) with | true -> () | false -> stop m);
     let body := ld32 m (rule + 8);
     let (body1, env1) := cm_iota_fixed m cm 0 fixed body 0;
-    let n2 := ld32 m (rec_ + decl_n2);
     cm_stk_drop cm (n2 + 1);
     let (body2, env2) := cm_iota_fields m cm (cell_env mc) body1 env1;
     cell_of row body2 env2
@@ -999,34 +1122,38 @@ let cm_constant_fields : mut cmach -> u32 -> u32 -> u32 -> u32 / alloc, state, d
   | cm n4 i fields -> match i < n4 with
     | false -> fields
     | true -> (
-      let x := cm_stk_get cm (cm.sp - n4 + i);
-      let f := cm_alloc cm (cell_of bind x fields);
+      let idx := cm.sp - n4 + i;
+      let x := match true with | _ when idx < vec.len cm.stk -> cm.stk[idx] | _ -> 0;
+      let c := cell_of bind x fields;
+      let n := cm.c0;
+      let f := match true with
+        | _ when n < vec.len cm.h0 -> (cm.h0[n] := c; cm.c0 := n + 1; n)
+        | _ -> cm_alloc_slow cm c;
       cm_constant_fields cm n4 (i + 1) f
     )
 
 let cm_constant_ctor : mut cmach -> u32 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | cm name count n3 n4 -> (
     (match decide_bool (u64 n3 + u64 n4 = u64 count) with | true -> () | false -> fail unknown);
-    cm_stk_drop cm n3;
-    let fields := cm_constant_fields cm n4 0 0;
-    cm_stk_drop cm n4;
+    cm.sp := cm.sp - n3;
+    let fields := match n4 with
+      | 0 -> u32 0
+      | _ -> cm_constant_fields cm n4 0 0;
+    cm.sp := cm.sp - n4;
     cell_of ctor name fields
   )
 
-// The slot of cm.decls that holds the declaration of name. Declaration
-// visibility is fixed for this closed evaluation. A zero address marks an
-// empty slot, including when the name itself is zero.
+// The slot of cm.decls that holds the declaration of name (8 u64s per slot).
+// +0 = name | (((kind + 1) | (computed << 8)) << 32)  (high 32 != 0 iff occupied)
 let cm_decl : mut ram -> mut cmach -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm name -> (
-    let i := (name & 255) << 4;
+    let i := (name & 255) << 3;
     match true with
-      | _ when (i < 0xfffffff8) ∧ (i + 2 < vec.len cm.decls) -> (
-        let key := cm.decls[i];
-        let lo := cm.decls[i + 1];
-        let hi := cm.decls[i + 2];
-        match decide_bool ((key = name) ∧ (0 < (lo | hi))) with
-          | true -> i
-          | false -> cm_decl_fill m cm name i
+      | _ when i < vec.len cm.decls -> (
+        let h0 := cm.decls[i];
+        match true with
+          | _ when (u32 (h0 & 0xffffffff) = name) ∧ (0 < (h0 >> 32)) -> i
+          | _ -> cm_decl_fill m cm name i
       )
       | _ -> fail unknown
   )
@@ -1051,18 +1178,15 @@ let cm_decl_fill : mut ram -> mut cmach -> u32 -> u32 -> u32 / alloc, state, div
     let n3 := ld32 m (d + decl_n3);
     let n4 := ld32 m (d + decl_n4);
     let computed := cm_computed cm name 0;
+    let word := (u32 kind + 1) | (computed << 8);
     match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 9 < vec.len cm.decls) -> (
-        cm.decls[i] := name;
-        cm.decls[i + 1] := u32 (d & 0xffffffff);
-        cm.decls[i + 2] := u32 (d >> 32);
-        cm.decls[i + 3] := nlp;
-        cm.decls[i + 4] := u32 kind | (computed << 8);
-        cm.decls[i + 5] := what;
-        cm.decls[i + 6] := n3;
-        cm.decls[i + 7] := n4;
-        cm.decls[i + 8] := 0;
-        cm.decls[i + 9] := 0;
+      | _ when (i < 0xfffffff0) ∧ (i + 5 < vec.len cm.decls) -> (
+        cm.decls[i] := u64 name | (u64 word << 32);
+        cm.decls[i + 1] := 0;
+        cm.decls[i + 2] := u64 what | (u64 nlp << 32);
+        cm.decls[i + 3] := u64 n3 | (u64 n4 << 32);
+        cm.decls[i + 4] := d;
+        cm.decls[i + 5] := 0;
         i
       )
       | _ -> fail unknown
@@ -1125,30 +1249,34 @@ let cm_force_val : mut ram -> mut cmach -> u32 -> u32 -> u64 / alloc, state, div
 
 let cm_project : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m cm name idx obj -> (
-    let c := cm_force m cm obj;
+    let c0 := match true with | _ when obj < vec.len cm.h0 -> cm.h0[obj] | _ -> 0;
+    let k0 := cell_kind c0;
+    let c := match true with
+      | _ when (k0 - 2 < 4) ∨ (k0 = 7) -> c0
+      | _ -> cm_force_thunk m cm obj c0;
     (match decide_bool (cell_kind c = ctor) with | true -> () | false -> fail unknown);
     let i := cm_decl m cm (cell_x c);
     (match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 9 < vec.len cm.decls) -> (
-        let kind := cm.decls[i + 4] & 255;
-        let n1 := cm.decls[i + 5];
-        let n4 := cm.decls[i + 7];
+      | _ when (i < 0xfffffff0) ∧ (i + 3 < vec.len cm.decls) -> (
+        let kind1 := u32 (cm.decls[i] >> 32) & 255;
+        let n1 := u32 (cm.decls[i + 2] & 0xffffffff);
+        let n4 := u32 (cm.decls[i + 3] >> 32);
         match true with
-          | _ when (kind = u32 dk_ctor) ∧ (n1 = name) ∧ (idx < n4) -> ()
+          | _ when (kind1 = u32 dk_ctor + 1) ∧ (n1 = name) ∧ (idx < n4) -> ()
           | _ -> fail unknown
       )
       | _ -> fail unknown);
     let j := cm_lookup cm (cell_env c) idx;
-    cm_cell_get cm j
+    match true with | _ when j < vec.len cm.h0 -> cm.h0[j] | _ -> 0
   )
 
 let cm_is_number : u64 -> bool :=
   | c -> match cell_kind c with | 4 -> true | 7 -> true | 5 -> true | _ -> false
 
 let cm_nat_op : mut ram -> mut cmach -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m cm op -> match prelude_op m gv_p op with
-    | false -> no_cell
-    | true -> (
+  | m cm op -> match (cm.native >> (op & 31)) & 1 with
+    | 0 -> no_cell
+    | _ -> (
       let at_l0 := cm_stk_get cm (cm.sp - 1);
       let l0 := cm_force m cm at_l0;
       (match cm_is_number l0 with | true -> () | false -> fail unknown);
@@ -1216,7 +1344,7 @@ let cm_bounded_from : mut ram -> mut cmach -> u32 -> bool -> u32 -> u32 -> (bool
           let env2 := cm_extend m cm body missing env1;
           let thunk := cm_alloc cm (cell_of row body env2);
           let d := cm_force m cm thunk;
-          let intro := cm_wk_get cm 8;
+          let intro := cm.wk_dec_intro;
           let dk := cell_kind d;
           let dx := cell_x d;
           (match true with | _ when (dk = ctor) ∧ (dx = intro) -> () | _ -> fail unknown);
@@ -1225,8 +1353,8 @@ let cm_bounded_from : mut ram -> mut cmach -> u32 -> bool -> u32 -> u32 -> (bool
           let bx := cell_x bc;
           let bk := cell_kind bc;
           let be := cell_env bc;
-          let wkt := cm_wk_get cm 2;
-          let wkf := cm_wk_get cm 3;
+          let wkt := cm.wk_true;
+          let wkf := cm.wk_false;
           (match true with | _ when (bk = ctor) ∧ (be = 0) ∧ ((bx = wkt) ∨ (bx = wkf)) -> () | _ -> fail unknown);
           match decide_bool (bx = wkf) with
             | true -> (true, wkf)
@@ -1241,7 +1369,7 @@ let cm_bounded : mut ram -> mut cmach -> u64 / alloc, state, diverge, fail escap
     let at_n := cm_stk_get cm (cm.sp - 1);
     let n := cm_number m cm at_n;
     let ranged := match cm.flags & 16 with | 0 -> false | _ -> 1 < n;
-    let wkt := cm_wk_get cm 2;
+    let wkt := cm.wk_true;
     let (ok_, res) := cm_bounded_from m cm n ranged 0 wkt;
     match ok_ with
       | false -> no_cell
@@ -1251,7 +1379,7 @@ let cm_bounded : mut ram -> mut cmach -> u64 / alloc, state, diverge, fail escap
         let proof := cm_alloc cm (cell_of bind u 0);
         let c := cm_alloc cm (cell_of ctor res 0);
         let fields := cm_alloc cm (cell_of bind c proof);
-        cell_of ctor (cm_wk_get cm 8) fields
+        cell_of ctor cm.wk_dec_intro fields
       )
   )
 
@@ -1264,7 +1392,7 @@ let cm_list_extend : mut ram -> mut cmach -> u32 -> () / alloc, state, diverge, 
       let tail := match true with | _ when (0 < pn) ∧ (pn - 1 < vec.len cm.prefix) -> cm.prefix[pn - 1] | _ -> 0;
       let c := cm_force m cm tail;
       let xe := cell_env c;
-      let cons_ := cm_wk_get cm 4;
+      let cons_ := cm.wk_cons;
       let xk := cell_kind c;
       let xx := cell_x c;
       (match true with | _ when (xk = ctor) ∧ (xx = cons_) -> () | _ -> fail unknown);
@@ -1315,8 +1443,8 @@ let cm_list_get : mut ram -> mut cmach -> u64 / alloc, state, diverge, fail esca
       )
   )
 
-let cm_iota : mut ram -> mut cmach -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m cm rec_ count -> (
+let cm_iota_fill : mut ram -> mut cmach -> u32 -> u64 -> u32 -> (u32, u32, u64, u32, u64) / alloc, state, diverge, fail escape :=
+  | m cm slot rec_ count -> (
     let n1 := ld32 m (rec_ + decl_n1);
     let n3 := ld32 m (rec_ + decl_n3);
     let n4 := ld32 m (rec_ + decl_n4);
@@ -1327,35 +1455,94 @@ let cm_iota : mut ram -> mut cmach -> u64 -> u32 -> u64 / alloc, state, diverge,
     let flags := ld8 m (rec_ + decl_flags);
     (match u32 (flags & rf_k) with | 0 -> () | _ -> fail unknown);
     let ind := cm_iota_induct m cm rec_;
+    let iname := ld32 m (ind + decl_name);
+    let ext := ld64 m (rec_ + decl_ext);
+    let ext0 := ld32 m ext;
+    let rules_hdr := ext + 4 + u64 ext0 * 4;
+    let rcount := ld32 m rules_hdr;
+    let rules := rules_hdr + 4;
+    (match true with
+      | _ when (slot < 0xfffffff0) ∧ (slot + 7 < vec.len cm.decls) -> (
+        cm.decls[slot + 5] := u64 iname | (u64 (n2 & 0x7fffffff) << 32) | 0x8000000000000000;
+        cm.decls[slot + 6] := rules;
+        cm.decls[slot + 7] := u64 rcount | (fixed << 32);
+      )
+      | _ -> ());
+    (iname, n2, rules, rcount, fixed)
+  )
+
+let cm_iota : mut ram -> mut cmach -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm slot rec_ count -> (
+    let w5 := match true with | _ when (slot < 0xfffffff0) ∧ (slot + 5 < vec.len cm.decls) -> cm.decls[slot + 5] | _ -> 0;
+    let (iname, n2, rules, rcount, fixed) := match w5 >> 63 with
+      | 0 -> cm_iota_fill m cm slot rec_ count
+      | _ -> (
+        let (rules_, w7) := match true with
+          | _ when (slot < 0xfffffff0) ∧ (slot + 7 < vec.len cm.decls) -> (cm.decls[slot + 6], cm.decls[slot + 7])
+          | _ -> (0, 0);
+        let n2_ := u32 ((w5 >> 32) & 0x7fffffff);
+        let fixed_ := w7 >> 32;
+        (match fixed_ + u64 n2_ < u64 count with | true -> () | false -> fail unknown);
+        (u32 (w5 & 0xffffffff), n2_, rules_, u32 (w7 & 0xffffffff), fixed_)
+      );
+    let pos := fixed + u64 n2;
     let mid := cm_stk_get cm (cm.sp - 1 - u32 (pos & 0xffffffff));
     let mc0 := cm_force m cm mid;
-    let mc := cm_iota_major m cm ind mc0;
-    cm_iota_rule m cm rec_ ind mc fixed
+    let mc := cm_iota_major m cm iname mc0;
+    cm_iota_rule m cm iname n2 rules rcount fixed mc
   )
+
+// Dispatch a constant whose slot `i` is already populated and whose level count
+// has already been verified equal to `nlp`.
+let cm_constant_slot : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm name i word count -> match true with
+    | _ when (i < 0xfffffff0) ∧ (i + 4 < vec.len cm.decls) -> (
+      let w2 := cm.decls[i + 2];
+      let w3 := cm.decls[i + 3];
+      let d := cm.decls[i + 4];
+      let what := u32 (w2 & 0xffffffff);
+      let nlp := u32 (w2 >> 32);
+      let n3 := u32 (w3 & 0xffffffff);
+      let n4 := u32 (w3 >> 32);
+      let kind1 := word & 255;
+      let c := match word >> 8 with
+        | 0 -> no_cell
+        | at -> cm_constant_known m cm (at - 1) nlp count;
+      match decide_bool (c = no_cell) with
+        | false -> c
+        | true -> match kind1 with
+          | 2 -> cell_of row what 0                      // dk_def + 1
+          | 7 -> cm_constant_ctor cm name count n3 n4    // dk_ctor + 1
+          | 8 -> cm_iota m cm i d count                  // dk_rec + 1
+          | _ -> fail unknown
+    )
+    | _ -> fail unknown
 
 let cm_constant : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m cm name levels count -> (
     let i := cm_decl m cm name;
     match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 9 < vec.len cm.decls) -> (
-        let word := cm.decls[i + 4];
-        let kind := word & 255;
-        let what := cm.decls[i + 5];
-        let n3 := cm.decls[i + 6];
-        let n4 := cm.decls[i + 7];
-        let d := u64 cm.decls[i + 1] | (u64 cm.decls[i + 2] << 32);
-        let nlp := cm.decls[i + 3];
+      | _ when (i < 0xfffffff0) ∧ (i + 4 < vec.len cm.decls) -> (
+        let word := u32 (cm.decls[i] >> 32);
+        let nlp := u32 (cm.decls[i + 2] >> 32);
         (match decide_bool (nlp = levels) with | true -> () | false -> fail unknown);
-        let c := match word >> 8 with
-          | 0 -> no_cell
-          | at -> cm_constant_known m cm (at - 1) levels count;
-        match decide_bool (c = no_cell) with
-          | false -> c
-          | true -> match true with
-            | _ when kind = u32 dk_def -> cell_of row what 0
-            | _ when kind = u32 dk_ctor -> cm_constant_ctor cm name count n3 n4
-            | _ when kind = u32 dk_rec -> cm_iota m cm d count
-            | _ -> fail unknown
+        cm_constant_slot m cm name i word count
+      )
+      | _ -> fail unknown
+  )
+
+// Slow path for T_CONST when (name, lv) was not yet cached in cm.decls[i].
+let cm_constant_miss : mut ram -> mut cmach -> u32 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm name i lv count -> (
+    let levels := ld32 m lv;
+    let slot := cm_decl m cm name;
+    match true with
+      | _ when (slot < 0xfffffff0) ∧ (slot + 4 < vec.len cm.decls) -> (
+        let word := u32 (cm.decls[slot] >> 32);
+        let nlp := u32 (cm.decls[slot + 2] >> 32);
+        (match decide_bool (nlp = levels) with | true -> () | false -> fail unknown);
+        (match true with | _ when slot + 1 < vec.len cm.decls -> (cm.decls[slot + 1] := lv;) | _ -> ());
+        cm_constant_slot m cm name slot word count
       )
       | _ -> fail unknown
   )
@@ -1377,36 +1564,6 @@ let cm_constant_known : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc
         | _ -> no_cell
     )
 
-// The value of a plain definition, if these levels were seen with it before.
-let cm_unfold : mut cmach -> u32 -> u64 -> (bool, u32) :=
-  | cm name lv -> (
-    let i := (name & 255) << 4;
-    match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 9 < vec.len cm.decls) -> (
-        let seen := u64 cm.decls[i + 8] | (u64 cm.decls[i + 9] << 32);
-        match true with
-          | _ when (name = cm.decls[i]) ∧ (lv = seen) ∧ (cm.decls[i + 4] = u32 dk_def) -> (true, cm.decls[i + 5])
-          | _ -> (false, 0)
-      )
-      | _ -> (false, 0)
-  )
-
-// cm_constant took a list with this many levels at lv.
-let cm_seen : mut cmach -> u32 -> u32 -> u64 -> () / state :=
-  | cm name levels lv -> (
-    let i := (name & 255) << 4;
-    match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 9 < vec.len cm.decls) -> (
-        match true with
-          | _ when (name = cm.decls[i]) ∧ (levels = cm.decls[i + 3]) -> (
-            cm.decls[i + 8] := u32 (lv & 0xffffffff);
-            cm.decls[i + 9] := u32 (lv >> 32);
-          )
-          | _ -> ()
-      )
-      | _ -> ()
-  )
-
 // What every turn of the loop in force begins with: fuel, tick and the time
 // to collect.
 let cm_turn : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fail escape :=
@@ -1418,6 +1575,36 @@ let cm_turn : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fail e
     match cm.flags & 4 with
       | 0 -> c
       | _ -> cm_collect m cm c
+  )
+
+// Continuation after obtaining a value `v` (lambda/ctor/num/big/range):
+// accounts for the loop turn on `v`, returns immediately when sp == base,
+// or applies a lambda to the next stacked argument.
+let cm_force_after_val : mut ram -> mut cmach -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm v base -> (
+    let fuel := cm.fuel;
+    let steps := cm.steps;
+    let crowded := cm.flags & 4;
+    let c := match true with
+      | _ when (steps < cm.last) ∧ (0 < fuel) ∧ (crowded = 0) -> (
+        cm.fuel := fuel - 1;
+        cm.steps := steps + 1;
+        v
+      )
+      | _ -> cm_turn m cm v;
+    let sp := cm.sp;
+    match decide_bool (sp = base) with
+      | true -> c
+      | false -> match cell_kind c with
+        | 2 -> (
+          let b := cell_x c;
+          let i := sp - 1;
+          cm.sp := i;
+          let arg := match true with | _ when i < vec.len cm.stk -> cm.stk[i] | _ -> 0;
+          let e2 := cm_extend m cm b arg (cell_env c);
+          cm_force_row m cm b e2 base
+        )
+        | _ -> fail unknown
   )
 
 // The loop in force. A row goes on in cm_force_row.
@@ -1436,7 +1623,9 @@ let cm_force_loop : mut ram -> mut cmach -> u64 -> u32 -> u64 / alloc, state, di
           | false -> match k with
             | 2 -> (
               let b := cell_x c;
-              let arg := cm_stk_pop cm;
+              let i := cm.sp - 1;
+              cm.sp := i;
+              let arg := match true with | _ when i < vec.len cm.stk -> cm.stk[i] | _ -> 0;
               let e2 := cm_extend m cm b arg (cell_env c);
               cm_force_row m cm b e2 base
             )
@@ -1455,7 +1644,11 @@ let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, sta
         (x0, ce0)
       )
       | _ -> (let c := cm_turn m cm (cell_of row x0 ce0); (cell_x c, cell_env c));
-    let (w, a, b, r) := row_get_wabc m x;
+    let ni := x << 1;
+    let (w, a, b, r) := match true with
+      | _ when (ni < 0xfffffffd) ∧ (ni + 3 < vec.len m.nodes) ->
+        (m.nodes[ni], m.nodes[ni + 1], m.nodes[ni + 2], m.nodes[ni + 3])
+      | _ -> (0, 0, 0, 0);
     match w & 15 with
       | 3 -> (
         let d := cm_delay m cm b ce;
@@ -1468,49 +1661,101 @@ let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, sta
           )
           | _ -> (cm_stk_grow cm d; cm_force_row m cm a ce base)
       )
-      | 0 -> (let id := cm_lookup cm ce a; let v := cm_force m cm id; cm_force_loop m cm v base)
-      | 4 -> (match base < cm.sp with
-        | true -> (let arg := cm_stk_pop cm; let e2 := cm_extend m cm b arg ce; cm_force_row m cm b e2 base)
-        | false -> cm_force_loop m cm (cell_of lambda b ce) base)
-      | 2 -> (
-        let lv := row_get_const_levels m x;
-        match cm_unfold cm a lv with
-          | (true, value) -> cm_force_row m cm value 0 base
-          | (false, _) -> (
-            let levels := ld32 m lv;
-            let v := cm_constant m cm a levels (cm.sp - base);
-            cm_seen cm a levels lv;
-            cm_force_loop m cm v base
+      | 0 -> (
+        let id := cm_lookup cm ce a;
+        let c := match true with | _ when id < vec.len cm.h0 -> cm.h0[id] | _ -> 0;
+        let k := cell_kind c;
+        let v := match true with
+          | _ when (k - 2 < 4) ∨ (k = 7) -> c
+          | _ -> cm_force_thunk m cm id c;
+        cm_force_after_val m cm v base
+      )
+      | 4 -> (
+        let sp := cm.sp;
+        match base < sp with
+          | true -> (
+            let i := sp - 1;
+            cm.sp := i;
+            let arg := match true with | _ when i < vec.len cm.stk -> cm.stk[i] | _ -> 0;
+            let e2 := cm_extend m cm b arg ce;
+            cm_force_row m cm b e2 base
           )
+          | false -> (
+            let f2 := cm.fuel;
+            let s2 := cm.steps;
+            let lam := cell_of lambda b ce;
+            match true with
+              | _ when (s2 < cm.last) ∧ (0 < f2) ∧ ((cm.flags & 4) = 0) -> (
+                cm.fuel := f2 - 1;
+                cm.steps := s2 + 1;
+                lam
+              )
+              | _ -> cm_turn m cm lam
+          )
+      )
+      | 2 -> (
+        let lv := u64 b | (u64 r << 32);
+        let idx := (a & 255) << 3;
+        match true with
+          | _ when (idx < 0xfffffff0) ∧ (idx + 2 < vec.len cm.decls) -> (
+            let h0 := cm.decls[idx];
+            let seen := cm.decls[idx + 1];
+            let w2 := cm.decls[idx + 2];
+            match true with
+              | _ when (h0 = (u64 a | (u64 2 << 32))) ∧ (seen = lv) ->
+                cm_force_row m cm (u32 (w2 & 0xffffffff)) 0 base
+              | _ when (u32 (h0 & 0xffffffff) = a) ∧ (0 < (h0 >> 32)) ∧ (seen = lv) -> (
+                let v := cm_constant_slot m cm a idx (u32 (h0 >> 32)) (cm.sp - base);
+                match v >> 60 with
+                  | 0 -> cm_force_row m cm (cell_x v) (cell_env v) base
+                  | _ -> cm_force_after_val m cm v base
+              )
+              | _ -> (
+                let v := cm_constant_miss m cm a idx lv (cm.sp - base);
+                match v >> 60 with
+                  | 0 -> cm_force_row m cm (cell_x v) (cell_env v) base
+                  | _ -> cm_force_after_val m cm v base
+              )
+          )
+          | _ -> fail unknown
       )
       | 7 -> (let d := cm_delay m cm r ce; let v := cm_project m cm a b d; cm_force_loop m cm v base)
       | 6 -> (let d := cm_delay m cm b ce; let e2 := cm_extend m cm r d ce; cm_force_row m cm r e2 base)
       | 11 -> cm_force_row m cm a ce base
-      | _ -> (let v := cm_force_lit m cm w x; cm_force_loop m cm v base)
+      | _ -> (let v := cm_force_lit m cm w x; cm_force_after_val m cm v base)
+  )
+
+let cm_force_thunk : mut ram -> mut cmach -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m cm id c -> (
+    let depth := cm.depth + 1;
+    cm.depth := depth;
+    (match 8192 < depth with | true -> fail unknown | false -> ());
+    let n := cm.sp;
+    (match true with
+      | _ when n < vec.len cm.stk -> (cm.stk[n] := id; cm.sp := n + 1;)
+      | _ -> cm_stk_grow cm id);
+    let base := cm.sp;
+    let r := match c >> 60 with
+      | 0 -> cm_force_row m cm (cell_x c) (cell_env c) base
+      | _ -> cm_force_loop m cm c base;
+    let sp1 := cm.sp - 1;
+    cm.sp := sp1;
+    let slot := match true with | _ when sp1 < vec.len cm.stk -> cm.stk[sp1] | _ -> 0;
+    (match decide_bool ((cell_kind r = ctor) ∧ (0 < cell_env r)) with
+      | true -> ()
+      | false -> match true with | _ when slot < vec.len cm.h0 -> (cm.h0[slot] := r;) | _ -> ());
+    cm.depth := cm.depth - 1;
+    r
   )
 
 let cm_force : mut ram -> mut cmach -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m cm id -> (
-    let c := cm_cell_get cm id;
+    let c := match true with | _ when id < vec.len cm.h0 -> cm.h0[id] | _ -> 0;
     // LAMBDA, CTOR, NUM, BIG and RANGE are values already.
     let k := cell_kind c;
     match true with
       | _ when (k - 2 < 4) ∨ (k = 7) -> c
-      | _ -> (
-        let depth := cm.depth + 1;
-        cm.depth := depth;
-        (match 8192 < depth with | true -> fail unknown | false -> ());
-        cm_stk_push cm id;
-        let r := cm_force_loop m cm c cm.sp;
-        let slot := cm_stk_pop cm;
-        let rk := cell_kind r;
-        let re := cell_env r;
-        (match decide_bool ((rk = ctor) ∧ (0 < re)) with
-          | true -> ()
-          | false -> cm_cell_set cm slot r);
-        cm.depth := cm.depth - 1;
-        r
-      )
+      | _ -> cm_force_thunk m cm id c
   )
 
 // ---- Top-level FK::closed_bool
