@@ -189,15 +189,15 @@ let rk_find_export : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail 
                   | false -> false;
                 match itself with
                   | true -> 0
-                  | false -> rk_find_hidden m self name d
+                  | false -> rk_find_hidden m self name d task cur_task cur_is_block
               )
           )
       )
   )
 
 // the rest of find, from the test of hidden (ref_tc.cpp:72-79)
-let rk_find_hidden : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self name d -> (
+let rk_find_hidden : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> bool -> u64 / alloc, state, diverge, fail escape :=
+  | m self name d task cur_task cur_is_block -> (
     let count := ld32 m (self + rk_hidden + genmap_count);
     let is_hidden := match count with
       | 0 -> false
@@ -206,7 +206,6 @@ let rk_find_hidden : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge
       | true -> 0
       | false -> (
         // Nor are the recursors of a block there while it is being added.
-        let cur_is_block := ldb m (self + rk_cur_is_block);
         let of_block := match cur_is_block with
           | false -> false
           | true -> (
@@ -222,8 +221,6 @@ let rk_find_hidden : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge
         match of_block with
           | true -> 0
           | false -> (
-            let task := ld32 m (d + decl_task);
-            let cur_task := ld32 m (self + rk_cur_task);
             match task < cur_task with
               | true -> d
               | false -> (
