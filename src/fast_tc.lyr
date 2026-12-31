@@ -56,7 +56,7 @@ let env.package.fk_map.(
   fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
   fkm_open_push, fkm_put,
 )
-let env.package.fk_val.(val_copy_q_to_ram, val_get_u32, val_get_wa, val_set_u32)
+let env.package.fk_val.(val_copy_q_to_ram, val_get_u32, val_get_w_ty, val_get_wa, val_set_u32)
 let env.package.globals.(gv_g, gv_p, gv_well_known_known, gv_wk)
 let env.package.lay_base_h.(arenamark_sizeof, genmap_sizeof, vec_n)
 let env.package.lay_bignum_h.(bn_n)
@@ -268,15 +268,14 @@ let fast_tc1_known_proof_head : mut ram -> u64 -> u32 -> i32 / alloc, state, div
 // int FK::known_proof(V v)  (fast_tc.cpp:79)
 let {pub} fk_known_proof : mut ram -> u64 -> u32 -> i32 / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let marks := fast_tc1_ty m self v;
+    let (w, marks) := val_get_w_ty m v;
     match decide_bool ((marks & ty_data) = 0) with
       | false -> i32_of_u32 q_false
       | true -> (
         match decide_bool ((marks & ty_proof) = 0) with
           | false -> i32_of_u32 q_true
           | true -> (
-            let k := fk_tag m self v;
-            match k with
+            match w & 15 with
               | 4 -> fast_tc1_known_proof_head m self v   // V_APP
               | 3 -> fast_tc1_known_proof_head m self v   // V_CONST
               | 6 -> i32_of_u32 q_undef    // V_LAM

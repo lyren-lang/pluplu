@@ -12,7 +12,7 @@ let env.package.lay_base_h.(
   vec_d, vec_n,
 )
 let env.package.machine.(
-  decline, escape, ld32, ld32u, ld64, ld64u, ld8, memcpy, memset, ram, st32, st64, st8, stack_alloc,
+  decline, escape, ld32, ld32u, ld64, ld64x2, ld64u, ld8, memcpy, memset, ram, st32, st64, st8, stack_alloc,
   stack_release, stack_top, stb, xfree, xmalloc, xrealloc,
 )
 let env.core.bool.(bool, decide_bool, false, true)
@@ -208,12 +208,12 @@ let {pub} genmap_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escap
 // u32* GenMap::find(u64 k)  (base.h:291)
 let {pub} genmap_find : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self k -> (
-    let t := ld64 m (self + genmap_t);
+    let (t, sizes) := ld64x2 m (self + genmap_t);
     match t with
       | 0 -> 0
       | _ -> (
-        let mask := ld32 m (self + genmap_mask);
         let gen := ld32 m (self + genmap_gen);
+        let mask := u32 (sizes & 0xffffffff);
         let h := mix64 m k;
         genmap_find_from m t mask gen k (u32 (h & 0xffffffff) & mask)
       )
@@ -223,91 +223,80 @@ let {pub} genmap_find : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fa
 let genmap_find_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m t mask gen k i -> (
     let s := t + u64 i * genmapslot_sizeof;
-    let sgen := ld32 m (s + genmapslot_gen);
-    match decide_bool (sgen = gen) with
-      | false -> 0
-      | true -> (
-        let sk := ld64 m (s + genmapslot_k);
-        match decide_bool (sk = k) with
-          | true -> s + genmapslot_v
-          | false -> genmap_find_from m t mask gen k ((i + 1) & mask)
-      )
+    let (sk, sgen) := ld64x2 m s;
+    match u32 (sgen & 0xffffffff) ^ gen with
+      | 0 -> (match sk ^ k with
+        | 0 -> s + genmapslot_v
+        | _ -> genmap_find_from m t mask gen k ((i + 1) & mask))
+      | _ -> 0
   )
 
 // u32* GenMap::slot(u64 k, bool* found)  (base.h:303)
+// The table with room for one more, and mask | count << 32.
+let genmap_room : mut ram -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let (t, sizes) := ld64x2 m (self + genmap_t);
+    match (sizes & 0xffffffff) < u64 (u32 (sizes >> 32) + 1) * 2 with
+      | false -> (t, sizes)
+      | true -> (
+        genmap_grow m self;
+        ld64x2 m (self + genmap_t)
+      )
+  )
+
 let {pub} genmap_slot : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self k found -> (
-    let count := ld32 m (self + genmap_count);
-    let mask0 := ld32 m (self + genmap_mask);
-    (match u64 mask0 < u64 (count + 1) * 2 with
-      | true -> genmap_grow m self
-      | false -> ());
-    let t := ld64 m (self + genmap_t);
-    let mask := ld32 m (self + genmap_mask);
+    let (t, sizes) := genmap_room m self;
     let gen := ld32 m (self + genmap_gen);
     let h := mix64 m k;
-    genmap_slot_from m self t mask gen k found (u32 (h & 0xffffffff) & mask)
+    genmap_slot_from m self t sizes gen k found (u32 (h & sizes & 0xffffffff))
   )
 
 // the loop of slot, from slot i
 let genmap_slot_from :
-  mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self t mask gen k found i -> (
+  mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self t sizes gen k found i -> (
     let s := t + u64 i * genmapslot_sizeof;
-    let sgen := ld32 m (s + genmapslot_gen);
-    match decide_bool (sgen = gen) with
-      | false -> (
+    let (sk, sgen) := ld64x2 m s;
+    match u32 (sgen & 0xffffffff) ^ gen with
+      | 0 -> (match sk ^ k with
+        | 0 -> (
+          stb m found true;
+          s + genmapslot_v
+        )
+        | _ -> genmap_slot_from m self t sizes gen k found ((i + 1) & u32 (sizes & 0xffffffff)))
+      | _ -> (
         st32 m (s + genmapslot_gen) gen;
         st64 m (s + genmapslot_k) k;
-        let count := ld32 m (self + genmap_count);
-        st32 m (self + genmap_count) (count + 1);
+        st64 m (self + genmap_mask) (sizes + 0x100000000);
         stb m found false;
         s + genmapslot_v
-      )
-      | true -> (
-        let sk := ld64 m (s + genmapslot_k);
-        match decide_bool (sk = k) with
-          | true -> (
-            stb m found true;
-            s + genmapslot_v
-          )
-          | false -> genmap_slot_from m self t mask gen k found ((i + 1) & mask)
       )
   )
 
 let genmap_put_from :
-  mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self t mask gen k v i -> (
+  mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self t sizes gen k v i -> (
     let s := t + u64 i * genmapslot_sizeof;
-    let sgen := ld32 m (s + genmapslot_gen);
-    match decide_bool (sgen = gen) with
-      | false -> (
+    let (sk, sgen) := ld64x2 m s;
+    match u32 (sgen & 0xffffffff) ^ gen with
+      | 0 -> (match sk ^ k with
+        | 0 -> st32 m (s + genmapslot_v) v
+        | _ -> genmap_put_from m self t sizes gen k v ((i + 1) & u32 (sizes & 0xffffffff)))
+      | _ -> (
         st64 m (s + genmapslot_k) k;
         st64 m (s + genmapslot_gen) (u64 gen | (u64 v << 32));
-        let count := ld32 m (self + genmap_count);
-        st32 m (self + genmap_count) (count + 1)
-      )
-      | true -> (
-        let sk := ld64 m (s + genmapslot_k);
-        match decide_bool (sk = k) with
-          | true -> st32 m (s + genmapslot_v) v
-          | false -> genmap_put_from m self t mask gen k v ((i + 1) & mask)
+        st64 m (self + genmap_mask) (sizes + 0x100000000)
       )
   )
 
 // void GenMap::put(u64 k, u32 v)  (base.h:319)
 let {pub} genmap_put : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self k v -> (
-    let count := ld32 m (self + genmap_count);
-    let mask0 := ld32 m (self + genmap_mask);
-    (match u64 mask0 < u64 (count + 1) * 2 with
-      | true -> genmap_grow m self
-      | false -> ());
-    let t := ld64 m (self + genmap_t);
-    let mask := ld32 m (self + genmap_mask);
+    let (t, sizes) := genmap_room m self;
     let gen := ld32 m (self + genmap_gen);
     let h := mix64 m k;
-    genmap_put_from m self t mask gen k v (u32 (h & 0xffffffff) & mask)
+    genmap_put_from m self t sizes gen k v (u32 (h & sizes & 0xffffffff))
   )
 
 // bool GenMap::has(u64 k)  (base.h:320)
@@ -605,13 +594,14 @@ let {pub} vec_push : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge,
 
 let {pub} vec_push32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m v x -> (
-    let nc := ld64 m (v + vec_n);
+    let (d0, nc) := ld64x2 m (v + vec_d);
     let n := u32 (nc & 0xffffffff);
-    let cap := u32 (nc >> 32);
-    (match decide_bool (n = cap) with
-      | true -> vec_grow m v 4 (u64 n + 1)
-      | false -> ());
-    let d := ld64 m (v + vec_d);
+    let d := match u32 (nc >> 32) ^ n with
+      | 0 -> (
+        vec_grow m v 4 (u64 n + 1);
+        ld64 m (v + vec_d)
+      )
+      | _ -> d0;
     st32 m (d + u64 n * 4) x;
     st32 m (v + vec_n) (n + 1)
   )

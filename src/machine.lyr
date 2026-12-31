@@ -382,6 +382,30 @@ let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
       | _ -> fail_ld64 a
   )
 
+// Two adjacent words at once.
+let {pub} ld64x2 : mut ram -> u64 -> (u64, u64) / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    let at_ := u32 ((off >> 3) & 8191);
+    match (off < 0x7ffffff00) ∧ (at_ < 8191) with
+      | true when vp < vec.len m.pt -> (
+        let page := m.pt[vp];
+        let i := page + at_;
+        match true with
+          | _ when (i < 0xfffffff0) ∧ (i + 1 < vec.len m.w) -> (m.w[i], m.w[i + 1])
+          | _ -> ld64x2_slow m a
+      )
+      | _ -> ld64x2_slow m a
+  )
+
+let ld64x2_slow : mut ram -> u64 -> (u64, u64) / fail escape :=
+  | m a -> (
+    let x0 := ld64 m a;
+    let x1 := ld64 m (a + 8);
+    (x0, x1)
+  )
+
 let ld64x4_slow : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
   | m a -> (
     let x0 := ld64 m a;

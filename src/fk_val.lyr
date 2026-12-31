@@ -447,6 +447,22 @@ let {pub} val_get_wdab : mut ram -> u32 -> (u32, u32, u32, u32) :=
         | _ -> (0, 0, 0, 0)
     )
 
+// word, pass and a
+let {pub} val_get_w_pass_a : mut ram -> u32 -> (u32, u32, u32) :=
+  | m v -> match v < open_ with
+    | true -> (
+      let i0 := v << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_c) -> (m.fk_c[i0], m.fk_c[i0 + 3], m.fk_c[i0 + 6])
+        | _ -> (0, 0, 0)
+    )
+    | false -> (
+      let i0 := (v ^ open_) << 1;
+      match true with
+        | _ when (i0 < 0xfffffff0) ∧ (i0 + 6 < vec.len m.fk_o) -> (m.fk_o[i0], m.fk_o[i0 + 3], m.fk_o[i0 + 6])
+        | _ -> (0, 0, 0)
+    )
+
 let {pub} val_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
   | m v -> match v < open_ with
     | true -> (

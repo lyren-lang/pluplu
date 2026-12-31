@@ -50,7 +50,7 @@ let env.package.fast_tc.(fk_close_locals, fk_def_eq, fk_is_proof, fk_open_local)
 let env.package.fk_frame.(fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_push, fkf_push3, fkf_set)
 let env.package.fk_map.(fkm_open_len)
 let env.package.fk_val.(
-  val_get_u32, val_get_w_core, val_get_w_done, val_get_wa, val_get_wdab, val_set_u32,
+  val_get_u32, val_get_w_core, val_get_w_done, val_get_w_pass_a, val_get_wa, val_get_wdab, val_set_u32,
 )
 let env.package.globals.(gv_g, gv_p, gv_wk)
 let env.package.lay_base_h.(arenamark_sizeof, str_len, str_s, vec_n)
@@ -1320,14 +1320,12 @@ let apply_extend : mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u64) / allo
   )
 
 // the frame: top and cx  (fast_whnf.cpp:372-383)
-let apply_frame : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> (u32, u64) / alloc, state, diverge, fail escape :=
-  | m self f as_ n k -> (
-    let row := fast_whnf_val_a m self f;
+let apply_frame : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m self f w row as_ n k -> (
     let closed := fk_closed_row m row;
     match closed with
       | true -> (
         let top := as_ - (n - k);
-        let w := val_get_u32 m f 0;
         let cx := u64 k << 32 | u64 (w >> (vsub_shift & 31));
         (top, cx)
       )
@@ -1344,10 +1342,10 @@ let {pub} fk_apply : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, 
   | m self f as_ n -> (
     fk_tick m self;
     m.fk_lout_v := m.fk_lout_v + 1;
-    let f2 := match 2 ≤ n with
+    let (w, g0, row0) := val_get_w_pass_a m f;
+    let g1 := match 2 ≤ n with
       | false -> f
       | true -> (
-        let g0 := val_get_u32 m f 3;
         let g := match g0 with
           | 0 -> dropping_second m self f
           | _ -> g0;
@@ -1355,14 +1353,26 @@ let {pub} fk_apply : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, 
           | true -> f
           | false -> g
       );
-    let row0 := fast_whnf_val_a m self f2;
+    match decide_bool (g1 = f) with
+      | true -> apply_to m self f w row0 as_ n
+      | false -> (
+        let (w1, row1) := val_get_wa m g1;
+        apply_to m self g1 w1 row1 as_ n
+      )
+  )
+
+// The function value f, whose word is w and whose row is row0, applied to n arguments.
+let apply_to : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self f w row0 as_ n -> (
     let (row1, k) := apply_binders m row0 0 n;
     let save := m.fk_fsp_v;
-    let (top0, cx0) := apply_frame m self f2 as_ n k;
+    let (top0, cx0) := apply_frame m self f w row0 as_ n k;
     let (row2, top, cx) := apply_extend m self row1 top0 cx0;
     let r := fk_eval m self row2 top cx;
     m.fk_fsp_v := save;
-    fk_mk_app m self r as_ (n - k)
+    match n - k with
+      | 0 -> r
+      | more -> fk_mk_app m self r as_ more
   )
 
 // the V_PROJ arm  (fast_whnf.cpp:411-417); 0: break

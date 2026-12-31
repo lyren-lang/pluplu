@@ -93,7 +93,7 @@ let env.package.level.(
 )
 let env.package.level_h.(levels_instantiate, levels_param)
 let env.package.machine.(
-  bug, clz64, ctz64, div32, div64, escape, g_escape, ld32, ld64, ld8, ldb, leave, lit, made, memcmp,
+  bug, clz64, ctz64, div32, div64, escape, g_escape, ld32, ld64, ld64x4, ld8, ldb, leave, lit, made, memcmp,
   memcpy, memset, out_f64, popcount64, ram, say, st32, st64, stack_alloc, stack_enter, stack_enter_slow, stack_leave,
   stack_release, stack_top, stb, stderr_, unknown, xfree, xmalloc,
 )
@@ -484,10 +484,7 @@ let key_of : u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> vkey :=
 let {pub} fk_intern_here : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q k newest -> match k ≤ 4 with
     | true -> (
-      let q0 := ld64 m q;
-      let q1 := ld64 m (q + 8);
-      let q2 := ld64 m (q + 16);
-      let q3 := ld64 m (q + 24);
+      let (q0, q1, q2, q3) := ld64x4 m q;
       fk_intern_key m self (key_of w k q0 q1 q2 q3) newest
     )
     | false -> (
@@ -1180,6 +1177,44 @@ let fk_mk_app_value_long : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> 
   )
 
 // the rest of mk_app_value once the runs are joined  (fast_eval.cpp:389-421)
+// Argument j of h applied to the n arguments and then to those of hv, 0 behind the last.
+let fk_mk_app_joined_arg : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | m args n hv total j -> match j < n with
+    | true -> fkf_get m args j
+    | false -> match j < total with
+      | true -> val_get_u32 m hv (7 + (j - n))
+      | false -> 0
+
+let larger : u32 -> u32 -> u32 :=
+  | a b -> match a < b with | true -> b | false -> a
+
+// The same key as fk_mk_app_value_long makes, for up to seven arguments in all.
+let fk_mk_app_value_joined : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self word h args n hv total -> (
+    let a0 := fk_mk_app_joined_arg m args n hv total 0;
+    let a1 := fk_mk_app_joined_arg m args n hv total 1;
+    let a2 := fk_mk_app_joined_arg m args n hv total 2;
+    let n2 := larger (larger h a0) (larger a1 a2);
+    let q0 := u64 h | (u64 a0 << 32);
+    let q1 := u64 a1 | (u64 a2 << 32);
+    match total ≤ 3 with
+      | true -> fk_intern_2 m self word q0 q1 n2
+      | false -> (
+        let a3 := fk_mk_app_joined_arg m args n hv total 3;
+        let a4 := fk_mk_app_joined_arg m args n hv total 4;
+        let n4 := larger n2 (larger a3 a4);
+        let q2 := u64 a3 | (u64 a4 << 32);
+        match total ≤ 5 with
+          | true -> fk_intern_3 m self word q0 q1 q2 n4
+          | false -> (
+            let a5 := fk_mk_app_joined_arg m args n hv total 5;
+            let a6 := fk_mk_app_joined_arg m args n hv total 6;
+            let newest := larger n4 (larger a5 a6);
+            fk_intern_key m self (key_of word 4 q0 q1 q2 (u64 a5 | (u64 a6 << 32))) newest
+          )
+      )
+  )
+
 let fk_mk_app_value_of : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self h args n hv hn -> (
     let total := u64 hn + u64 n;
@@ -1187,7 +1222,9 @@ let fk_mk_app_value_of : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u3
     let word := v_app | (hw & vf_head) | (u32 (total & 0xffffffff) << (vsub_shift & 31));
     match decide_bool ((total = u64 n) ∧ (n ≤ app_inline)) with
       | true -> fk_mk_app_value_short m self word h args n
-      | false -> fk_mk_app_value_long m self word h args n hv hn total
+      | false -> match total ≤ 7 with
+        | true -> fk_mk_app_value_joined m self word h args n hv (n + hn)
+        | false -> fk_mk_app_value_long m self word h args n hv hn total
   )
 
 // V FK::mk_app_value(V h, const V* as, u32 n)  (fast_eval.cpp:379)
