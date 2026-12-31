@@ -28,13 +28,14 @@ let env.package.level_h.(
   names_ent,
 )
 let env.package.machine.(
-  decline, div64, escape, ld32, ld64, ldb, memcmp, memcpy, memmove, memset, ram, st32, st64, stack_alloc,
-  stack_enter, stack_leave, stack_release, stack_top, stb, strlen, text_into, xfree, xmalloc, xrealloc,
+  decline, div64, escape, ld32, ld64, ldb, made, memcmp, memcpy, memmove, memset, ram, st32, st64,
+  stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb, strlen, text_into, xfree,
+  xmalloc, xrealloc,
 )
 let env.package.reader_2.(find_name_num, find_name_str)
 let env.package.store_h.(name_kind, name_len)
 let env.core.bool.(bool, decide_bool, false, true)
-let env.core.effect.(diverge, fail, state)
+let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(i32, u32, u64)
 
@@ -322,7 +323,7 @@ let {pub} names_append_index_after : mut ram -> u64 -> u32 -> u64 -> u32 / alloc
   | m self n idx -> (
     let top := stack_top m;
     let buf := stack_alloc m 32;
-    text_into m buf 32 0 "_${idx}";
+    text_into m buf 32 0 (made (with attempt ("_${idx}")));
     let r := names_append_after m self n buf;
     stack_release m top;
     r

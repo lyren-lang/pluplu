@@ -20,21 +20,22 @@ let env.package.lay_base_h.(
   map64_sizeof, map64_t, map64slot_sizeof, vec_cap, vec_sizeof,
 )
 let env.package.machine.(
-  bug, declined, escape, ld32, ld64, ld8, ldb, memset, pool_bytes_of, ram, ram_new, st32, st64, st8,
-  stack_alloc, stack_release, stack_top, xfree, xmalloc, xrealloc,
+  escape, failure_text, ld32, ld64, ld8, ldb, made, memset, pool_bytes_of, ram, ram_new, st32, st64,
+  st8, stack_alloc, stack_release, stack_top, xfree, xmalloc, xrealloc,
 )
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
-let env.core.io.(println)
+let env.std.io.(println)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u8, u32, u64)
 let env.core.result.(err, ok)
 let env.core.text.(str)
 
-let env.std.host.(exit, failure, success)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
 
-let line : str -> u64 -> () / log :=
-  | name v -> println "${name} ${v}"
+let line : str -> u64 -> () / log, alloc, fail escape :=
+  | name v -> println (made (with attempt ("${name} ${v}")))
 
 let b01 : bool -> u64 :=
   | true -> 1
@@ -557,19 +558,13 @@ let group : mut ram -> u32 -> () / alloc, state, diverge, log, fail escape :=
   | m 6 -> map64_test m
   | m _ -> pool_test m
 
-let run : mut ram -> u32 -> u32 / alloc, state, diverge, log :=
+let run : mut ram -> u32 -> u32 / io, alloc, state, diverge, log :=
   | m which -> match with attempt (group m which) with
     | ok _ -> 0
-    | err (bug s) -> (
-      println "FAILED group ${which}: ${s}";
-      1
-    )
-    | err (declined s) -> (
-      println "FAILED group ${which}: declined: ${s}";
-      1
-    )
-    | err _ -> (
-      println "FAILED group ${which}";
+    | err e -> (
+      println "FAILED";
+      println (failure_text e);
+      let _ := write_error (vec.view m.e);
       1
     )
 

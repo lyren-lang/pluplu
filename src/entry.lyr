@@ -5,7 +5,8 @@ let env.package.fast_info.(fast_info_init)
 let env.package.fast_tc.(fast_tc_init)
 let env.package.implicit.(implicit_init)
 let env.package.machine.(
-  bug, cstr, declined, escape, file_load, i32_of_u32, ld64, ld8, quit, ram, ram_new, st64, xmalloc,
+  bug, bug_number, bug_what, cstr, escape, file_load, i32_of_u32, is_bug_at, ld64, ld8, made, no_memory,
+  quit, ram, ram_new, say, st64, xmalloc,
 )
 let env.package.main.(main_init, main_option, plu_main)
 let env.package.options.(read_environment)
@@ -52,7 +53,7 @@ let copy_args : mut ram -> u64 -> u32 -> u32 -> () / io, alloc, state, diverge, 
   | m argv i n -> match i < n with
     | false -> ()
     | true -> match argument i with
-      | none -> fail (bug "missing argument")
+      | none -> fail (bug m "missing argument")
       | some a -> (
         let p := cstr m (string.view a);
         st64 m (argv + (u64 i + 1) * 8) p;
@@ -89,10 +90,18 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, d
       | none -> ()
       | some path -> match with attempt (fs.read_into path m.t) with
         | ok (ok _) -> file_load m
-        | ok (err _) -> fail (declined "cannot read ${path}")
-        | err _ -> fail (declined "out of memory"));
+        | ok (err _) -> (
+          say m (made (with attempt ("declined: cannot read ${path}\n")));
+          fail (quit 2)
+        )
+        | err _ -> fail no_memory);
     let argc := i32_of_u32 (n + 1);
     plu_main m argc argv
+  )
+
+let report : str -> () / io :=
+  | s -> (
+    let _ := write_error (str.bytes s);
   )
 
 let status : u32 -> exit :=
@@ -114,17 +123,19 @@ let execute : mut ram -> exit / clock, io, process, fs.read, alloc, state, diver
       | ok 2 -> failure 2
       | ok 3 -> failure 3
       | ok _ -> failure 134
-      | err (quit code) -> status code
-      | err (declined s) -> (
-        let msg := "declined: ${s}\n";
-        let _ := write_error (str.bytes (string.view msg));
+      | err e when e = no_memory -> (
+        report "declined: out of memory\n";
         failure 2
       )
-      | err (bug s) -> (
-        let msg := "internal error: ${s}\n";
-        let _ := write_error (str.bytes (string.view msg));
+      | err e when is_bug_at e -> (
+        report "internal error: ";
+        report (string.view (bug_what e));
+        (match with attempt (" ${bug_number e}\n") with
+          | ok s -> report (string.view s)
+          | err _ -> report "\n");
         failure 134
       )
+      | err e when e < 0x2000000000000000 -> status (u32 (e & 0xff))
       | err _ -> failure 134
   )
 

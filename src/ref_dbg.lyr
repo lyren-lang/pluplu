@@ -12,14 +12,15 @@ let env.package.lay_store_h.(
 )
 let env.package.level_h.(levels_base, levels_offset, names_ent)
 let env.package.machine.(
-  escape, ld32, ld64, out, out_bytes, ram, say, say_cstr, stack_alloc, stack_release, stack_top, stderr_,
+  escape, ld32, ld64, made, out, out_bytes, ram, say, say_cstr, stack_alloc, stack_release, stack_top,
+  stderr_,
 )
 let env.package.ref_h.(rstore_const_lvls, rstore_lbr, rstore_nat_is_small, rstore_nat_small)
 let env.package.ref_term.(rstore_get_app_args)
 let env.package.store_h.(name_kind, name_len)
 let env.core.bool.(decide_bool, false, true)
 let env.core.text.(string)
-let env.core.effect.(diverge, fail, state)
+let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(i32, u32, u64)
 
@@ -50,7 +51,7 @@ let put_name_parts : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, d
       (match decide_bool (kind = nk_num) with
         | true -> (
           let num := ld64 m (en + nameent_num);
-          out m f "${num}"
+          out m f (made (with attempt ("${num}")))
         )
         | false -> (
           let chars := ld64 m (en + nameent_str);
@@ -89,10 +90,10 @@ let {pub} put_level : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge
         let eb := vec_at m (lv + levels_v) lent_sizeof b;
         let bkind := ld32 m (eb + lent_kind);
         match decide_bool (bkind = l_zero) with
-          | true -> out m f "${k}"
+          | true -> out m f (made (with attempt ("${k}")))
           | false -> (
             put_level m s b f;
-            out m f "+${k}"
+            out m f (made (with attempt ("+${k}")))
           )
       )
       | 2 -> (   // L_MAX
@@ -161,7 +162,7 @@ let {pub} put : mut ram -> u64 -> u32 -> u64 -> i32 -> () / alloc, state, diverg
       let xc := ld32 m (x + node_c);
       let tg := w & 15;
       match tg with
-        | 0 -> out m f "#${xa}"   // T_BVAR
+        | 0 -> out m f (made (with attempt ("#${xa}")))   // T_BVAR
         | 1 -> (   // T_SORT
           out m f "Sort ";
           put_level m s xa f
@@ -206,14 +207,14 @@ let {pub} put : mut ram -> u64 -> u32 -> u64 -> i32 -> () / alloc, state, diverg
           put m s xc f (depth + 1);
           out m f ").";
           put_name m s xa f;
-          out m f ".${xb}"
+          out m f (made (with attempt (".${xb}")))
         )
         | 8 -> (   // T_NAT
           let small := rstore_nat_is_small m s e;
           match small with
             | true -> (
               let v := rstore_nat_small m s e;
-              out m f "${v}"
+              out m f (made (with attempt ("${v}")))
             )
             | false -> out m f "<bignat>"
         )
@@ -225,7 +226,7 @@ let {pub} put : mut ram -> u64 -> u32 -> u64 -> i32 -> () / alloc, state, diverg
           out m f ")"
         )
         | 12 -> (   // T_FVAR
-          out m f "@${xa}:";
+          out m f (made (with attempt ("@${xa}:")));
           let fv := vec_at m (s + rstore_fvars) fvardecl_sizeof xa;
           let info := ld32 m (fv + fvardecl_name_info);
           put_name m s (info & 0x3FFFFFFF) f
@@ -250,7 +251,7 @@ let {pub} dbg_term : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge,
   | m s label e -> (
     let bvars := rstore_lbr m s e;
     say_cstr m label;
-    say m " [${e}, lbr ${bvars}]: ";
+    say m (made (with attempt (" [${e}, lbr ${bvars}]: ")));
     put m s e stderr_ 0;
     say m "\n"
   )

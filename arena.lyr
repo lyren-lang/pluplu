@@ -1,5 +1,6 @@
 let env.core.(
-  effect.(diverge, log),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc, ref),
   num.(u8, u32, u64),
@@ -18,16 +19,16 @@ let arg : u32 -> string -> string / io :=
     | some value -> value
     | none -> fallback
 
-let checker : ref string -> ref string -> command :=
+let checker : ref string -> ref string -> command / alloc, fail oom :=
   | bin path -> tool "timeout" |> with_argument "60" |> with_argument bin
     |> with_argument "-j" |> with_argument "1" |> with_argument path
 
-let status : command -> u8 / process, async :=
+let status : command -> u8 / process, async, alloc, fail oom :=
   | cmd -> match process.run (cmd |> with_input "" |> with_output_to "/dev/null") with
     | ok n -> n
     | err _ -> 255
 
-let record : string -> u8 -> u8 -> u64 -> u64 -> u32 / log, alloc, fs.write :=
+let record : string -> u8 -> u8 -> u64 -> u64 -> u32 / log, alloc, fs.write, fail oom :=
   | path want got first second -> (
     let row := "${path}\t${want}\t${got}\t${first}\t${second}\n";
     match fs.append_text "build/verdicts.tsv" row with
@@ -37,7 +38,7 @@ let record : string -> u8 -> u8 -> u64 -> u64 -> u32 / log, alloc, fs.write :=
         | _ -> (println "DIFFERENT ${path} reference=${want} port=${got}"; 1)
   )
 
-let verdict : string -> u32 / async, process, log, alloc, io, clock, fs.write :=
+let verdict : string -> u32 / async, process, log, alloc, io, clock, fs.write, fail oom :=
   | path -> (
     let start := now ();
     let want := status (checker (arg 1 ".vendor/pluplu/pluplu") path);
@@ -47,7 +48,7 @@ let verdict : string -> u32 / async, process, log, alloc, io, clock, fs.write :=
     record path want got (mid - start) (stop - mid)
   )
 
-let cases : str -> u32 -> u32 -> u8 / async, process, log, alloc, io, clock, fs.write, diverge :=
+let cases : str -> u32 -> u32 -> u8 / async, process, log, alloc, io, clock, fs.write, diverge, fail oom :=
   | pending count bad -> match text.cut "\n" pending with
     | some (path, rest) -> (
       let mismatch := verdict "${path}";
@@ -83,7 +84,12 @@ let arena :=
           | err _ -> 2)
         | _ -> 2
 
-let main :=
+let run_main :=
   | () -> match arena () with
     | 0 -> success
     | n -> failure n
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

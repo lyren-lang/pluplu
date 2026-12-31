@@ -3,7 +3,9 @@
 //   bvar a (or args[a]) lives at m.fk_frame[top - 1 - a].
 // Pushing a binder onto a pre-reserved slot writes m.fk_frame[top] and advances top -> top + 1.
 let env.package.const_fast_h.(open_)
-let env.package.machine.(ctz64, declined, escape, g_escape, ld64, leave, lit, memset, ram, st32)
+let env.package.machine.(
+  ctz64, escape, g_escape, ld64, leave, lit, memset, no_memory, ram, st32,
+)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -21,7 +23,7 @@ let grow_frame_zeros : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail 
       let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       match vec.append tile[0..16] xs with
         | ok _ -> grow_frame_zeros xs want
-        | err _ -> fail (declined "out of memory")
+        | err _ -> fail no_memory
     )
 
 let fkf_fail_too_many : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -213,7 +215,7 @@ let copy_u32_vec : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, d
   | src i dst when i < vec.len src -> (
     match vec.push src[i] dst with
       | ok _ -> copy_u32_vec src (i + 1) dst
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
   | _ _ _ -> ()
 

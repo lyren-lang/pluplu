@@ -1,5 +1,7 @@
 let env.package.globals.(gv_g_both, gv_g_fast, gv_g_general_only, gv_g_trace)
-let env.package.machine.(escape, ld64, ldb, ram, ram_new)
+let env.package.machine.(
+  escape, ld64, ldb, made, ram, ram_new,
+)
 let env.package.options.(
   env_cap, env_chunk, env_cold, env_evc, env_feed, env_force_cold, env_large, env_look, env_parts, env_pb,
   env_piece, env_pool, env_search, env_share, env_skip_names, env_steps, env_values, read_environment,
@@ -23,7 +25,7 @@ let numbers : mut ram -> u64 -> u64 -> u64 -> () / io, log, alloc, state, diverg
     let n := ld64 m p;
     let v := ld64 m (p + i * 8);
     let x := v & mask;
-    println "${x}";
+    println (made (with attempt ("${x}")));
     match i < n with
       | true -> numbers m p mask (i + 1)
       | false -> ()
@@ -32,7 +34,7 @@ let numbers : mut ram -> u64 -> u64 -> u64 -> () / io, log, alloc, state, diverg
 let number : mut ram -> u64 -> () / io, log, alloc, state, diverge, fail escape :=
   | m p -> (
     let v := setting_or m p 42;
-    println "${v}"
+    println (made (with attempt ("${v}")))
   )
 
 let test_options : mut ram -> () / io, log, process, alloc, state, diverge, fail escape :=

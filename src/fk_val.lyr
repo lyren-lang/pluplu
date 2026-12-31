@@ -8,7 +8,9 @@
 //   +6 val_a      +7 val_b (rest[0])
 //   +8,+9 info (u64 for V_CONST) or rest[1], rest[2], ...
 let env.package.const_fast_h.(open_, ph, v_app, v_const, v_ph, v_pi, v_pilam, vsub_shift)
-let env.package.machine.(ctz64, declined, escape, ld64, ram, st32, st64)
+let env.package.machine.(
+  bug_at, ctz64, escape, ld64, no_memory, ram, st32, st64,
+)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -24,7 +26,7 @@ let fk_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
       let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       match vec.append tile[0..16] xs with
         | ok _ -> fk_zero_grow xs want
-        | err _ -> fail (declined "out of memory")
+        | err _ -> fail no_memory
     )
 
 let {pub} val_init_tiers : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -47,7 +49,7 @@ let copy_vec_u32 : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, d
   | src i dst when i < vec.len src -> (
     match vec.push src[i] dst with
       | ok _ -> copy_vec_u32 src (i + 1) dst
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
   | _ _ _ -> ()
 
@@ -55,7 +57,7 @@ let copy_vec_u64 : ref (vec u64) -> u32 -> mut (vec u64) -> () / alloc, state, d
   | src i dst when i < vec.len src -> (
     match vec.push src[i] dst with
       | ok _ -> copy_vec_u64 src (i + 1) dst
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
   | _ _ _ -> ()
 
@@ -246,7 +248,7 @@ let write_three : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> () / alloc
         xs[b + 10] := u32 (q2 & 0xffffffff);
         xs[b + 11] := u32 (q2 >> 32);
       )
-      | _ -> fail (declined "invalid three-word value")
+      | _ -> fail (bug_at 2 3)
   )
 
 let {pub} val_write_3 : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=

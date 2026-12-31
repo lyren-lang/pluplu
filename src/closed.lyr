@@ -49,7 +49,7 @@ let env.package.lay_wk_h.(
   wellknown_nat_succ, wellknown_nat_xor, wellknown_nat_zero,
 )
 let env.package.machine.(
-  clz64, declined, div32, escape, i32_of_u32, ld32, ld64, ld8, ldb, mod32, popcount64, ram, st64,
+  clz64, div32, escape, i32_of_u32, ld32, ld64, ld8, ldb, mod32, no_memory, popcount64, ram,
   stack_alloc, stack_release, stack_top, try_begin, try_end, unknown,
 )
 let env.package.prelude_h.(prelude_op)
@@ -104,12 +104,12 @@ let cmach := (
 let cm_push32 : mut (vec u32) -> u32 -> () / alloc, state, fail escape :=
   | xs v -> match vec.push v xs with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory")
+    | err _ -> fail no_memory
 
 let cm_push64 : mut (vec u64) -> u64 -> () / alloc, state, fail escape :=
   | xs v -> match vec.push v xs with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory")
+    | err _ -> fail no_memory
 
 let cm_zero_256 : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
   | _ 0 -> ()
@@ -120,7 +120,7 @@ let cm_zero_256 : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escap
     ];
     match vec.append z[0..32] xs with
       | ok _ -> cm_zero_256 xs (k - 1)
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
 
 let cm_wk_get : mut cmach -> u32 -> u32 :=
@@ -1418,7 +1418,7 @@ let fk_closed_bool_pass : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> i32 / al
       let mark := try_begin m;
       let code := match with attempt (fk_closed_bool_body m cm v expected) with
         | ok r -> r
-        | err unknown -> (match cm.flags & 128 with
+        | err e when e = unknown -> (match cm.flags & 128 with
           | 0 -> (match cm.flags & 32 with | 0 -> i32 0 - 2 | _ -> i32 0 - 3)
           | _ -> i32 0 - 1)
         | err e -> (

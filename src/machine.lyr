@@ -23,28 +23,90 @@ let env.package.lay_base.(pool_kept, pool_room, pool_size_of, pool_sizeof, pool_
 let env.core.arith.(div, mod)
 let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
+let env.core.failure.(oom)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, i32, i64, u8, u16, u32, u64, u128)
 let env.core.option.(none, some)
-let env.core.result.(err, ok)
+let env.core.result.(err, ok, result)
 let env.core.text.(str, string)
 let env.std.(num.u64, vec)
 
 // Why a computation was left: the exceptions of C++, leave(), and the ends of
 // the process. One type for all of them, so that a place which catches one
 // kind can pass the others on:  | err e -> fail e
-let {pub} escape := (
-  | quit u32            // _exit(code): main writes what waits for stdout and stderr and ends with this status
-  | declined string     // the machine itself has no room: main prints "declined: <text>", status 2
-  | left (u64, u64)     // leave(way, why): the attempt that waits (what attempt_begin gave), and why (a C string)
-  | rejected u64        // throw KernelError{msg}: msg (a C string)
-  | need_names          // throw NeedNames{}
-  | out_of_fuel         // throw OutOfFuel{}
-  | parse_error         // throw ParseError()
-  | unknown             // throw Unknown{}
-  | bug string          // CHECK failed, or the port went wrong: "internal error: <text>", status 134
-)
+//
+// Every call that can fail hands this back beside its result, so it is a single
+// word: the kind in the four high bits, and what belongs to it below. A text is
+// written to stderr where it arises, and only the status goes on.
+let {pub} escape := u64
+
+let way_bits : u64 := 0xfffffffffffffff
+
+// _exit(code): main writes what waits for stdout and stderr and ends with this status
+let {pub} quit : u32 -> escape :=
+  | code -> (0x1000000000000000 | u64 code)
+
+// leave(way, why): the attempt that waits (what attempt_begin gave). left_why m gives why (a C string).
+let {pub} left : u64 -> escape :=
+  | way -> (0x2000000000000000 | way)
+
+// throw KernelError{msg}: msg (a C string)
+let {pub} rejected : u64 -> escape :=
+  | msg -> (0x3000000000000000 | msg)
+
+let {pub} is_rejected : escape -> bool :=
+  | e -> decide_bool (e >> 60 = 3)
+
+let {pub} rejected_msg : escape -> u64 :=
+  | e -> e & way_bits
+
+let {pub} need_names : escape := 0x4000000000000000    // throw NeedNames{}
+let {pub} out_of_fuel : escape := 0x5000000000000000   // throw OutOfFuel{}
+let {pub} parse_error : escape := 0x6000000000000000   // throw ParseError()
+let {pub} unknown : escape := 0x7000000000000000       // throw Unknown{}
+let {pub} no_memory : escape := 0x8000000000000000     // the machine itself has no room, status 2
+
+// The port went wrong where nothing can be written: what (bug_what) and at which number, status 134.
+let {pub} bug_at : u64 -> u64 -> escape :=
+  | what at -> (0x9000000000000000 | (what << 56) | (at & 0xffffffffffffff))
+
+let {pub} is_bug_at : escape -> bool :=
+  | e -> decide_bool (e >> 60 = 9)
+
+let {pub} bug_number : escape -> u64 :=
+  | e -> e & 0xffffffffffffff
+
+let {pub} bug_what : escape -> string :=
+  | e -> match (e >> 56) & 15 with
+    | 0 -> "load at"
+    | 1 -> "store at"
+    | 2 -> "word"
+    | 3 -> "page"
+    | 4 -> "copy at"
+    | 5 -> "limbs at"
+    | 6 -> "division by zero"
+    | _ -> "sign"
+
+// What an escape tells by itself, for the programs that test the machine.
+let {pub} failure_text : escape -> string :=
+  | e when is_bug_at e -> bug_what e
+  | e when e = no_memory -> "out of memory"
+  | _ -> "left"
+
+// CHECK failed, or the port went wrong: "internal error: <text>", status 134
+let {pub} bug : mut ram -> string -> escape / alloc, state, diverge, fail escape :=
+  | m text -> (
+    say m "internal error: ";
+    say m text;
+    say m "\n";
+    quit 134
+  )
+
+// A text with numbers in it, for a caller that leaves by escape: made (with attempt "${n}")
+let {pub} made : result string oom -> string / fail escape :=
+  | ok s -> s
+  | err _ -> fail no_memory
 
 // Validated recursor lookups. Only immutable declaration metadata lives
 // here. In particular this never holds a Val or a pointer into a Tier.
@@ -112,6 +174,12 @@ let lit_table : u64 := 0x700          // where the table of lit is, and how many
 let lit_slots : u64 := 8192
 // thread_local Escape* g_escape  (base.cpp:12): the attempt that decline() leaves to, 0 if none
 let {pub} g_escape : u64 := 0x710
+// why the last leave was, a C string
+let g_why : u64 := 0x718
+
+let {pub} left_why : mut ram -> u64 / fail escape :=
+  | m -> ld64 m g_why
+
 // thread_local char g_decline_msg[160]  (base.cpp:13)
 let {pub} g_decline_msg : u64 := 0x720
 let stack_block : u64 := 65536
@@ -138,7 +206,7 @@ let zeros32 : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
 let grown : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> match zeros64 8192 m.w with
     | true -> ()
-    | false -> fail (declined "out of memory")
+    | false -> fail no_memory
 
 // Gives out the addresses up to `to`.
 let set_brk : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -148,10 +216,10 @@ let set_brk : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
       | false -> ()
       | true -> match zeros32 (pages - vec.len m.pt) m.pt with
         | true -> ()
-        | false -> fail (declined "out of memory");
+        | false -> fail no_memory;
     m.brk := to;
   )
-  | _ _ -> fail (declined "out of memory")
+  | _ _ -> fail no_memory
 
 let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
   | () -> (
@@ -215,7 +283,7 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
 // to 64 KiB of addresses gives them a page of their own.
 let put_page : mut ram -> u32 -> u32 -> () / state, fail escape :=
   | m vp page when vp < vec.len m.pt -> (m.pt[vp] := page;)
-  | _ vp _ -> fail (bug "page ${vp}")
+  | _ vp _ -> fail (bug_at 3 (u64 vp))
 
 let {pub} map_get : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m vp -> (
@@ -231,13 +299,13 @@ let {pub} map_get : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :
   )
 
 let fail_load : u64 -> escape :=
-  | a -> bug "load at ${a}"
+  | a -> bug_at 0 (u64 a)
 
 let fail_store : u64 -> escape :=
-  | a -> bug "store at ${a}"
+  | a -> bug_at 1 (u64 a)
 
 let fail_word : u32 -> escape :=
-  | i -> bug "word ${i}"
+  | i -> bug_at 2 (u64 i)
 
 let fail_ld64 : u64 -> u64 / fail escape :=
   | a -> fail (fail_load a)
@@ -552,7 +620,7 @@ let copy_up_aligned : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge
         let bytes := u64 cnt << 3;
         copy_up_aligned m (d + bytes) (s + bytes) (n - bytes)
       )
-      | _ -> fail (bug "copy at ${d}")
+      | _ -> fail (bug_at 4 (u64 d))
   )
   | m d s n -> copy_up_bytes m d s n
 
@@ -611,7 +679,7 @@ let memset_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> () / alloc, state, di
         let bytes := u64 cnt << 3;
         memset_aligned m (d + bytes) x fill (n - bytes)
       )
-      | _ -> fail (bug "store at ${d}")
+      | _ -> fail (bug_at 1 (u64 d))
   )
   | m d x _ n -> memset_bytes m d x n
 
@@ -656,7 +724,7 @@ let memcmp_aligned : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape 
             memcmp_bytes m (a + skip) (b + skip) 8
           )
       )
-      | _ -> fail (bug "load at ${a}")
+      | _ -> fail (bug_at 0 (u64 a))
   )
   | m a b n -> memcmp_bytes m a b n
 
@@ -701,7 +769,7 @@ let mapped : mut ram -> u32 -> bool / fail escape :=
       | 0 -> false
       | _ -> true
   )
-  | _ vp -> fail (bug "page ${vp}")
+  | _ vp -> fail (bug_at 3 (u64 vp))
 
 let unmap : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   | m vp when vp < vec.len m.pt -> (
@@ -712,10 +780,10 @@ let unmap : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
         put_page m vp 0;
         match vec.push page m.spare with
           | ok _ -> ()
-          | err _ -> fail (declined "out of memory")
+          | err _ -> fail no_memory
       )
   )
-  | _ vp -> fail (bug "page ${vp}")
+  | _ vp -> fail (bug_at 3 (u64 vp))
 
 let wipe : mut ram -> u32 -> u32 -> () / state, diverge, fail escape :=
   | m i n -> fill_words m.w i (i + n) 0
@@ -756,7 +824,7 @@ let {pub} heap_malloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail esca
       | true -> (
         let q := m.brk + 16;
         match (q + class_bytes c) < 0x800000000 with
-          | false -> fail (declined "out of memory")
+          | false -> fail no_memory
           | true -> (
             set_brk m (q + class_bytes c);
             st64 m (q - 16) c;
@@ -764,7 +832,7 @@ let {pub} heap_malloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail esca
           )
       )
   )
-  | _ _ -> fail (declined "out of memory")
+  | _ _ -> fail no_memory
 
 // free(p); p may be null.
 let {pub} heap_free : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1012,7 +1080,7 @@ let strlen_aligned : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
           | true -> strlen_aligned m (p + adv) (n + adv)
           | false -> strlen_from m (p + adv) (n + adv)
       )
-      | _ -> fail (bug "load at ${p}")
+      | _ -> fail (bug_at 0 (u64 p))
   )
 
 let {pub} strlen : mut ram -> u64 -> u64 / diverge, fail escape :=
@@ -1099,7 +1167,7 @@ let memchr_aligned : mut ram -> u64 -> u8 -> u64 -> u64 -> u64 / diverge, fail e
           | true -> memchr_aligned m (p + adv) c pat (n - adv)
           | false -> memchr_bytes m (p + adv) c 8
       )
-      | _ -> fail (bug "load at ${p}")
+      | _ -> fail (bug_at 0 (u64 p))
   )
   | m p c _ n -> memchr_bytes m p c n
 
@@ -1131,37 +1199,37 @@ let {pub} strchr : mut ram -> u64 -> u8 -> u64 / diverge, fail escape :=
 // (With a literal divisor write div a 10, mod a 10.)
 let {pub} div64 : u64 -> u64 -> u64 / fail escape :=
   | a b when 0 < b -> div a b
-  | _ _ -> fail (bug "division by zero")
+  | _ _ -> fail (bug_at 6 0)
 
 let {pub} mod64 : u64 -> u64 -> u64 / fail escape :=
   | a b when 0 < b -> mod a b
-  | _ _ -> fail (bug "division by zero")
+  | _ _ -> fail (bug_at 6 0)
 
 let {pub} div32 : u32 -> u32 -> u32 / fail escape :=
   | a b when 0 < b -> div a b
-  | _ _ -> fail (bug "division by zero")
+  | _ _ -> fail (bug_at 6 0)
 
 let {pub} mod32 : u32 -> u32 -> u32 / fail escape :=
   | a b when 0 < b -> mod a b
-  | _ _ -> fail (bug "division by zero")
+  | _ _ -> fail (bug_at 6 0)
 
 // A cast between signed and unsigned of the same width keeps the bits, as in C++:
 // (u32)x is u32_of_i32 x, (int)x is i32_of_u32 x, (u64)x is u64_of_i64 x, (i64)x is i64_of_u64 x.
 let small_u32 : i32 -> u32 / fail escape :=
   | x when 0 ≤ x -> u32 x
-  | _ -> fail (bug "sign")
+  | _ -> fail (bug_at 7 0)
 
 let small_i32 : u32 -> i32 / fail escape :=
   | x when x < 0x80000000 -> i32 x
-  | _ -> fail (bug "sign")
+  | _ -> fail (bug_at 7 0)
 
 let small_u64 : i64 -> u64 / fail escape :=
   | x when 0 ≤ x -> u64 x
-  | _ -> fail (bug "sign")
+  | _ -> fail (bug_at 7 0)
 
 let small_i64 : u64 -> i64 / fail escape :=
   | x when x < 0x8000000000000000 -> i64 x
-  | _ -> fail (bug "sign")
+  | _ -> fail (bug_at 7 0)
 
 let {pub} u32_of_i32 : i32 -> u32 / fail escape :=
   | x when 0 ≤ x -> u32 x
@@ -1219,7 +1287,7 @@ let {pub} file_load : mut ram -> () / alloc, state, diverge, fail escape :=
     ];
     match vec.append pad[0..64] m.t with
       | ok _ -> ()
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
 
 let {pub} file_size : mut ram -> u64 :=
@@ -1327,18 +1395,18 @@ let {pub} stderr_ : u64 := 2
 let out_byte : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m 1 c -> (match vec.push c m.o with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory"))
+    | err _ -> fail no_memory)
   | m _ c -> (match vec.push c m.e with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory"))
+    | err _ -> fail no_memory)
 
 let {pub} out : mut ram -> u64 -> string -> () / alloc, state, diverge, fail escape :=
   | m 1 s -> (match vec.append (str.bytes (string.view s)) m.o with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory"))
+    | err _ -> fail no_memory)
   | m _ s -> (match vec.append (str.bytes (string.view s)) m.e with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory"))
+    | err _ -> fail no_memory)
 
 // The n bytes at p.
 let {pub} out_bytes : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1479,7 +1547,7 @@ let lit_find : mut ram -> u64 -> str -> u64 -> u64 -> u64 / alloc, state, diverg
         let count := ld64 m (lit_table + 8);
         (match (count << 1) < lit_slots with
           | true -> ()
-          | false -> fail (bug "too many string literals"));
+          | false -> fail (bug m "too many string literals"));
         st64 m (lit_table + 8) (count + 1);
         let p := xmalloc m (u64 (str.len s) + 1);
         lit_from m p (str.bytes s) 0;
@@ -1570,7 +1638,8 @@ let {pub} decline_cstr : mut ram -> u64 -> string -> escape / alloc, state, dive
       | _ -> (
         text_into m g_decline_msg 160 p rest;
         let why := lit m "declined";
-        left (way, why)
+        st64 m g_why why;
+        left way
       )
   )
 
@@ -1579,14 +1648,17 @@ let {pub} decline_cstr : mut ram -> u64 -> string -> escape / alloc, state, dive
 // or FK::run_out.  let way := ld64 m g_escape;  let e := leave m way why;  fail e
 let {pub} leave : mut ram -> u64 -> u64 -> escape / alloc, state, diverge, fail escape :=
   | m 0 why -> decline_cstr m why ""
-  | _ way why -> left (way, why)
+  | m way why -> (
+    st64 m g_why why;
+    left way
+  )
 
 // const char* why = attempt(way, [&] { BODY });   (base.h:44)
 //
 //   let here := attempt_begin m (the address of the variable `way`);
 //   let why := match with attempt (BODY) with
 //     | ok _ -> 0
-//     | err (left (w, why)) when w = here -> why
+//     | err e when e = left here -> left_why m
 //     | err e -> fail e;
 //   attempt_end m here;
 //
@@ -1620,7 +1692,7 @@ let {pub} attempt_end : mut ram -> u64 -> () / alloc, state, diverge, fail escap
 //   let mark := try_begin m;
 //   let msg := match with attempt (BODY) with
 //     | ok _ -> 0
-//     | err (rejected msg) -> msg
+//     | err e when is_rejected e -> rejected_msg e
 //     | err e -> fail e;
 //   try_end m mark;
 //

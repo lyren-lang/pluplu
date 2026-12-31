@@ -2,7 +2,7 @@
 let env.package.const_vec_h.(vec_at_once)
 let env.package.lay_vec_h.(vechalf_q, veckey_hi, veckey_lo)
 let env.package.machine.(
-  bug, ctz64, escape, ld32, ld64, ld64u, map_get, memcpy, memset, popcount64, ram, st32,
+  bug_at, ctz64, escape, ld32, ld64, ld64u, map_get, memcpy, memset, popcount64, ram, st32,
 )
 let env.core.arith.(mod)
 let env.core.array.(vec)
@@ -194,7 +194,7 @@ let {pub} vec_hash_words : mut ram -> u32 -> u64 -> u32 -> u32 / alloc, state, d
               | false -> h1;
             u32 (h >> 32)
           )
-          | _ -> fail (bug "word ${qi}")
+          | _ -> fail (bug_at 2 (u64 qi))
       )
       | _ -> (
         let q0 := ld64 m q;
@@ -214,7 +214,7 @@ let read4_w : ref (vec u64) -> u32 -> (u64, u64, u64, u64) / fail escape :=
     match true with
       | _ when (i < vec.len w) ∧ (i1 < vec.len w) ∧ (i2 < vec.len w) ∧ (i3 < vec.len w) ->
         (w[i], w[i1], w[i2], w[i3])
-      | _ -> fail (bug "word ${i}")
+      | _ -> fail (bug_at 2 (u64 i))
   )
 
 // bool vec::same_words(void* r, const u64* q, u32 k)  (vec.h:214)
@@ -298,7 +298,7 @@ let zero4_w : mut (vec u64) -> u32 -> () / state, fail escape :=
       | _ when (i < vec.len w) ∧ (i1 < vec.len w) ∧ (i2 < vec.len w) ∧ (i3 < vec.len w) -> (
         w[i] := 0; w[i1] := 0; w[i2] := 0; w[i3] := 0;
       )
-      | _ -> fail (bug "word ${i}")
+      | _ -> fail (bug_at 2 (u64 i))
   )
 
 let write_xy_w : mut (vec u64) -> u32 -> u64 -> () / state, fail escape :=
@@ -308,7 +308,7 @@ let write_xy_w : mut (vec u64) -> u32 -> u64 -> () / state, fail escape :=
       | _ when (i < vec.len w) ∧ (i1 < vec.len w) ∧ (i2 < vec.len w) ∧ (i3 < vec.len w) -> (
         w[i] := 0; w[i1] := 0; w[i2] := xy; w[i3] := 0;
       )
-      | _ -> fail (bug "word ${i}")
+      | _ -> fail (bug_at 2 (u64 i))
   )
 
 // vec::Key vec::far_key(u64 m, const u32* src, u32 x, u32 y)  (vec.h:390)
@@ -482,7 +482,7 @@ let {pub} vec_which : mut ram -> u64 -> u8 -> u64 / alloc, state, diverge, fail 
             let b1 := (f1 * 0x0102040810204080) >> 56;
             b0 | (b1 << 8)
           )
-          | _ -> fail (bug "word ${i0}")
+          | _ -> fail (bug_at 2 (u64 i0))
       )
       | _ -> (
         let x0 := ld64u m p ^ pat;

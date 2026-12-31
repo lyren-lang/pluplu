@@ -57,8 +57,8 @@ let env.package.lay_wk_h.(wellknown_nat_zero)
 let env.package.level.(levels_normalize)
 let env.package.level_h.(levels_ctor, names_ctor)
 let env.package.machine.(
-  escape, ld32, ld64, ld8, ldb, lit, memcpy, memset, ram, st32, st64, stack_alloc, stack_release,
-  stack_top,
+  escape, ld32, ld64, ld8, ldb, lit, made, memcpy, memset, ram, st32, st64, stack_alloc, stack_release,
+  stack_top, unknown,
 )
 let env.package.probe_h.(probebudget_ctor)
 let env.package.reader_1.(newest)

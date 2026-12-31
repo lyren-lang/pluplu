@@ -93,9 +93,9 @@ let env.package.level.(
 )
 let env.package.level_h.(levels_instantiate, levels_param)
 let env.package.machine.(
-  bug, clz64, ctz64, div32, div64, escape, g_escape, ld32, ld64, ld8, ldb, leave, lit, memcmp, memcpy,
-  memset, out_f64, popcount64, ram, say, st32, st64, st8, stack_alloc, stack_enter, stack_leave,
-  stack_release, stack_top, stb, stderr_, xfree, xmalloc,
+  bug, clz64, ctz64, div32, div64, escape, g_escape, ld32, ld64, ld8, ldb, leave, lit, made, memcmp,
+  memcpy, memset, out_f64, popcount64, ram, say, st32, st64, stack_alloc, stack_enter, stack_leave,
+  stack_release, stack_top, stb, stderr_, unknown, xfree, xmalloc,
 )
 let env.package.options.(env_cap, env_evc, env_pb, env_steps, env_values, setting_or)
 let env.package.prelude_h.(prelude_op)
@@ -109,7 +109,7 @@ let env.core.array.(vec)
 let env.std.(vec)
 let env.core.arith.(div, mod)
 let env.core.bool.(bool, decide_bool, false, true)
-let env.core.effect.(diverge, fail, state)
+let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(f64, u8, u32, u64)
 
@@ -156,7 +156,7 @@ let {pub} faststats_print : mut ram -> u64 -> () / alloc, state, diverge, fail e
     let open_resets := ld64 m (self + faststats_open_resets);
     let units := ld64 m (self + faststats_units);
     let steps := ld64 m (self + faststats_steps);
-    say m "  ${resets} sessions, ${open_resets} of open values; ";
+    say m (made (with attempt ("  ${resets} sessions, ${open_resets} of open values; ")));
     out_f64 m stderr_ (faststats_print_millions (units * 8)) 0;
     say m " MB of values; ";
     out_f64 m stderr_ (faststats_print_millions steps) 2;
@@ -172,7 +172,7 @@ let {pub} faststats_print : mut ram -> u64 -> () / alloc, state, diverge, fail e
     out_f64 m stderr_ (faststats_print_millions probes_out) 2;
     say m "M ran out after ";
     out_f64 m stderr_ (faststats_print_millions probe_lost) 2;
-    say m "M steps; ${thrown} thrown, ${waited} steps put off\n"
+    say m (made (with attempt ("M steps; ${thrown} thrown, ${waited} steps put off\n")))
   )
 
 // void HTab::init(u32 cap_pow2)  (fast_eval.cpp:28)
@@ -1671,7 +1671,7 @@ let fk_lvl_param : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, di
       | false -> (
         let w := lit m "undeclared universe parameter";
         fast_fail m w;
-        fail (bug "fast_eval.cpp:575: unreachable")
+        fail (bug m "fast_eval.cpp:575: unreachable")
       )
       | true -> (
         let names_ := ld64 m (s + fksub_names);

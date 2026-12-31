@@ -62,8 +62,8 @@ let env.package.lay_wk_h.(
 let env.package.level.(levels_mk_imax, levels_normalizes_to_zero, levels_undef_param)
 let env.package.level_h.(levels_succ)
 let env.package.machine.(
-  bug, decline, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcmp, mod64, ram, rejected, st32,
-  st64, stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
+  bug, decline, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcmp, mod64, ram, rejected,
+  st32, st64, stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
 )
 let env.package.order.(rep_of)
 let env.package.prelude_h.(prelude_op)
@@ -996,7 +996,7 @@ let rk_infer_type_core_switch : mut ram -> u64 -> u32 -> bool -> u32 / clock, al
       | 5 -> rk_infer_pi m self e infer_only         // T_PI
       | 3 -> rk_infer_app m self e infer_only        // T_APP
       | 6 -> rk_infer_let m self e infer_only        // T_LET
-      | _ -> fail (bug "ref_tc.cpp:364: bound variable in infer")
+      | _ -> fail (bug m "ref_tc.cpp:364: bound variable in infer")
   )
 
 // E RK::infer_type_core(E e, bool infer_only)  (ref_tc.cpp:343)
@@ -2524,7 +2524,7 @@ let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> bool -> bool -> bool -> 
             let r := rk_whnf_core_cached m self i cheap_rec cheap_proj false;
             rk_whnf_core_cached_keep m self k r cheap_rec cheap_proj update_cache
           )
-          | _ -> fail (bug "ref_tc.cpp:920: whnf_core")
+          | _ -> fail (bug m "ref_tc.cpp:920: whnf_core")
       )
       | _ -> ld32 m hit
   )
@@ -3285,7 +3285,7 @@ let rk_reduce_nat_value : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, st
             bn_shr m ar v1 k
           )
       )
-      | _ -> fail (bug "ref_tc.cpp:1179: nat op")
+      | _ -> fail (bug m "ref_tc.cpp:1179: nat op")
   )
 
 // case POW

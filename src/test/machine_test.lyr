@@ -1,11 +1,11 @@
 // Runs the machine through its operations; prints one line per group.
 let env.package.const_closed.(big)
 let env.package.machine.(
-  attempt_begin, attempt_end, bug, cstr, decline, escape, g_decline_msg, g_escape, ld16, ld32, ld32u, ld64,
-  ld64u, ld8, ldb, leave, left, lit, memcmp, memcpy, memmove, memset, out, out_f64, out_hex16, quit, ram,
-  ram_new, rejected, say, say_bytes, say_cstr, st16, st32, st64, st8, stack_alloc, stack_enter, stack_leave,
-  stack_release, stack_top, stb, strlen, text_into, try_begin, try_end, xfree, xmalloc, xrealloc, xsize,
-  zero_pages,
+  attempt_begin, attempt_end, bug, cstr, decline, escape, failure_text, g_decline_msg, g_escape,
+  is_bug_at, is_rejected, ld16, ld32, ld32u, ld64, ld64u, ld8, ldb, leave, left, left_why, lit, made,
+  memcmp, memcpy, memmove, memset, out, out_f64, out_hex16, quit, ram, ram_new, rejected, rejected_msg,
+  say, say_bytes, say_cstr, st16, st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release,
+  stack_top, stb, strlen, text_into, try_begin, try_end, xfree, xmalloc, xrealloc, xsize, zero_pages,
 )
 let env.core.array.(slice)
 let env.core.arith.(div)
@@ -18,22 +18,22 @@ let env.core.text.(str, string)
 let env.std.(host.(exit, failure, success, write_error), vec)
 let env.std.io.(println)
 
-let check : bool -> str -> () / fail escape :=
+let check : bool -> str -> () / log, alloc, state, diverge, fail escape :=
   | true _ -> ()
-  | false what -> fail (bug "test: ${what}")
+  | false what -> (println (made (with attempt ("test: ${what}"))); fail (quit 1))
 
-let same : u64 -> u64 -> str -> () / fail escape :=
+let same : u64 -> u64 -> str -> () / log, alloc, state, diverge, fail escape :=
   | a b _ when a = b -> ()
-  | a b what -> fail (bug "test: ${what}: ${a} is not ${b}")
+  | a b what -> (println (made (with attempt ("test: ${what}: ${a} is not ${b}"))); fail (quit 1))
 
 // 0: negative, 1: zero, 2: positive
-let sign : i32 -> u32 -> str -> () / fail escape :=
+let sign : i32 -> u32 -> str -> () / log, alloc, state, diverge, fail escape :=
   | x 0 _ when x < 0 -> ()
   | 0 1 _ -> ()
   | x 2 _ when 0 < x -> ()
-  | _ _ what -> fail (bug "test: ${what}")
+  | _ _ what -> (println (made (with attempt ("test: ${what}"))); fail (quit 1))
 
-let widths : mut ram -> () / alloc, state, diverge, fail escape :=
+let widths : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     let p := xmalloc m 64;
     st64 m p 0x1122334455667788;
@@ -53,7 +53,7 @@ let widths : mut ram -> () / alloc, state, diverge, fail escape :=
     xfree m p
   )
 
-let moves : mut ram -> () / alloc, state, diverge, fail escape :=
+let moves : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     let p := xmalloc m 256;
     memset m p 0x5a 100;
@@ -76,7 +76,7 @@ let moves : mut ram -> () / alloc, state, diverge, fail escape :=
     xfree m p
   )
 
-let sizes : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+let sizes : mut ram -> u64 -> () / log, alloc, state, diverge, fail escape :=
   | m n when n < 5000 -> (
     let p := xmalloc m n;
     check (n ≤ xsize m p) "block holds the request";
@@ -90,7 +90,7 @@ let sizes : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   )
   | _ _ -> ()
 
-let heap : mut ram -> () / alloc, state, diverge, fail escape :=
+let heap : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     sizes m 0;
     let a := xmalloc m 100;
@@ -123,7 +123,7 @@ let heap : mut ram -> () / alloc, state, diverge, fail escape :=
     xfree m big
   )
 
-let nest : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let nest : mut ram -> u32 -> u64 / log, alloc, state, diverge, fail escape :=
   | _ 0 -> 0
   | m n -> (
     let top := stack_top m;
@@ -137,7 +137,7 @@ let nest : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
     below + x + y
   )
 
-let stack : mut ram -> () / alloc, state, diverge, fail escape :=
+let stack : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     let top := stack_top m;
     same (u64 (nest m 200)) 40200 "nested frames";
@@ -153,7 +153,7 @@ let stack : mut ram -> () / alloc, state, diverge, fail escape :=
     same (u64 (m.depth)) 0 "depth"
   )
 
-let wild : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let wild : mut ram -> u64 -> u64 / log, alloc, state, diverge, fail escape :=
   | m a -> ld64 m a
 
 // what waits for stderr is this text; nothing waits afterwards
@@ -166,18 +166,18 @@ let waits_from : mut ram -> slice u8 -> u32 -> bool / diverge :=
   )
   | m want i -> decide_bool (i = slice.len want) ∧ decide_bool (i = vec.len m.e)
 
-let waits : mut ram -> str -> str -> () / alloc, state, diverge, fail escape :=
+let waits : mut ram -> str -> str -> () / log, alloc, state, diverge, fail escape :=
   | m want what -> (
     let same_ := waits_from m (str.bytes want) 0;
     let had := vec.len m.e;
     vec.truncate 0 m.e;
     match same_ with
       | true -> ()
-      | false -> fail (bug "test: ${what}: ${had} bytes waited, not ${want}")
+      | false -> fail (bug m (made (with attempt ("test: ${what}: ${had} bytes waited, not ${want}"))))
   )
 
 // leave(g_escape, why) three calls down, with something on the scratch stack
-let deep : mut ram -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+let deep : mut ram -> u32 -> u64 -> () / log, alloc, state, diverge, fail escape :=
   | m 0 why -> (
     let way := ld64 m g_escape;
     let e := leave m way why;
@@ -191,13 +191,13 @@ let deep : mut ram -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
     stack_leave m
   )
 
-let declines : mut ram -> () / alloc, state, diverge, fail escape :=
+let declines : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     let e := decline m "array too large";
     fail e
   )
 
-let rejects : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+let rejects : mut ram -> u32 -> () / log, alloc, state, diverge, fail escape :=
   | _ 0 -> ()
   | m n -> (
     stack_enter m;
@@ -205,21 +205,21 @@ let rejects : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
     fail (rejected msg)
   )
 
-let texts : mut ram -> () / alloc, state, diverge, fail escape :=
+let texts : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     let a := lit m "Nat.succ";
     let b := lit m "Nat.zero";
     let c := lit m "Nat.succ";
     same a c "the same literal is the same address";
     (match decide_bool (a = b) with
-      | true -> fail (bug "test: another literal is another address")
+      | true -> fail (bug m "test: another literal is another address")
       | false -> ());
     same (strlen m b) 8 "strlen of a literal";
     same (u64 (ld8 m (b + 4))) 122 "bytes of a literal";
     let none := lit m "";
     same (u64 (ld8 m none)) 0 "the empty literal";
     let seven := strlen m a - 1;
-    say m "record ${seven}: ";
+    say m (made (with attempt ("record ${seven}: ")));
     say_cstr m a;
     say_bytes m b 3;
     out m 2 " ";
@@ -243,19 +243,19 @@ let texts : mut ram -> () / alloc, state, diverge, fail escape :=
     same (strlen m buf) 2 "text_into without a string"
   )
 
-let ways : mut ram -> () / alloc, state, diverge, fail escape :=
+let ways : mut ram -> () / log, alloc, state, diverge, fail escape :=
   | m -> (
     let top := stack_top m;
     // nobody waits: decline ends the process
     (match with attempt (declines m) with
-      | err (quit 2) -> ()
-      | _ -> fail (bug "test: decline where nobody waits"));
+      | err e when e = quit 2 -> ()
+      | _ -> fail (bug m "test: decline where nobody waits"));
     waits m "declined: array too large\n" "the text of a decline";
     // an attempt waits
     let here := attempt_begin m g_escape;
     let why := match with attempt (declines m) with
       | ok _ -> 0
-      | err (left (w, why)) when w = here -> why
+      | err e when e = left here -> left_why m
       | err e -> fail e;
     attempt_end m here;
     same why (lit m "declined") "decline leaves to the attempt";
@@ -268,7 +268,7 @@ let ways : mut ram -> () / alloc, state, diverge, fail escape :=
     let here2 := attempt_begin m g_escape;
     let why2 := match with attempt (deep m 3 because) with
       | ok _ -> 0
-      | err (left (w, why)) when w = here2 -> why
+      | err e when e = left here2 -> left_why m
       | err e -> fail e;
     attempt_end m here2;
     same why2 because "leave gives why";
@@ -278,7 +278,7 @@ let ways : mut ram -> () / alloc, state, diverge, fail escape :=
     let outer := attempt_begin m g_escape;
     let why3 := match with attempt (inner_passes m because) with
       | ok _ -> 0
-      | err (left (w, why)) when w = outer -> why
+      | err e when e = left outer -> left_why m
       | err e -> fail e;
     attempt_end m outer;
     same why3 because "the outer attempt gets it";
@@ -287,7 +287,7 @@ let ways : mut ram -> () / alloc, state, diverge, fail escape :=
     let mark := try_begin m;
     let msg := match with attempt (rejects m 1) with
       | ok _ -> 0
-      | err (rejected msg) -> msg
+      | err e when is_rejected e -> rejected_msg e
       | err e -> fail e;
     try_end m mark;
     same msg (lit m "type expected") "KernelError";
@@ -296,20 +296,20 @@ let ways : mut ram -> () / alloc, state, diverge, fail escape :=
   )
 
 // an attempt for another way: it lets a leave for g_escape pass
-let inner_passes : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+let inner_passes : mut ram -> u64 -> () / log, alloc, state, diverge, fail escape :=
   | m because -> (
     let other := stack_alloc m 8;
     st64 m other 0;
     let here := attempt_begin m other;
     let why := match with attempt (deep m 2 because) with
       | ok _ -> 0
-      | err (left (w, why)) when w = here -> why
+      | err e when e = left here -> left_why m
       | err e -> fail e;
     attempt_end m here;
     same why 0 "not reached"
   )
 
-let group : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+let group : mut ram -> u32 -> () / log, alloc, state, diverge, fail escape :=
   | m 0 -> widths m
   | m 1 -> moves m
   | m 2 -> heap m
@@ -317,18 +317,16 @@ let group : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   | m 5 -> ways m
   | m _ -> stack m
 
-let run : mut ram -> str -> u32 -> u32 / alloc, state, diverge, log :=
+let run : mut ram -> str -> u32 -> u32 / io, alloc, state, diverge, log :=
   | m name which -> match with attempt (group m which) with
     | ok _ -> (
-      println "ok ${name}";
+      println "ok"; println name;
       0
     )
-    | err (bug s) -> (
-      println "FAILED ${name}: ${s}";
-      1
-    )
-    | err _ -> (
-      println "FAILED ${name}";
+    | err e -> (
+      println "FAILED";
+      println (failure_text e);
+      let _ := write_error (vec.view m.e);
       1
     )
 
@@ -336,15 +334,15 @@ let all : mut ram -> exit / alloc, io, state, diverge, log :=
   | m -> (
     let failed := run m "widths" 0 + run m "moves" 1 + run m "heap" 2 + run m "stack" 3 + run m "texts" 4 + run m "ways" 5;
     (match with attempt (wild m 0) with
-      | err (bug s) -> println "ok null: ${s}"
+      | err e when is_bug_at e -> (println "ok null"; println (failure_text e))
       | _ -> println "FAILED null");
     (match with attempt (wild m 8) with
-      | err (bug s) -> println "ok low: ${s}"
+      | err e when is_bug_at e -> (println "ok low"; println (failure_text e))
       | _ -> println "FAILED low");
     (match with attempt (wild m 0x7ffffffff8) with
-      | err (bug s) -> println "ok far: ${s}"
+      | err e when is_bug_at e -> (println "ok far"; println (failure_text e))
       | _ -> println "FAILED far");
-    println "pages ${div (vec.len m.w) 8192}";
+    println "pages";
     match failed with
       | 0 -> success
       | _ -> failure 1

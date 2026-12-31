@@ -56,9 +56,9 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   bug, ctz64, decline, div64, escape, file_copy_into, file_eq_bytes, file_ld64u, file_ld8, file_memchr,
-  file_size, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcmp, memcpy, memset, mod64, out, parse_error, ram,
-  st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strchr, strlen, u32_of_i32, xfree, xmalloc,
-  xrealloc,
+  file_size, i32_of_u32, ld32, ld64, ld8, ldb, lit, made, memcmp, memcpy, memset, mod64, out,
+  parse_error, ram, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strchr, strlen,
+  u32_of_i32, xfree, xmalloc, xrealloc,
 )
 let env.package.options.(env_chunk, env_feed, setting_or)
 let env.package.reader_1.(
@@ -1643,7 +1643,7 @@ let {pub} add_wellknown_names : mut ram -> () / alloc, state, diverge, fail esca
 let {pub} run_parallel : mut ram -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   // A template that takes a callback: it is not called, its caller writes out f(0)
   // (port guide, sections 4 and 6). The lambdas are all in read_export.
-  | _ _ _ -> fail (bug "reader.cpp:2870: run_parallel is not called; its caller writes out f(0)")
+  | m _ _ -> fail (bug m "reader.cpp:2870: run_parallel is not called; its caller writes out f(0)")
 
 // bool name_stands(u32 id)  (reader.cpp:2884)
 let {pub} name_stands : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
@@ -2044,7 +2044,7 @@ let settle_row_parts : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc,
       )
       | 7 -> settle_row_part m stack c    // T_PROJ
       | 11 -> settle_row_part m stack a   // T_MDATA
-      | _ -> fail (bug "reader.cpp:3013: a row whose attributes cannot be settled")
+      | _ -> fail (bug m "reader.cpp:3013: a row whose attributes cannot be settled")
   )
 
 // finish_other<true>(id, w, n.a, n.b, get_field(n.c)): the instance with LATE = true,

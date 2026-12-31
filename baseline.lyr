@@ -1,6 +1,7 @@
 // Prepare only the test data. The reference executable stays external.
 let env.core.(
-  effect.(diverge, log),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc),
   num.(u32),
@@ -15,7 +16,7 @@ let env.std.host.(argument, command, exit, failure, success, tool, with_argument
 let archive : string := ".vendor/tests.tar.gz"
 let digest : string := "cf0e79fb44b393882e3ba081507b7b36990bd8e5404add3723e56f8037860887"
 
-let prepare : u32 -> command / alloc :=
+let prepare : u32 -> command / alloc, fail oom :=
   | 0 -> tool "curl" |> with_argument "-fsSL"
       |> with_argument "https://arena.lean-lang.org/lean-arena-tests.tar.gz"
       |> with_argument "-o" |> with_argument archive
@@ -30,7 +31,7 @@ let threads : u32 -> string :=
   | n when n < 9 -> "4"
   | _ -> "8"
 
-let measure : u32 -> command / io, alloc :=
+let measure : u32 -> command / io, alloc, fail oom :=
   | n -> (
     let bin := match argument 0 with
       | some path -> path
@@ -41,17 +42,17 @@ let measure : u32 -> command / io, alloc :=
       |> with_argument "-j" |> with_argument j |> with_argument ".vendor/arena/good/init-prelude.ndjson"
   )
 
-let step : u32 -> command / io, alloc :=
+let step : u32 -> command / io, alloc, fail oom :=
   | n when n < 3 -> prepare n
   | n -> measure (n - 3)
 
-let run : u32 -> exit / process, async, io, log, alloc, diverge :=
+let run : u32 -> exit / process, async, io, log, alloc, diverge, fail oom :=
   | 15 -> success
   | n -> (match process.run (step n) with
     | ok 0 -> run (n + 1)
     | _ -> (println "baseline failed at step ${n}"; failure 1))
 
-let main :=
+let run_main :=
   | () -> match fs.create_dir_all ".vendor/arena" with
     | err _ -> failure 2
     | ok _ -> match fs.create_dir_all "build" with
@@ -59,3 +60,8 @@ let main :=
       | ok _ -> match fs.metadata archive with
         | ok _ -> run 1
         | err _ -> run 0
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

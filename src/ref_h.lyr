@@ -29,8 +29,8 @@ let env.package.lay_store_h.(
 )
 let env.package.level_h.(levels_ctor, levels_dtor, names_ctor, names_dtor)
 let env.package.machine.(
-  bug, escape, ld32, ld64, ldb, memcpy, out_of_fuel, ram, st32, st64, stack_alloc, stack_release, stack_top,
-  stb,
+  bug, escape, ld32, ld64, ldb, memcpy, out_of_fuel, ram, st32, st64, stack_alloc, stack_release,
+  stack_top, stb,
 )
 let env.package.ref_tc_1.(rk_ensure_sort_core, rk_infer_type_core, rk_whnf_core_cached)
 let env.package.ref_term.(rstore_import, rstore_instantiate_core, rstore_mk_binder, rstore_rebuild)
@@ -635,5 +635,5 @@ let {pub} rk_ensure_type : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, d
 
 // bool RK::nat_arg(E, const BN**)  (ref.h:356)
 let {pub} rk_nat_arg : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | _ _ _ _ -> fail (bug "ref.h:356: RK::nat_arg is declared but not defined")
+  | m _ _ _ -> fail (bug m "ref.h:356: RK::nat_arg is declared but not defined")
 

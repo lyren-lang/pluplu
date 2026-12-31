@@ -5,7 +5,9 @@
 //   +2..+7 : id[0..11] packed 2 per u64 (id[2j] | (u64 id[2j+1] << 32))
 let env.package.const_fast_h.(id_bits, id_mask, nearline_places)
 let env.package.fk_val.(val_is_1, val_is_2, val_is_value_native)
-let env.package.machine.(ctz64, declined, escape, ram)
+let env.package.machine.(
+  ctz64, escape, no_memory, ram,
+)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -21,7 +23,7 @@ let grow_u32_zeros : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail es
       let tile : array u32 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       match vec.append tile[0..16] xs with
         | ok _ -> grow_u32_zeros xs want
-        | err _ -> fail (declined "out of memory")
+        | err _ -> fail no_memory
     )
 
 let grow_u64_zeros : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -31,7 +33,7 @@ let grow_u64_zeros : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail es
       let tile : array u64 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       match vec.append tile[0..16] xs with
         | ok _ -> grow_u64_zeros xs want
-        | err _ -> fail (declined "out of memory")
+        | err _ -> fail no_memory
     )
 
 let zero_u32_loop : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=
@@ -52,7 +54,7 @@ let copy_u32_loop : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, 
   | src i dst when i < vec.len src -> (
     match vec.push src[i] dst with
       | ok _ -> copy_u32_loop src (i + 1) dst
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
   | _ _ _ -> ()
 

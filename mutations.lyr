@@ -1,5 +1,6 @@
 let env.core.(
-  effect.(diverge, log),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc, ref),
   num.(u8, u32),
@@ -20,14 +21,14 @@ let arg : u32 -> string -> string / io :=
 
 let header : string := "{\"meta\":{\"exporter\":{\"name\":\"lean4export\",\"version\":\"3.2.0\"},\"format\":{\"version\":\"3.2.0\"},\"lean\":{\"version\":\"4.38.0-rc1\",\"githash\":\"0000000000000000000000000000000000000000\"}}}\n{\"in\":1,\"str\":{\"pre\":0,\"str\":\"example\"}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n{\"ie\":1,\"sort\":0}\n"
 
-let decl : u32 -> u32 -> string / alloc :=
+let decl : u32 -> u32 -> string / alloc, fail oom :=
   | value ty -> "{\"def\":{\"all\":[1],\"levelParams\":[],\"name\":1,\"safety\":\"safe\",\"hints\":\"opaque\",\"type\":${ty},\"value\":${value}}}\n"
 
-let shared : u32 -> string -> string / alloc, diverge :=
+let shared : u32 -> string -> string / alloc, diverge, fail oom :=
   | 50 rows -> "${rows}${decl 49 0}"
   | i rows -> shared (i + 1) "${rows}{\"ie\":${i},\"app\":{\"fn\":${i - 1},\"arg\":${i - 1}}}\n"
 
-let body : u32 -> string / alloc, diverge :=
+let body : u32 -> string / alloc, diverge, fail oom :=
   | i when i < 2 -> "{\"ie\":2,\"letE\":{\"name\":0,\"nondep\":false,\"type\":0,\"value\":${1 - i},\"body\":1}}\n${decl 2 0}"
   | i when i < 4 -> "{\"ie\":2,\"lam\":{\"name\":0,\"binderInfo\":\"default\",\"type\":0,\"body\":1}}\n{\"ie\":3,\"app\":{\"fn\":2,\"arg\":${3 - i}}}\n${decl 3 0}"
   | i when i < 6 -> "{\"ie\":2,\"bvar\":${i - 4}}\n{\"ie\":3,\"forallE\":{\"name\":0,\"binderInfo\":\"default\",\"type\":0,\"body\":0}}\n{\"ie\":4,\"lam\":{\"name\":0,\"binderInfo\":\"default\",\"type\":0,\"body\":2}}\n${decl 4 3}"
@@ -53,7 +54,7 @@ let mode_name : u32 -> string :=
   | 2 -> "--dual"
   | _ -> "--both"
 
-let modes : u32 -> string -> u8 -> u32 -> u32 / alloc, async, process, log, io, diverge :=
+let modes : u32 -> string -> u8 -> u32 -> u32 / alloc, async, process, log, io, diverge, fail oom :=
   | 5 _ _ bad -> bad
   | 4 _ 2 bad -> bad
   | mode path want bad -> (
@@ -68,7 +69,7 @@ let modes : u32 -> string -> u8 -> u32 -> u32 / alloc, async, process, log, io, 
       )
   )
 
-let suite : u32 -> u32 -> exit / alloc, async, process, log, io, diverge, fs.write :=
+let suite : u32 -> u32 -> exit / alloc, async, process, log, io, diverge, fs.write, fail oom :=
   | 13 bad -> (
     println "13 mutations and controls, ${bad} failed checks";
     match bad with
@@ -82,7 +83,7 @@ let suite : u32 -> u32 -> exit / alloc, async, process, log, io, diverge, fs.wri
       | err _ -> failure 2
   )
 
-let main :=
+let run_main :=
   | () -> match fs.create_dir_all "build" with
     | err _ -> failure 2
     | ok _ -> suite 0 0
@@ -96,13 +97,13 @@ let target : u32 -> u8 / io :=
       | 2 -> 1
       | n -> n
 
-let setting : u32 -> command -> command :=
+let setting : u32 -> command -> command / alloc, fail oom :=
   | 0 cmd -> cmd |> with_variable "PLU_FAST" "0" |> with_variable "PLU_BOTH" "0"
   | 1 cmd -> cmd |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "0"
   | 2 cmd -> cmd |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "0" |> with_variable "PLU_READER" "general"
   | _ cmd -> cmd |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "1"
 
-let invoke : u32 -> ref string -> command / io :=
+let invoke : u32 -> ref string -> command / io, alloc, fail oom :=
   | 4 path -> tool "timeout" |> with_argument "3" |> with_argument (arg 1 ".vendor/pluplu/pluplu")
       |> with_argument "-j" |> with_argument "1" |> with_argument path
   | mode path -> (match arg 2 "current" with
@@ -110,3 +111,8 @@ let invoke : u32 -> ref string -> command / io :=
         |> with_argument path |> with_argument (mode_name mode)
     | _ -> tool "timeout" |> with_argument "3" |> with_argument (arg 0 "./build/pluplu")
         |> with_argument "-j" |> with_argument "1" |> with_argument path |> setting mode)
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

@@ -1,6 +1,8 @@
 // Read the host environment once before starting the single CLI invocation.
 let env.package.globals.(gv_g_both, gv_g_fast, gv_g_general_only, gv_g_trace, gv_want_large_pages_off)
-let env.package.machine.(cstr, escape, ld64, ld8, ram, st64, stack_release, stack_top, stb)
+let env.package.machine.(
+  cstr, escape, ld64, ld8, ram, st64, stack_release, stack_top, stb,
+)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)

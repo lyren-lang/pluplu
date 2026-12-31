@@ -75,8 +75,8 @@ let env.package.lay_wk_h.(
   wellknown_string, wellknown_string_oflist, wellknown_uint8, wellknown_uint8_ofnat,
 )
 let env.package.machine.(
-  div64, escape, i32_of_u32, ld16, ld32, ld64, ld8, ldb, lit, memset, mod64, ram, rec_info, st16, st32, st64,
-  stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
+  div64, escape, i32_of_u32, ld16, ld32, ld64, ld8, ldb, lit, mod64, ram, rec_info, st16, st32, st64,
+  stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb, unknown,
 )
 let env.package.prelude_h.(prelude_list_arity, prelude_list_op, prelude_op)
 let env.package.store_h.(node_tag, row_get_a, row_get_b, row_get_c, row_get_w, row_get_wa, row_get_wab, row_get_wabc)

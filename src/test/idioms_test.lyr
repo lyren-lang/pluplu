@@ -1,7 +1,7 @@
 // The idioms of notes/port-guide.md, each one run.
 let env.package.const_closed.(big)
 let env.package.machine.(
-  bswap32, bswap64, clz32, clz64, ctz32, ctz64, escape, i32_of_u32, i64_of_u64, ld32, lit, memchr,
+  bswap32, bswap64, clz32, clz64, ctz32, ctz64, escape, i32_of_u32, i64_of_u64, ld32, lit, made, memchr,
   popcount64, ram, ram_new, st32, stack_alloc, stack_release, stack_top, strchr, strcmp, strncmp,
   u32_of_i32, u64_of_i64,
 )
@@ -112,7 +112,7 @@ let run : mut ram -> u32 / alloc, state, diverge, log, fail escape :=
     let b := both m a;
     let k1 := kind m 1;
     let k2 := kind m (0 - 5);
-    println "${s1} ${s2} ${at} ${no} ${lo} ${hi} ${b} ${k1} ${k2}";
+    println (made (with attempt ("${s1} ${s2} ${at} ${no} ${lo} ${hi} ${b} ${k1} ${k2}")));
     let abc := lit m "abc";
     let abd := lit m "abd";
     let c1 := strcmp m abc abd;
@@ -121,15 +121,15 @@ let run : mut ram -> u32 / alloc, state, diverge, log, fail escape :=
     let at_c := memchr m abc 99 3;
     let at_b := strchr m abc 98;
     let no_z := strchr m abc 122;
-    println "${c1} ${c2} ${c3} ${at_c - abc} ${at_b - abc} ${no_z}";
-    println "${ctz64 0x100} ${clz64 1} ${popcount64 0xff00ff} ${ctz32 8} ${clz32 1}";
-    println "${bswap32 0x11223344} ${bswap64 0x1122334455667788}";
+    println (made (with attempt ("${c1} ${c2} ${c3} ${at_c - abc} ${at_b - abc} ${no_z}")));
+    println (made (with attempt ("${ctz64 0x100} ${clz64 1} ${popcount64 0xff00ff} ${ctz32 8} ${clz32 1}")));
+    println (made (with attempt ("${bswap32 0x11223344} ${bswap64 0x1122334455667788}")));
     let minus := 0 - 5;
     let u := u32_of_i32 minus;
     let back := i32_of_u32 u;
     let big := u64_of_i64 (0 - 1);
     let small := i64_of_u64 0xFFFFFFFFFFFFFFFE;
-    println "${u} ${back} ${u32_of_i32 7} ${i32_of_u32 0x7fffffff} ${big} ${small} ${i64_of_u64 9}";
+    println (made (with attempt ("${u} ${back} ${u32_of_i32 7} ${i32_of_u32 0x7fffffff} ${big} ${small} ${i64_of_u64 9}")));
     stack_release m top;
     0
   )

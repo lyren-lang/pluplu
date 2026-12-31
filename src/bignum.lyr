@@ -6,8 +6,8 @@ let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum.(powten_d, powten_n, powten_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)
 let env.package.machine.(
-  bug, clz64, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, memcpy, memmove, memset, ram, st32,
-  st64, st8, stack_alloc, stack_release, stack_top, xfree, xmalloc,
+  bug, bug_at, clz64, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, memcpy, memmove, memset,
+  ram, st32, st64, st8, stack_alloc, stack_release, stack_top, xfree, xmalloc,
 )
 let env.core.arith.(div, mod)
 let env.core.array.(vec)
@@ -157,7 +157,7 @@ let bn_pages3 : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) / al
         let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
         (rp + rwi, ap + awi, bp + bwi, cnt)
       )
-      | _ -> fail (bug "bn3 at ${r}")
+      | _ -> fail (bug_at 5 (u64 r))
   )
 
 // Resolve one page chunk for (r, a) of length n: returns (ri, ai, cnt)
@@ -180,7 +180,7 @@ let bn_pages2 : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, state, 
         let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
         (rp + rwi, ap + awi, cnt)
       )
-      | _ -> fail (bug "bn2 at ${r}")
+      | _ -> fail (bug_at 5 (u64 r))
   )
 
 // Resolve one page chunk for (a) of length n: returns (ai, cnt)
@@ -196,7 +196,7 @@ let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fai
         let cnt := u32 ((match n < arem with | true -> n | false -> arem) & 0xffffffff);
         (ap + awi, cnt)
       )
-      | _ -> fail (bug "bn1 at ${a}")
+      | _ -> fail (bug_at 5 (u64 a))
   )
 
 let bn_add_n_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 / state, diverge :=
@@ -1270,7 +1270,7 @@ let {pub} dec_simple : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diver
 // a level or an index of pows as an unsigned number; it is never negative here
 let bignum_index : i32 -> u32 / fail escape :=
   | x when 0 ≤ x -> u32 x
-  | _ -> fail (bug "bignum.cpp:443: negative level")
+  | _ -> fail (bug_at 7 443)
 
 // the `if (ln)` block of dec_split; gives n. out_ is out.
 let dec_split_add : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
@@ -1565,7 +1565,7 @@ let {pub} bn_pred : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail e
     let an := ld32 m (a + bn_n);
     (match 0 < an with
       | true -> ()
-      | false -> fail (bug "bignum.cpp:568: a->n > 0"));
+      | false -> fail (bug m "bignum.cpp:568: a->n > 0"));
     let r := bn_new m ar (u64 an);
     let _ := sub_1 m (r + bn_d) (a + bn_d) (u64 an) 1;
     bn_trim m r;

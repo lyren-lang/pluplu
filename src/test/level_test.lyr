@@ -12,7 +12,9 @@ let env.package.level.(
   levels_norm_lt, levels_normalize, levels_subst, levels_undef_param, names_num, names_priv, names_reset,
 )
 let env.package.level_h.(levels_add_offset, levels_instantiate, levels_param, levels_succ, names_str_2)
-let env.package.machine.(bug, cstr, declined, escape, ld32, memset, ram, ram_new, st32, st64, xmalloc)
+let env.package.machine.(
+  cstr, escape, failure_text, ld32, made, memset, ram, ram_new, st32, st64, xmalloc,
+)
 let env.core.text.(string)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
@@ -20,7 +22,8 @@ let env.core.io.(println)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
-let env.std.host.(exit, failure, success)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
 
 let bit_of : bool -> u32 :=
   | true -> 1
@@ -39,7 +42,7 @@ let compare_pairs : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, di
         let lt := bit_of (levels_norm_lt m l a 0 b 0);
         let mx := levels_mk_max m l a b;
         let im := levels_mk_imax m l a b;
-        println "pair ${i} ${j} ${e} ${g} ${lt} ${mx} ${im}";
+        println (made (with attempt ("pair ${i} ${j} ${e} ${g} ${lt} ${mx} ${im}")));
         compare_pairs m l s i (j + 1)
       )
 
@@ -49,7 +52,7 @@ let normals : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, log, f
     | true -> (
       let a := ld32 m (s + i * 4);
       let n := levels_normalize m l a;
-      println "normalize ${i} ${n}";
+      println (made (with attempt ("normalize ${i} ${n}")));
       normals m l s (i + 1)
     )
 
@@ -115,7 +118,7 @@ let levels_state : mut ram -> u64 -> string -> () / alloc, state, diverge, log, 
     let ch1 := digest_words m np 0 nn ch;
     let ch2 := digest_words m gp svp sn ch1;
     let b := digest_answers m (l + levels_answers) 256 ch2;
-    println "levels ${tag} ${vn} ${tn} ${gen} ${a} ${b}"
+    println (made (with attempt ("levels ${tag} ${vn} ${tn} ${gen} ${a} ${b}")))
   )
 
 let subst_rows : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, log, fail escape :=
@@ -124,7 +127,7 @@ let subst_rows : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> () 
     let a := levels_subst m l x;
     let b := levels_subst m l x;
     let c := levels_instantiate m l x ps vals n;
-    println "subst ${k} ${i} ${a} ${b} ${c}";
+    println (made (with attempt ("subst ${k} ${i} ${a} ${b} ${c}")));
     subst_rows m l s ps vals n k (i + 1)
   )
   | _ _ _ _ _ _ _ _ -> ()
@@ -134,7 +137,7 @@ let subst_late : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, log
     let x := ld32 m (s + 4 * (11 + i));
     let a := levels_add_offset m l x 7;
     let b := levels_subst m l a;
-    println "subst late ${i} ${a} ${b}";
+    println (made (with attempt ("subst late ${i} ${a} ${b}")));
     subst_late m l s (i + 1)
   )
   | _ _ _ _ -> ()
@@ -152,7 +155,7 @@ let undef_rows : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc
   | m l s ps n k i when i < 50 -> (
     let x := ld32 m (s + 4 * i);
     let a := levels_undef_param m l x ps n;
-    println "undef_param ${k} ${i} ${a}";
+    println (made (with attempt ("undef_param ${k} ${i} ${a}")));
     undef_rows m l s ps n k (i + 1)
   )
   | _ _ _ _ _ _ _ -> ()
@@ -241,19 +244,19 @@ let substitute : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
     levels_begin_subst m l ps vals 0;
     let h0 := subst_hash m l s 0 0;
     let gen0 := ld32 m (l + levels_gen);
-    println "gen 0 ${gen0} ${h0}";
+    println (made (with attempt ("gen 0 ${gen0} ${h0}")));
     levels_begin_subst m l ps vals 2;
     let h1 := subst_hash m l s 0 0;
     let gen1 := ld32 m (l + levels_gen);
-    println "gen 1 ${gen1} ${h1}";
+    println (made (with attempt ("gen 1 ${gen1} ${h1}")));
     levels_begin_subst m l ps vals 0;
     let h2 := subst_hash m l s 0 0;
     let gen2 := ld32 m (l + levels_gen);
-    println "gen 2 ${gen2} ${h2}";
+    println (made (with attempt ("gen 2 ${gen2} ${h2}")));
     levels_begin_subst m l ps vals 2;
     let h3 := subst_hash m l s 0 0;
     let gen3 := ld32 m (l + levels_gen);
-    println "gen 3 ${gen3} ${h3}";
+    println (made (with attempt ("gen 3 ${gen3} ${h3}")));
     levels_state m l "gen";
     undef_rows m l s ps 0 0 0;
     st32 m (ps + 0) n1;
@@ -298,17 +301,17 @@ let everything : mut ram -> () / alloc, state, diverge, log, fail escape :=
     let t5 := cstr m "u";
     let n5 := names_priv m nm t5;
     let w := levels_param m l n0;
-    println "param 0 ${n0} ${w}";
+    println (made (with attempt ("param 0 ${n0} ${w}")));
     let u := levels_param m l n1;
-    println "param 1 ${n1} ${u}";
+    println (made (with attempt ("param 1 ${n1} ${u}")));
     let v := levels_param m l n2;
-    println "param 2 ${n2} ${v}";
+    println (made (with attempt ("param 2 ${n2} ${v}")));
     let p3 := levels_param m l n3;
-    println "param 3 ${n3} ${p3}";
+    println (made (with attempt ("param 3 ${n3} ${p3}")));
     let p4 := levels_param m l n4;
-    println "param 4 ${n4} ${p4}";
+    println (made (with attempt ("param 4 ${n4} ${p4}")));
     let p5 := levels_param m l n5;
-    println "param 5 ${n5} ${p5}";
+    println (made (with attempt ("param 5 ${n5} ${p5}")));
     let z := ld32 m (l + levels_zero);
     let one := ld32 m (l + levels_one);
     let su := levels_succ m l u;
@@ -438,16 +441,10 @@ let everything : mut ram -> () / alloc, state, diverge, log, fail escape :=
 let run : mut ram -> exit / alloc, io, state, diverge, log :=
   | m -> match with attempt (everything m) with
     | ok _ -> success
-    | err (bug s) -> (
-      println "FAILED: ${s}";
-      failure 1
-    )
-    | err (declined s) -> (
-      println "FAILED: declined: ${s}";
-      failure 1
-    )
-    | err _ -> (
+    | err e -> (
       println "FAILED";
+      println (failure_text e);
+      let _ := write_error (vec.view m.e);
       failure 1
     )
 

@@ -208,7 +208,13 @@ say m "\n";
 
 ## 3. Ways out: exceptions, leave, decline, CHECK
 
-All of them are `fail` with a value of the one type `escape`:
+All of them are `fail` with a value of the one type `escape`. Since
+2026-12-31 it is one word (`let {pub} escape := u64`), its top four bits say
+which way out it is, and it carries no text: every call that can fail hands on
+the words of every variant, so a wide `escape` costs code and time everywhere.
+The message of `leave` stays in the machine and `left_why m` reads it. To look
+at one, use guards: `| err e when e = left here -> left_why m`,
+`| err e when is_rejected e -> rejected_msg e`, `| err e when e = parse_error -> …`.
 
 | C++ | Lyren |
 | --- | --- |
@@ -224,10 +230,10 @@ All of them are `fail` with a value of the one type `escape`:
 | `leave(way, why)` | `let e := leave m way why;` `fail e` (`way` is what the variable holds: `ld64 m g_escape`, `ld64 m (self + fk_run_out)`) |
 | `fast_fail(why)` | it is in the skeleton; inside it the line above with `g_escape` |
 | `_exit(code)`, `exit(code)` | `fail (quit code)` |
-| `CHECK(cond)` | `match cond with \| true -> () \| false -> fail (bug "ref_tc.cpp:123: cond")` (bind `cond` first if it has calls) |
+| `CHECK(cond)` | `match cond with \| true -> () \| false -> fail (bug m "ref_tc.cpp:123: cond")` (bind `cond` first if it has calls) |
 | `DCHECK(…)`, `assert(…)` | nothing |
 | `CHECK_STACK()` | `stack_enter m;` at the start of the function and `stack_leave m;` before **every** return of it |
-| `abort()` | `fail (bug "abort at file:line")` |
+| `abort()` | `fail (bug m "abort at file:line")` |
 
 `fail …` has any type, so it can stand where a value is wanted. A C++ function
 that never returns (`[[noreturn]]`) and is in the skeleton keeps the type the
@@ -240,8 +246,8 @@ A place that catches:
 let mark := try_begin m;
 let got := match with attempt (body_of_this m self x) with      // BODY is a private function
   | ok _ -> 0
-  | err (rejected msg) -> (… A; it has msg = e.msg …)
-  | err out_of_fuel -> (… B …)
+  | err e when is_rejected e -> (… A; rejected_msg e is e.msg …)
+  | err e when e = out_of_fuel -> (… B …)
   | err e -> fail e;                                           // every other kind goes on
 try_end m mark;
 
@@ -249,7 +255,7 @@ try_end m mark;
 let here := attempt_begin m g_escape;          // or (self + fk_run_out) for attempt(run_out, …)
 let why := match with attempt (body_of_this m self x) with
   | ok _ -> 0
-  | err (left (w, why)) when w = here -> why
+  | err e when e = left here -> left_why m
   | err e -> fail e;
 attempt_end m here;
 ```

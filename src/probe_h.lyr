@@ -5,7 +5,9 @@ let env.package.lay_probe_h.(
   probebudget_earn16, probebudget_inside, probebudget_limit, probebudget_lost, probebudget_short,
   probebudget_start, probebudget_steps0,
 )
-let env.package.machine.(escape, ld64, ram, st64)
+let env.package.machine.(
+  escape, ld64, ram, st64,
+)
 let env.core.arith.(div)
 let env.core.bool.(false, true)
 let env.core.effect.(diverge, fail, state)

@@ -22,9 +22,9 @@ let env.package.lay_store_h.(
   times_ready_at_first, times_room, times_rows, times_rows_large, times_there, times_when_read,
 )
 let env.package.machine.(
-  escape, i32_of_u32, i64_of_u64, ld32, ld64, ld8, ldb, lit, memset, out_f64, out_hex16, ram, say, say_cstr,
-  st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, stdout_, strcmp, strlen, tell,
-  u32_of_i32, xmalloc,
+  escape, i32_of_u32, i64_of_u64, ld32, ld64, ld8, ldb, lit, made, memset, out_f64, out_hex16, ram,
+  rejected, say, say_cstr, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_,
+  stdout_, strcmp, strlen, tell, u32_of_i32, xmalloc,
 )
 let env.package.prelude.(prelude_print_closure, prelude_print_pins)
 let env.package.reader_2.(find_name_path)
@@ -37,7 +37,7 @@ let env.std.(fs)
 let env.core.arith.(bits)
 let env.core.arith.(div)
 let env.core.bool.(bool, false, true)
-let env.core.effect.(diverge, fail, state)
+let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(f64, i32, u8, u32, u64)
 
@@ -133,7 +133,7 @@ let tell_caches_from : mut ram -> u64 -> bool -> u32 -> () / alloc, state, diver
           let level := (r0 >> 5) & 7;
           let kb := bytes >> 10;
           let shared := ((r0 >> 14) & 4095) + 1;
-          say m ", L${level} ${kb} KB for ${shared}";
+          say m (made (with attempt (", L${level} ${kb} KB for ${shared}")));
           tell_caches_from m r amd (i + 1)
         )
     )
@@ -177,7 +177,7 @@ let tell_times_counts : mut ram -> bool -> u64 -> u64 -> u64 -> () / alloc, stat
         let refused := tell_times_diff m a b memorycounts_refused;
         let searches := tell_times_diff m a b memorycounts_searches;
         let reclaims := tell_times_diff m a b memorycounts_reclaims;
-        say m ", ${given} large pages given and ${refused} refused after ${searches} searches, ${reclaims} reclaims"
+        say m (made (with attempt (", ${given} large pages given and ${refused} refused after ${searches} searches, ${reclaims} reclaims")))
       )
   )
 
@@ -244,7 +244,7 @@ let tell_times_memory : mut ram -> u64 -> () / clock, alloc, state, diverge, fai
         out_f64 m stderr_ (main_millions free_at_first) 0;
         let ready_ := ld64 m (t + times_ready_at_first);
         let ready := i64_of_u64 ready_;
-        say m " MB of memory were free and ${ready} large pages ready"
+        say m (made (with attempt (" MB of memory were free and ${ready} large pages ready")))
       )
       | false -> ());
     let looks := ld32 m (t + times_looks);
@@ -252,7 +252,7 @@ let tell_times_memory : mut ram -> u64 -> () / clock, alloc, state, diverge, fai
       | 0 -> ()
       | _ -> (
         let there := ld32 m (t + times_there);
-        say m ", and ${there} of ${looks} places in the file in memory"
+        say m (made (with attempt (", and ${there} of ${looks} places in the file in memory")))
       ));
     say m "; large pages wanted for ";
     let rows_large := ld64 m (t + times_rows_large);
@@ -281,7 +281,7 @@ let tell_times_line : mut ram -> i32 -> u64 -> f64 -> f64 -> () / alloc, state, 
     (match from_disk with
       | true -> say m "the disk"
       | false -> say m "memory");
-    say m ", ${threads} threads";
+    say m (made (with attempt (", ${threads} threads")));
     let first := ld8 m name;
     (match first with
       | 0 -> ()
@@ -305,7 +305,7 @@ let tell_times_line : mut ram -> i32 -> u64 -> f64 -> f64 -> () / alloc, state, 
       | true -> (
         let early := ld64 m (t + times_early);
         let ntasks := ld32 m (gv_g + store_ntasks);
-        say m "${early} of ${ntasks} records checked by then, "
+        say m (made (with attempt ("${early} of ${ntasks} records checked by then, ")))
       )
       | false -> ());
     say m "all done after ";
@@ -544,7 +544,7 @@ let main_show_decl : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge,
     let n4 := ld32 m (d + decl_n4);
     let flags := ld8 m (d + decl_flags);
     let task := ld32 m (d + decl_task);
-    say m "kind ${kind} safety ${safety} nlp ${nlp} n1..n4 ${n1} ${n2} ${n3} ${n4} flags ${flags} task ${task}\n";
+    say m (made (with attempt ("kind ${kind} safety ${safety} nlp ${nlp} n1..n4 ${n1} ${n2} ${n3} ${n4} flags ${flags} task ${task}\n")));
     let type_label := lit m "type";
     let type_ := ld32 m (d + decl_type);
     let te := rstore_import m (k + rk_s) type_;

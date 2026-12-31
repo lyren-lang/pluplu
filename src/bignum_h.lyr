@@ -1,7 +1,9 @@
 // Port of pluplu's bignum.h.
 // A function whose body fails with todo is not ported yet.
 let env.package.lay_bignum_h.(bn_d, bn_n)
-let env.package.machine.(escape, ld32, ld64, memcmp, ram)
+let env.package.machine.(
+  escape, ld32, ld64, memcmp, ram,
+)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)

@@ -1,7 +1,7 @@
 // Build with Coda's named Linux target in a separate tool directory.
 // The stock compiler, its cache identities and the shipping ELF stay untouched.
 let env.core.(
-  array.(vec), bool.(bool, false, true), effect.(diverge, fail, state),
+  array.(vec), bool.(bool, false, true), effect.(attempt, diverge, fail, state),
   failure.(oom), mem.(alloc, arena, mut, ref), num.(u8, u32),
   option.(none, some), result.(err, ok), task.(async), text.(str, string),
 )
@@ -20,12 +20,12 @@ let arg : u32 -> string -> string / io :=
     | some value -> value
     | none -> fallback
 
-let run : command -> bool / async, process :=
+let run : command -> bool / async, process, alloc, fail oom :=
   | cmd -> match process.run cmd with
     | ok 0 -> true
     | _ -> false
 
-let identify : string -> bool / async, process, fs.write :=
+let identify : string -> bool / async, process, fs.write, alloc, fail oom :=
   | name -> (
     let file := "${tools}/${name}";
     match process.output (tool "sha256sum" |> with_argument file) with
@@ -55,7 +55,7 @@ let joined : string -> string -> string -> string -> bool / fs.read, fs.write, s
 
 // The ordinary 15 MiB lowerer runs out of fuel on the linked kernel.
 // Use the same wide turn and P4096 as a boot lowerer.
-let lowerer : ref string -> ref string -> bool / async, process :=
+let lowerer : ref string -> ref string -> bool / async, process, alloc, fail oom :=
   | root boot -> (
     let target : string := "//coda/targets:x64_linux_named";
 
@@ -73,7 +73,7 @@ let make_wide : string -> ref string -> bool / async, process, fs.read, fs.write
         | true -> wide boot
   )
 
-let filter_file : string -> string -> string -> bool / async, process :=
+let filter_file : string -> string -> string -> bool / async, process, alloc, fail oom :=
   | file from to -> run (program file |> with_input_from from |> with_output_to to)
 
 let wide : ref string -> bool / async, process, fs.read, fs.write, alloc, state, fail oom :=
@@ -91,7 +91,7 @@ let wide : ref string -> bool / async, process, fs.read, fs.write, alloc, state,
 
 // Spelling every private name overflows the optimizer on large programs.
 // Keep the first 32 per module and all the names in two selected modules.
-let selected : u32 -> string / io :=
+let selected : u32 -> string / io, alloc, fail oom :=
   | i -> (
     let raw := arg i "0";
     match parse.natural 65535 (string.view raw) with
@@ -99,7 +99,7 @@ let selected : u32 -> string / io :=
       | err _ -> "0"
   )
 
-let extension : () -> string / io :=
+let extension : () -> string / io, alloc, fail oom :=
   | () -> (
     let suffix := "(let _ := out_say o \"_\"; out_spelling b e o index)";
     let test := "match true with | _ when mod_id = ${selected 2} -> ${suffix}";
@@ -109,8 +109,8 @@ let extension : () -> string / io :=
 
 // Specialize the private-name writer of the installed S0 unit in memory.
 // Keep the numeric ID for uniqueness. Never rewrite constructors or imports.
-let private_names : ref string -> bool / async, process, fs.read, fs.write, alloc, diverge, io :=
-  | boot -> match fs.read_to_string "${boot}/units/next_coda" with
+let private_names : ref string -> bool / async, process, fs.read, fs.write, alloc, diverge, io, fail oom :=
+  | boot -> match fs.read_to_string "${boot}/units/coda_finish" with
     | err _ -> false
     | ok body -> (
       let mark := "let _ := sep_mod_prefix o mod_id;\n                let _ := out_say o \"fn_\";\n                out_decimal o (mode - 2)";
@@ -123,32 +123,32 @@ let private_names : ref string -> bool / async, process, fs.read, fs.write, allo
         )
     )
 
-let compile_front : string -> bool / async, process, fs.write :=
+let compile_front : string -> bool / async, process, fs.write, alloc, fail oom :=
   | source -> (
     let compile := program "${tools}/c0_wide" |> with_input source
       |> with_output_to "${dir}/frontend.b0";
     match run compile with
       | false -> false
-      | true -> match filter_file "${tools}/filter" "${dir}/frontend.b0" "${tools}/next_coda" with
+      | true -> match filter_file "${tools}/filter" "${dir}/frontend.b0" "${tools}/coda_finish" with
         | false -> false
-        | true -> identify "next_coda"
+        | true -> identify "coda_finish"
   )
 
-let build : string -> ref string -> string -> bool / async, process :=
+let build : string -> ref string -> string -> bool / async, process, alloc, fail oom :=
   | compiler src output -> run (program compiler |> in_directory src
     |> with_argument "build" |> with_argument "--dialect" |> with_argument "full"
     |> with_argument "entry.lyr" |> with_argument "--out" |> with_argument output)
 
-let compare : string -> command :=
+let compare : string -> command / alloc, fail oom :=
   | length -> tool "cmp" |> with_argument "-i" |> with_argument "64"
     |> with_argument "-n" |> with_argument length
     |> with_argument "${dir}/plain" |> with_argument "${dir}/named"
 
-let same_header : () -> bool / async, process :=
+let same_header : () -> bool / async, process, alloc, fail oom :=
   | () -> run (tool "cmp" |> with_argument "-n" |> with_argument "40"
     |> with_argument "${dir}/plain" |> with_argument "${dir}/named")
 
-let verify : () -> bool / async, process, fs.read :=
+let verify : () -> bool / async, process, fs.read, alloc, fail oom :=
   | () -> match fs.metadata "${dir}/plain" with
     | ok info when 64 < info.size -> (
       let length := info.size - 64;
@@ -156,7 +156,7 @@ let verify : () -> bool / async, process, fs.read :=
     )
     | _ -> false
 
-let compile_pair : string -> string -> bool / async, process, fs.read :=
+let compile_pair : string -> string -> bool / async, process, fs.read, alloc, fail oom :=
   | boot src -> match fs.canonicalize dir with
     | err _ -> false
     | ok path -> match build "${boot}/lyr" src "${path}/plain" with
@@ -165,7 +165,7 @@ let compile_pair : string -> string -> bool / async, process, fs.read :=
         | false -> false
         | true -> verify ()
 
-let ranges : str -> bool / fs.write, diverge :=
+let ranges : str -> bool / fs.write, diverge, alloc, fail oom :=
   | body -> match text.cut "\n" body with
     | none -> false
     | some (line, rest) -> match text.cut " t " line with
@@ -181,14 +181,14 @@ let ranges : str -> bool / fs.write, diverge :=
             | _ -> ranges rest
       )
 
-let export_ranges : () -> bool / async, process, fs.write, diverge :=
+let export_ranges : () -> bool / async, process, fs.write, diverge, alloc, fail oom :=
   | () -> match process.output (tool "nm" |> with_argument "-n" |> with_argument "${dir}/named") with
     | ok result when result.status = 0 -> (match fs.write_text "${dir}/ranges.tsv" "start\tnext\tsymbol\n" with
       | ok _ -> ranges (string.view result.text)
       | err _ -> false)
     | _ -> false
 
-let prepare : ref string -> bool / async, process, fs.read, fs.write :=
+let prepare : ref string -> bool / async, process, fs.read, fs.write, alloc, fail oom :=
   | boot -> (
     let _ := fs.remove_file "${dir}/named";
     let _ := fs.remove_file "${dir}/ranges.tsv";
@@ -197,7 +197,7 @@ let prepare : ref string -> bool / async, process, fs.read, fs.write :=
       |> with_argument tools)
   )
 
-let reject : string -> exit / io, fs.write :=
+let reject : string -> exit / io, fs.write, alloc, fail oom :=
   | reason -> (
     let _ := fs.remove_file "${dir}/named";
     let _ := fs.remove_file "${dir}/ranges.tsv";
@@ -211,14 +211,14 @@ let start : string -> exit / async, process, io, fs.read, fs.write, alloc, state
     | true -> match make_wide (arg 0 ".vendor/lyren") boot with
       | false -> (warn "cannot build named lowerer"; failure 1)
       | true -> match private_names boot with
-        | false -> (warn "unsupported next_coda unit"; failure 1)
+        | false -> (warn "unsupported coda_finish unit"; failure 1)
         | true -> match compile_pair boot (arg 1 "src") with
           | false -> reject "compilation failed or machine code differs"
           | true -> match export_ranges () with
             | true -> success
             | false -> reject "no usable Coda symbols"
 
-let main : () -> exit / async, process, io, fs.read, fs.write, alloc, state, fail oom, diverge :=
+let run_main : () -> exit / async, process, io, fs.read, fs.write, alloc, state, fail oom, diverge :=
   | () -> match fs.create_dir_all dir with
     | err _ -> failure 1
     | ok _ -> match fs.read_to_string ".vendor/lyr-path" with
@@ -226,3 +226,8 @@ let main : () -> exit / async, process, io, fs.read, fs.write, alloc, state, fai
       | ok raw -> match text.drop_end "/lyr" (text.trim (string.view raw)) with
         | some boot -> start "${boot}"
         | none -> failure 2
+
+let main : () -> exit / async, process, io, fs.read, fs.write, alloc, state, fail oom, diverge :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

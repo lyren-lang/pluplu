@@ -55,9 +55,10 @@ let env.package.lay_wk_h.(
 )
 let env.package.level_h.(levels_param, levels_succ)
 let env.package.machine.(
-  attempt_begin, attempt_end, div32, escape, g_escape, i32_of_u32, ld32, ld64, ld8, ldb, left, lit, memcmp,
-  memcpy, memset, need_names, out, out_of_fuel, ram, rejected, say, say_cstr, st32, st64, st8, stack_alloc,
-  stack_release, stack_top, stb, strcmp, tell, tell_bytes, tell_cstr, xfree, xmalloc,
+  attempt_begin, attempt_end, div32, escape, g_escape, i32_of_u32, is_rejected, ld32, ld64, ld8, ldb,
+  left, lit, made, memcmp, memcpy, memset, need_names, out, out_of_fuel, ram, say, say_cstr, st32, st64,
+  st8, stack_alloc, stack_release, stack_top, stb, strcmp, tell, tell_bytes, tell_cstr, unknown, xfree,
+  xmalloc,
 )
 let env.package.prelude_h.(prelude_ctor, prelude_op)
 let env.package.reader_1.(odd)
@@ -2016,7 +2017,7 @@ let prelude_print_closure_line : mut ram -> u64 -> u32 -> () / alloc, state, div
     tell_cstr m s;
     tell m " ";
     tell_bytes m hex 16;
-    tell m " ${kind}\n";
+    tell m (made (with attempt (" ${kind}\n")));
     xfree m s
   )
 
@@ -2104,7 +2105,7 @@ let prelude_print_pins_line : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc,
     tell_cstr m hex;
     tell m "\", \"";
     tell_cstr m label;
-    tell m "\"},   // ${count} constants\n"
+    tell m (made (with attempt ("\"},   // ${count} constants\n")))
   )
 
 // void prelude_print_pins(const char* label)  (prelude.cpp:650)
@@ -3127,10 +3128,10 @@ let {pub} equations_eq : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, st
     let here := attempt_begin m g_escape;
     let result := match with attempt (rk_is_def_eq m k l r) with
       | ok v -> v
-      | err (rejected _) -> false
-      | err out_of_fuel -> false
-      | err need_names -> false
-      | err (left (w, _)) when w = here -> false
+      | err e when is_rejected e -> false
+      | err e when e = out_of_fuel -> false
+      | err e when e = need_names -> false
+      | err e when e = left here -> false
       | err e -> fail e;
     attempt_end m here;
     st64 m (k + rk_fuel) 0xffffffffffffffff;

@@ -1,7 +1,8 @@
 // Prepare the stock Lyren toolchain in .vendor/lyren and record .vendor/lyr-path.
 let env.core.(
   bool.(bool, false, true),
-  effect.(log),
+  effect.(attempt, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc),
   num.(u8),
@@ -26,7 +27,7 @@ let is_offline : () -> bool / io, process :=
       | ok (some "1") -> true
       | _ -> false
 
-let ensure_clone : () -> u8 / async, process, fs.read, log :=
+let ensure_clone : () -> u8 / async, process, fs.read, log, alloc, fail oom :=
   | () -> match fs.exists ".vendor/lyren/.git" with
     | true -> 0
     | false -> (
@@ -37,7 +38,7 @@ let ensure_clone : () -> u8 / async, process, fs.read, log :=
         | _ -> (println "lyren: git clone failed"; 1)
     )
 
-let ensure_clean : () -> u8 / async, process, log :=
+let ensure_clean : () -> u8 / async, process, log, alloc, fail oom :=
   | () -> (
     let cmd := tool "git" |> in_directory clone_dir |> with_argument "status"
       |> with_argument "--porcelain";
@@ -53,7 +54,7 @@ let ensure_clean : () -> u8 / async, process, log :=
       | _ -> (println "lyren: git status failed"; 1)
   )
 
-let maybe_pull : () -> () / async, process, io, log :=
+let maybe_pull : () -> () / async, process, io, log, alloc, fail oom :=
   | () -> match is_offline () with
     | true -> ()
     | false -> (
@@ -64,7 +65,7 @@ let maybe_pull : () -> () / async, process, io, log :=
         | _ -> println "lyren: pull failed, using current checkout"
     )
 
-let boot_and_record : () -> u8 / async, process, fs.read, fs.write, alloc, log :=
+let boot_and_record : () -> u8 / async, process, fs.read, fs.write, alloc, log, fail oom :=
   | () -> (
     let cmd := tool "./x" |> in_directory clone_dir |> with_argument "boot";
     match process.run cmd with
@@ -87,7 +88,7 @@ let boot_and_record : () -> u8 / async, process, fs.read, fs.write, alloc, log :
       | _ -> (println "lyren: ./x boot failed"; 2)
   )
 
-let run : () -> u8 / async, process, fs.read, fs.write, io, alloc, log :=
+let run : () -> u8 / async, process, fs.read, fs.write, io, alloc, log, fail oom :=
   | () -> match fs.create_dir_all ".vendor" with
     | err _ -> 1
     | ok _ -> match ensure_clone () with
@@ -99,7 +100,12 @@ let run : () -> u8 / async, process, fs.read, fs.write, io, alloc, log :=
         | code -> code)
       | code -> code
 
-let main : () -> exit / async, process, fs.read, fs.write, io, alloc, log :=
+let run_main : () -> exit / async, process, fs.read, fs.write, io, alloc, log, fail oom :=
   | () -> match run () with
     | 0 -> success
     | n -> failure n
+
+let main : () -> exit / async, process, fs.read, fs.write, io, alloc, log :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

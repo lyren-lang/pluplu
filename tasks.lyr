@@ -1,5 +1,6 @@
 let env.core.(
-  effect.(diverge, log),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc, ref),
   num.(u8, u32),
@@ -14,7 +15,7 @@ let env.std.host.(
   with_argument, with_input, with_output_to,
 )
 
-let compiler : () -> string / io, fs.read, alloc :=
+let compiler : () -> string / io, fs.read, alloc, fail oom :=
   | () -> match argument 1 with
     | some path -> path
     | none -> match fs.read_to_string ".vendor/lyr-path" with
@@ -26,7 +27,7 @@ let compiler : () -> string / io, fs.read, alloc :=
       )
       | err _ -> "lyr"
 
-let build : string -> string -> command / io, fs.read, alloc, log :=
+let build : string -> string -> command / io, fs.read, alloc, log, fail oom :=
   | source target -> (
     let lyr := compiler ();
     println "build ${source}";
@@ -35,14 +36,14 @@ let build : string -> string -> command / io, fs.read, alloc, log :=
       |> with_argument "--out" |> with_argument "../build/${target}"
   )
 
-let passed : command -> u8 / async, process, log :=
+let passed : command -> u8 / async, process, log, alloc, fail oom :=
   | cmd -> match process.run cmd with
     | ok 0 -> 0
     | ok n -> (println "command failed (${n})"; 1)
     | err _ -> (println "cannot launch command"; 1)
 
 // Hash the full byte stream, including line endings, against the original oracle.
-let compare : string -> string -> command -> u8 / async, process, log, alloc :=
+let compare : string -> string -> command -> u8 / async, process, log, alloc, fail oom :=
   | name digest cmd -> (
     let path := "build/${name}.out";
     match passed (cmd |> with_output_to path) with
@@ -51,7 +52,7 @@ let compare : string -> string -> command -> u8 / async, process, log, alloc :=
       | _ -> 1
   )
 
-let options : u32 -> command :=
+let options : u32 -> command / alloc, fail oom :=
   | 0 -> program "/usr/bin/env" |> with_argument "-i"
       |> with_argument "./build/options_test"
   | 1 -> program "/usr/bin/env" |> with_argument "-i"
@@ -100,7 +101,7 @@ let option_digest : u32 -> string :=
   | 2 -> "a64b49797d9f879574d6de39b059d89bb71e713b24f7a3338f18ea5feecb65fe"
   | _ -> "0ada505a374eaadc8f84d5c8a68a12fc08e5cd11b499c7d56e8144b49fb69138"
 
-let option_cases : u32 -> u8 / async, process, log, alloc, diverge :=
+let option_cases : u32 -> u8 / async, process, log, alloc, diverge, fail oom :=
   | 4 -> 0
   | i -> match compare "options-${i}" (option_digest i) (options i) with
     | 0 -> option_cases (i + 1)
@@ -116,7 +117,7 @@ let test_name : u32 -> string :=
   | 7 -> "native"
   | _ -> "level"
 
-let verify : u32 -> u8 / async, process, log, alloc, diverge, fs.write :=
+let verify : u32 -> u8 / async, process, log, alloc, diverge, fs.write, fail oom :=
   | 0 -> passed (tool "./build/machine_test")
   | 1 -> (match fs.write_text "build/proc-test.txt" "MemTotal: 999 kB\nMemFree:  12345 kB\nNode 0, zone Normal 1 2 3 4 5 6 7 8 9 3 4\nNode 1, zone DMA 0 0 0 0 0 0 0 0 0 2 4\n" with
     | ok _ -> passed (tool "./build/proc_test")
@@ -128,7 +129,7 @@ let verify : u32 -> u8 / async, process, log, alloc, diverge, fs.write :=
   | 7 -> passed (tool "./build/native_test")
   | _ -> compare "level" "d0341b4e430ca42f24befca77782ea1c746646eb39c5ca24b5dc4621de06d732" (tool "./build/level_test")
 
-let tests : u32 -> u32 -> u8 / async, process, log, alloc, io, diverge, fs.read, fs.write :=
+let tests : u32 -> u32 -> u8 / async, process, log, alloc, io, diverge, fs.read, fs.write, fail oom :=
   | i end when i < end -> (
     match unit i with
       | 0 -> (match verify i with
@@ -155,15 +156,15 @@ let helper : u32 -> string :=
   | 8 -> "wall"
   | _ -> "lyren"
 
-let compile_helper_as : ref string -> ref string -> command / io, fs.read, alloc :=
+let compile_helper_as : ref string -> ref string -> command / io, fs.read, alloc, fail oom :=
   | name out -> tool (compiler ()) |> with_argument "build" |> with_argument "--dialect"
     |> with_argument "full" |> with_argument "${name}.lyr"
     |> with_argument "--out" |> with_argument "build/${out}"
 
-let compile_helper : string -> command / io, fs.read, alloc :=
+let compile_helper : string -> command / io, fs.read, alloc, fail oom :=
   | name -> compile_helper_as name name
 
-let tools : u32 -> u8 / async, process, io, fs.read, log, alloc, diverge :=
+let tools : u32 -> u8 / async, process, io, fs.read, log, alloc, diverge, fail oom :=
   | 10 -> 0
   | i -> (
     match passed (compile_helper (helper i)) with
@@ -171,7 +172,7 @@ let tools : u32 -> u8 / async, process, io, fs.read, log, alloc, diverge :=
       | _ -> 1
   )
 
-let profile_test : () -> u8 / async, process, io, fs.read, log, alloc :=
+let profile_test : () -> u8 / async, process, io, fs.read, log, alloc, fail oom :=
   | () -> match passed (compile_helper "costs") with
     | 0 -> (
       match passed (compile_helper_as "tests/costs_test" "costs_test") with
@@ -192,7 +193,7 @@ let dispatch :=
     | "all" -> passed (build "entry.lyr" "pluplu")
     | _ -> (println "expected all, tools, hot, test, test-profile, test-stock, test-isolated or test-level"; 2)
 
-let main :=
+let run_main :=
   | () -> match fs.create_dir_all "build" with
     | err _ -> failure 2
     | ok _ -> match dispatch () with
@@ -223,7 +224,7 @@ let dependency : u32 -> string :=
   | 19 -> "test/level_test"
   | _ -> "reader_2"
 
-let stage : u32 -> u8 / fs.read, fs.write, alloc, diverge, log :=
+let stage : u32 -> u8 / fs.read, fs.write, alloc, diverge, log, fail oom :=
   | 21 -> 0
   | i -> (
     let name := dependency i;
@@ -235,12 +236,12 @@ let stage : u32 -> u8 / fs.read, fs.write, alloc, diverge, log :=
       | err _ -> (println "cannot stage ${source}"; 1)
   )
 
-let level_build : () -> command / alloc, io, fs.read :=
+let level_build : () -> command / alloc, io, fs.read, fail oom :=
   | () -> tool (compiler ()) |> in_directory "build/level-src" |> with_argument "build"
     |> with_argument "--dialect" |> with_argument "full" |> with_argument "test/level_test.lyr"
     |> with_argument "--out" |> with_argument "../level_test"
 
-let unit : u32 -> u8 / fs.read, fs.write, alloc, io, log, async, process, diverge :=
+let unit : u32 -> u8 / fs.read, fs.write, alloc, io, log, async, process, diverge, fail oom :=
   | 6 -> (match fs.create_dir_all "build/level-src/test" with
     | err _ -> 1
     | ok _ -> match stage 0 with
@@ -251,3 +252,7 @@ let unit : u32 -> u8 / fs.read, fs.write, alloc, io, log, async, process, diverg
     passed (build "test/${name}_test.lyr" "${name}_test")
   )
 
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

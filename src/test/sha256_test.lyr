@@ -1,7 +1,8 @@
 // The operations of tests/ref/sha256_ref.cpp on the port of sha256. The two print the same lines.
 let env.package.lay_sha256_h.(sha256_sizeof)
 let env.package.machine.(
-  bug, escape, ld8, lit, ram, ram_new, st8, stack_alloc, stack_release, stack_top, tell, tell_bytes,
+  escape, failure_text, ld8, lit, ram, ram_new, st8, stack_alloc, stack_release, stack_top, tell,
+  tell_bytes,
 )
 let env.package.sha256.(sha256_add, sha256_finish, sha256_init, sha256_reset)
 let env.package.sha256_h.(sha256_add_u32, sha256_add_u64, sha256_add_u8, sha256_ctor)
@@ -14,7 +15,8 @@ let env.core.mem.(alloc, mut)
 let env.core.num.(u8, u32, u64)
 let env.core.result.(err, ok)
 let env.core.text.(str, string)
-let env.std.host.(exit, failure, success)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
 
 let hex_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m p i -> match i < 32 with
@@ -127,10 +129,11 @@ let main : () -> exit / alloc, io, state, diverge, log :=
         | err _ -> println "bad output");
       match r with
         | ok _ -> success
-        | err (bug s) -> (
-          println "internal error: ${s}";
+        | err e -> (
+          println "FAILED";
+          println (failure_text e);
+          let _ := write_error (vec.view m.e);
           failure 134
         )
-        | err _ -> failure 1
     )
     | err _ -> failure 2

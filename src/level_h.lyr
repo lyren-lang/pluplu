@@ -10,7 +10,9 @@ let env.package.lay_level_h.(
 )
 let env.package.lay_store_h.(nameent_sizeof, store_names, store_nnames)
 let env.package.level.(levels_begin_subst, levels_mk, levels_subst, names_str_3)
-let env.package.machine.(escape, ld32, ld64, ram, st32, st64, strlen)
+let env.package.machine.(
+  escape, ld32, ld64, ram, st32, st64, strlen,
+)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)

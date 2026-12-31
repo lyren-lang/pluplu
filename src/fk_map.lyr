@@ -6,7 +6,9 @@
 //   id 4: lcount    (m.fk_gm_d, tag 2 << 28, cleared on check_decl / reset_open)
 // Each map stores interleaved [key : u64, (gen << 32) | val : u64] in a vec u64.
 // Metadata in m.fk_gm_meta[slot * 4 + 0..3] = [mask, gen, count, grow_at] (slot in 0..2).
-let env.package.machine.(declined, escape, ram)
+let env.package.machine.(
+  escape, no_memory, ram,
+)
 let env.core.array.(vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -24,14 +26,14 @@ let push_zeros32 : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
     | false -> ()
     | true -> match vec.push 0 xs with
       | ok _ -> push_zeros32 xs want
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
 
 let push_zeros64 : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs want -> match vec.len xs < want with
     | false -> ()
     | true -> match vec.push 0 xs with
       | ok _ -> push_zeros64 xs want
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
 
 let meta_get : ref (vec u32) -> u32 -> u32 / diverge :=
   | meta idx when idx < vec.len meta -> meta[idx]
@@ -57,7 +59,7 @@ let append_u64_slice : ref (vec u64) -> u32 -> u32 -> mut (vec u64) -> () / allo
   | src i end_ dst when (i < end_) ∧ (i < vec.len src) -> (
     match vec.push src[i] dst with
       | ok _ -> append_u64_slice src (i + 1) end_ dst
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
   | _ _ _ _ -> ()
 
@@ -65,7 +67,7 @@ let append_u32_slice : ref (vec u32) -> u32 -> u32 -> mut (vec u32) -> () / allo
   | src i end_ dst when (i < end_) ∧ (i < vec.len src) -> (
     match vec.push src[i] dst with
       | ok _ -> append_u32_slice src (i + 1) end_ dst
-      | err _ -> fail (declined "out of memory")
+      | err _ -> fail no_memory
   )
   | _ _ _ _ -> ()
 
@@ -256,7 +258,7 @@ let {pub} fkm_open_len : mut ram -> u32 :=
 let {pub} fkm_open_push : mut ram -> u32 -> () / alloc, state, fail escape :=
   | m d -> match vec.push d m.fk_open_ty_v with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory")
+    | err _ -> fail no_memory
 
 let {pub} fkm_open_clear : mut ram -> () / state :=
   | m -> (vec.truncate 0 m.fk_open_ty_v;)
@@ -277,12 +279,12 @@ let {pub} fkm_close_locals : mut ram -> u32 -> () / alloc, state, diverge, fail 
 let push_u64 : mut (vec u64) -> u64 -> () / alloc, state, fail escape :=
   | dst v -> match vec.push v dst with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory")
+    | err _ -> fail no_memory
 
 let push_u32 : mut (vec u32) -> u32 -> () / alloc, state, fail escape :=
   | dst v -> match vec.push v dst with
     | ok _ -> ()
-    | err _ -> fail (declined "out of memory")
+    | err _ -> fail no_memory
 
 let get_u64 : ref (vec u64) -> u32 -> u64 :=
   | xs i when i < vec.len xs -> xs[i]

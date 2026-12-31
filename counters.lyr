@@ -1,6 +1,7 @@
 let env.core.(
   bool.(true),
-  effect.(diverge, log),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc, ref),
   num.(u32),
@@ -25,13 +26,13 @@ let label : u32 -> string :=
   | 2 -> "both"
   | _ -> "pluplu"
 
-let counter : ref string -> command / io, alloc :=
+let counter : ref string -> command / io, alloc, fail oom :=
   | name -> tool (arg 0 "perf") |> with_argument "stat"
     |> with_argument "-r" |> with_argument "5" |> with_argument "-e"
     |> with_argument "instructions:u,cycles:u,branch-misses:u,cache-misses:u"
     |> with_argument "-o" |> with_argument "build/${name}.stat" |> with_argument "--"
 
-let config : u32 -> command -> command / io :=
+let config : u32 -> command -> command / io, alloc, fail oom :=
   | 3 cmd -> cmd |> with_argument (arg 2 ".vendor/pluplu/pluplu")
   | mode cmd -> (
     let port := cmd |> with_argument (arg 1 "./build/pluplu");
@@ -41,11 +42,11 @@ let config : u32 -> command -> command / io :=
       | _ -> port |> with_variable "PLU_FAST" "1" |> with_variable "PLU_BOTH" "1"
   )
 
-let sample : u32 -> command / io, alloc :=
+let sample : u32 -> command / io, alloc, fail oom :=
   | mode -> counter (label mode) |> config mode |> with_argument "-j"
     |> with_argument "1" |> with_argument (arg 3 "build/defs-1000.ndjson")
 
-let show_line : ref string -> () -> str -> () / log, alloc :=
+let show_line : ref string -> () -> str -> () / log, alloc, fail oom :=
   | name () line -> (
     let trimmed := text.trim line;
     match text.has "instructions:u" trimmed with
@@ -55,7 +56,7 @@ let show_line : ref string -> () -> str -> () / log, alloc :=
         | _ -> ()
   )
 
-let summarize : u32 -> () / fs.read, log, alloc, diverge :=
+let summarize : u32 -> () / fs.read, log, alloc, diverge, fail oom :=
   | 4 -> ()
   | i -> (
     let name := label i;
@@ -65,7 +66,7 @@ let summarize : u32 -> () / fs.read, log, alloc, diverge :=
     summarize (i + 1)
   )
 
-let collect : u32 -> exit / async, process, io, fs.read, log, alloc, diverge :=
+let collect : u32 -> exit / async, process, io, fs.read, log, alloc, diverge, fail oom :=
   | 4 -> (summarize 0; success)
   | i -> (
     println "measuring ${label i}";
@@ -74,7 +75,12 @@ let collect : u32 -> exit / async, process, io, fs.read, log, alloc, diverge :=
       | _ -> failure 1
   )
 
-let main :=
+let run_main :=
   | () -> match fs.create_dir_all "build" with
     | err _ -> failure 2
     | ok _ -> collect 0
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

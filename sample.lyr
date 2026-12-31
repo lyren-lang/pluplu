@@ -1,6 +1,6 @@
 // Profile a successful single-worker invocation. Retain both raw inputs to costs.
 let env.core.(
-  bool.(bool, false, true), effect.(diverge), mem.(alloc, ref), num.(u32),
+  bool.(bool, false, true), effect.(attempt, diverge, fail), failure.(oom), mem.(alloc, ref), num.(u32),
   option.(none, some), result.(err, ok), task.(async), text.(string),
 )
 let env.std.(fs, process)
@@ -14,40 +14,40 @@ let arg : u32 -> string -> string / io :=
     | none -> default
     | some v -> v
 
-let run : command -> bool / async, process :=
+let run : command -> bool / async, process, alloc, fail oom :=
   | cmd -> match process.run cmd with
     | ok 0 -> true
     | _ -> false
 
-let invoke : command -> ref string -> ref string -> command :=
+let invoke : command -> ref string -> ref string -> command / alloc, fail oom :=
   | cmd exe input -> cmd |> with_argument exe |> with_argument "-j"
     |> with_argument "1" |> with_argument input
 
-let perf : () -> command / io :=
+let perf : () -> command / io, alloc, fail oom :=
   | () -> tool (arg 2 "perf") |> with_variable "LC_ALL" "C"
 
-let record : ref string -> command / io :=
+let record : ref string -> command / io, alloc, fail oom :=
   | stem -> perf () |> with_argument "record" |> with_argument "-e"
     |> with_argument "cycles/period=500009/u,branch-misses/period=4001/u,cache-misses/period=4001/u"
     |> with_argument "-o" |> with_argument "${stem}.perf" |> with_argument "--"
 
-let report_base : () -> command / io :=
+let report_base : () -> command / io, alloc, fail oom :=
   | () -> perf () |> with_argument "report" |> with_argument "--stdio"
     |> with_argument "--no-children" |> with_argument "--show-total-period"
     |> with_argument "-s" |> with_argument "symbol"
 
-let report : ref string -> command / io :=
+let report : ref string -> command / io, alloc, fail oom :=
   | stem -> report_base () |> with_argument "--field-separator"
     |> with_argument "|" |> with_argument "-i" |> with_argument "${stem}.perf"
     |> with_output_to "${stem}.pmu"
 
-let trace : ref string -> command / io :=
+let trace : ref string -> command / io, alloc, fail oom :=
   | stem -> tool (arg 3 "valgrind") |> with_argument "--tool=callgrind"
     |> with_argument "--compress-strings=no" |> with_argument "--compress-pos=no"
     |> with_argument "--dump-instr=yes" |> with_argument "--cache-sim=no"
     |> with_argument "--callgrind-out-file=${stem}.pc"
 
-let profile : string -> ref string -> ref string -> bool / async, io, process :=
+let profile : string -> ref string -> ref string -> bool / async, io, process, alloc, fail oom :=
   | stem exe input -> (
     warn "sampling ${exe}";
     match run (invoke (record stem) exe input) with
@@ -57,7 +57,7 @@ let profile : string -> ref string -> ref string -> bool / async, io, process :=
         | true -> run (invoke (trace stem) exe input)
   )
 
-let compare : ref string -> bool / async, process :=
+let compare : ref string -> bool / async, process, alloc, fail oom :=
   | dir -> run (program "./build/costs" |> with_argument "${dir}/names"
     |> with_argument "${dir}/cpp" |> with_argument "${dir}/lyr"
     |> with_output_to "${dir}/costs.tsv")
@@ -65,11 +65,11 @@ let compare : ref string -> bool / async, process :=
 let reference : () -> string / io :=
   | () -> arg 4 ".vendor/pluplu/pluplu"
 
-let digest : ref string -> ref string -> ref string -> command / io :=
+let digest : ref string -> ref string -> ref string -> command / io, alloc, fail oom :=
   | exe input dir -> tool "sha256sum" |> with_argument "--" |> with_argument exe
     |> with_argument (reference ()) |> with_argument input |> with_output_to "${dir}/sha256"
 
-let identify : ref string -> ref string -> ref string -> bool / async, process, io :=
+let identify : ref string -> ref string -> ref string -> bool / async, process, io, alloc, fail oom :=
   | exe input dir -> (
     match run (digest exe input dir) with
       | false -> false
@@ -77,11 +77,11 @@ let identify : ref string -> ref string -> ref string -> bool / async, process, 
         |> with_output_to "${dir}/names")
   )
 
-let verified : ref string -> bool / async, process :=
+let verified : ref string -> bool / async, process, alloc, fail oom :=
   | dir -> run (tool "sha256sum" |> with_argument "--check" |> with_argument "--quiet"
     |> with_argument "${dir}/sha256")
 
-let sample : ref string -> ref string -> exit / async, io, process :=
+let sample : ref string -> ref string -> exit / async, io, process, alloc, fail oom :=
   | input dir -> (
     let exe : string := "build/functions/named";
     match identify exe input dir with
@@ -95,9 +95,14 @@ let sample : ref string -> ref string -> exit / async, io, process :=
             | true -> (warn "wrote ${dir}/costs.tsv"; success)
   )
 
-let main :=
+let run_main :=
   | () -> match (argument 0, argument 1) with
     | (some input, some dir) -> (match fs.create_dir dir with
       | err _ -> (warn "expected a new output directory"; failure 2)
       | ok _ -> sample input dir)
     | _ -> (warn "expected INPUT NEW_DIR [PERF VALGRIND CPP]"; failure 2)
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

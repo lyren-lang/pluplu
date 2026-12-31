@@ -1,6 +1,6 @@
 // A pair of successful runs on one input. Alternate AB and BA after warmup.
 let env.core.(
-  arith.(div), array.(vec), bool.(true), effect.(diverge, fail, log, state),
+  arith.(div), array.(vec), bool.(true), effect.(attempt, diverge, fail, log, state),
   failure.(oom), io.(println), mem.(alloc, arena, mut, ref), num.(u32, u64),
   option.(none, some), result.(err, ok), task.(async), text.(string),
 )
@@ -11,13 +11,13 @@ let env.std.host.(argument, command, exit, failure, now, success, tool, with_arg
 let storage := arena 4096
 let config := (a : string, b : string, input : string, workers : string)
 
-let invoke : ref config -> u32 -> command :=
+let invoke : ref config -> u32 -> command / alloc, fail oom :=
   | c side -> (
     let cmd := match side with | 0 -> tool c.a | _ -> tool c.b;
     cmd |> with_argument "-j" |> with_argument c.workers |> with_argument c.input
   )
 
-let measure : command -> u64 / async, process, clock :=
+let measure : command -> u64 / async, process, clock, alloc, fail oom :=
   | cmd -> (
     let t := now ();
     match process.run cmd with
@@ -60,13 +60,13 @@ let pairs : ref config -> u32 -> mut (vec u64) -> mut (vec u64) ->
       | _ -> (
         let (ta, tb) := match first with | 0 -> (x, y) | _ -> (y, x);
         println "${i}\t${ta}\t${tb}";
-        vec.push ta a;
-        vec.push tb b;
+        let _ := vec.push ta a;
+        let _ := vec.push tb b;
         pairs c (i + 1) a b
       )
   )
 
-let main : () -> exit / async, process, io, clock, state, alloc, log, fail oom, diverge :=
+let run_main : () -> exit / async, process, io, clock, state, alloc, log, diverge, fail oom :=
   | () -> match (argument 0, argument 1, argument 2, argument 3) with
     | (some a, some b, some input, some workers) -> (
       let left : vec u64 := mut (vec.empty_in storage ());
@@ -79,3 +79,8 @@ let main : () -> exit / async, process, io, clock, state, alloc, log, fail oom, 
         | _ -> failure 2
     )
     | _ -> (println "expected A B INPUT WORKERS"; failure 2)
+
+let main : () -> exit / async, process, io, clock, state, alloc, log, fail oom, diverge :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

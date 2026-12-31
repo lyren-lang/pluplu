@@ -13,22 +13,25 @@ let env.package.fk_intern.(fk_hash_3, fk_nl_can_insert, fk_nl_put, fk_nl_set_n)
 let env.package.fk_val.(val_is_value_native, val_write_3)
 let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n)
-let env.package.machine.(bug, escape, ld32, ld64, ram, ram_new, st64, xmalloc)
+let env.package.machine.(
+  bug, escape, failure_text, ld32, ld64, ram, ram_new, st64, xmalloc,
+)
 let env.package.vec_h.(vec_hash_words)
-let env.std.host.(exit, failure, success)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
 
 let tags : mut ram -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
   | m tier 12 -> (match fk_nl_can_insert m tier 0 4096 with
-    | true -> fail (bug "full line")
+    | true -> fail (bug m "full line")
     | false -> ())
   | m tier i -> (
     let h := (i + 1) << 5;
     (match fk_nl_can_insert m tier 0 h with
       | true -> ()
-      | false -> fail (bug "unused tag"));
+      | false -> fail (bug m "unused tag"));
     fk_nl_put m tier false 0 h (i + 1);
     match fk_nl_can_insert m tier 0 h with
-      | true -> fail (bug "duplicate tag")
+      | true -> fail (bug m "duplicate tag")
       | false -> tags m tier (i + 1)
   )
 
@@ -44,11 +47,11 @@ let value : mut ram -> bool -> u32 -> () / alloc, state, diverge, fail escape :=
     st64 m (p + 24) 0;
     let h := vec_hash_words m 1284 p 3;
     (match decide_bool (h = fk_hash_3 1284 a b c) with
-      | false -> fail (bug "three-word hash")
+      | false -> fail (bug m "three-word hash")
       | true -> ());
     val_write_3 m id 1284 a b c;
     (match val_is_value_native m id 1284 p 3 with
-      | false -> fail (bug "three-word value")
+      | false -> fail (bug m "three-word value")
       | true -> ());
     fk_nl_set_n m tier false 0 0;
     tags m tier 0
@@ -58,12 +61,12 @@ let fill : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m p n when 0 < n -> (st64 m (p + 8 * (n - 1)) n; fill m p (n - 1))
   | _ _ _ -> ()
 
-let limbs : mut ram -> u64 -> u64 -> u64 -> () / diverge, fail escape :=
+let limbs : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m p n i when i < n + n -> (
     let want := match i < n with | true -> u64 0 | false -> i - n + 1;
     match ld64 m (p + i * 8) with
       | x when x = want -> limbs m p n (i + 1)
-      | _ -> fail (bug "shifted limb")
+      | _ -> fail (bug m "shifted limb")
   )
   | _ _ _ _ -> ()
 
@@ -75,7 +78,7 @@ let sizes : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, f
     let b := bn_shl m ar a (n << 6);
     (match ld32 m (b + bn_n) with
       | len when u64 len = n + n -> limbs m (b + bn_d) n 0
-      | _ -> fail (bug "shifted length"));
+      | _ -> fail (bug m "shifted length"));
     sizes m ar p (n + 1) hi
   )
   | _ _ _ _ _ -> ()
@@ -94,13 +97,12 @@ let test : mut ram -> () / alloc, state, diverge, fail escape :=
     arena_free_all m ar
   )
 
-let main : () -> exit / alloc, state, diverge, log :=
+let main : () -> exit / io, alloc, state, diverge, log :=
   | () -> match with attempt (ram_new ()) with
     | ok fresh -> (
       let m := mut fresh;
       match with attempt (test m) with
         | ok _ -> success
-        | err (bug message) -> (println "FAILED ${message}"; failure 1)
-        | err _ -> failure 1
+        | err e -> (println "FAILED"; println (failure_text e); let _ := write_error (vec.view m.e); failure 1)
     )
     | err _ -> failure 2

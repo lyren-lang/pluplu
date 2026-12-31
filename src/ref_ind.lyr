@@ -45,8 +45,9 @@ let env.package.level.(
 )
 let env.package.level_h.(levels_kind, levels_param, names_str_2)
 let env.package.machine.(
-  bug, div32, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcpy, memset, need_names, ram, rejected,
-  st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
+  bug, div32, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, made, memcpy, memset, need_names, ram,
+  rejected, st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release, stack_top, stb,
+  unknown,
 )
 let env.package.order.(stored_decl)
 let env.package.ref_dbg.(dbg_term)
@@ -133,7 +134,7 @@ let ind_pred_call : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge
       | 1 -> ind_pred_nested_aux m self t
       | 2 -> ind_pred_binder m self t
       | 3 -> ind_pred_ind_name m self t (u32 (pred >> 32))
-      | _ -> fail (bug "ref_ind.cpp:22: unknown predicate")
+      | _ -> fail (bug m "ref_ind.cpp:22: unknown predicate")
   )
 
 // the children of any_rec (ref_ind.cpp:35-41)
@@ -232,7 +233,7 @@ let ind_replace_call : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> bool / cloc
         let as_ := ld64 m (f + 8);
         ind_replace_if_nested m self as_ e dst_
       )
-      | _ -> fail (bug "ref_ind.cpp:55: unknown callback of replace")
+      | _ -> fail (bug m "ref_ind.cpp:55: unknown callback of replace")
   )
 
 // the switch of replace_rec (ref_ind.cpp:56-88)

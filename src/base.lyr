@@ -18,8 +18,8 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   cstr, decline, div64, escape, g_pool, heap_free, heap_malloc, i64_of_u64, ld32, ld64, ld8, ldb, lit,
-  memcmp, memcpy, memset, mod64, pool_reserve, ram, st32, st64, st8, stack_alloc, stack_release, stack_top,
-  stb, strlen, text_rest, u64_of_i64, xfree, xmalloc, zero_pages,
+  made, memcmp, memcpy, memset, mod64, pool_reserve, ram, st32, st64, st8, stack_alloc, stack_release,
+  stack_top, stb, strlen, text_rest, u64_of_i64, xfree, xmalloc, zero_pages,
 )
 let env.core.array.(vec)
 let env.core.result.(err, ok)
@@ -186,7 +186,7 @@ let {pub} small_file : mut ram -> u64 -> u64 -> u64 -> bool / fs.read, alloc, st
       | true -> match str.from_utf8 (vec.view buf) with
         | err _ -> false
         | ok name -> (
-          let filename := "${name}";
+          let filename := (made (with attempt ("${name}")));
           let contents := mut (vec.empty ());
           match with attempt (fs.read_into filename contents) with
             | ok (ok _) -> (

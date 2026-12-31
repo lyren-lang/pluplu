@@ -2237,7 +2237,7 @@ let rstore_import_switch : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, d
         let a := rstore_import m self ga;
         rstore_mk_mdata m self a
       )
-      | _ -> fail (bug "ref_term.cpp:789: unexpected node in the export")
+      | _ -> fail (bug m "ref_term.cpp:789: unexpected node in the export")
   )
 
 // case T_LAM: case T_PI: of import

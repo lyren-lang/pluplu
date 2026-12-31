@@ -37,7 +37,7 @@ let env.package.level.(levels_mk_max)
 let env.package.level_h.(levels_param, names_str_2)
 let env.package.machine.(
   decline, decline_cstr, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, lit, memcmp, need_names, ram,
-  rejected, st32, st64, stack_alloc, stack_release, stack_top, stb, try_begin, try_end,
+  rejected, st32, st64, stack_alloc, stack_release, stack_top, stb, try_begin, try_end, unknown,
 )
 let env.package.order.(rep_of, stored_decl)
 let env.package.reader_2.(find_name_path)
@@ -750,7 +750,7 @@ let {pub} rk_check_induct_record : mut ram -> u64 -> u32 -> u64 -> () / clock, a
         let mark := try_begin m;
         let again := match with attempt (rk_check_induct_record_first m self task t) with
           | ok _ -> false
-          | err need_names -> true
+          | err e when e = need_names -> true
           | err e -> fail e;
         try_end m mark;
         match again with

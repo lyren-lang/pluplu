@@ -8,7 +8,9 @@ let env.package.lay_store_h.(
   row_c, row_rep, row_w, rows_p, store_decl_of_name, store_nodes, task_begun, task_careful, task_early,
   task_large,
 )
-let env.package.machine.(declined, escape, ld32, ld64, ld8, ram, st32, st8)
+let env.package.machine.(
+  escape, ld32, ld64, ld8, no_memory, ram, st32, st8,
+)
 let env.core.arith.(div)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -32,7 +34,7 @@ let nodes_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail e
       ];
       match vec.append tile[0..64] xs with
         | ok _ -> nodes_zero_grow xs want
-        | err _ -> fail (declined "out of memory")
+        | err _ -> fail no_memory
     )
 
 let {pub} rows_reset_native : mut ram -> () / state :=

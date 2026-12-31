@@ -1,7 +1,9 @@
 // Port of pluplu's sha256.h.
 // A function whose body fails with todo is not ported yet.
 let env.package.lay_sha256_h.(sha256_fill, sha256_total)
-let env.package.machine.(escape, ram, st32, st64, st8, stack_alloc, stack_release, stack_top)
+let env.package.machine.(
+  escape, ram, st32, st64, st8, stack_alloc, stack_release, stack_top,
+)
 let env.package.sha256.(sha256_add, sha256_reset)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)

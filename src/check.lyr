@@ -63,10 +63,10 @@ let env.package.lay_store_h.(
 )
 let env.package.lay_wk_h.(wellknown_sizeof)
 let env.package.machine.(
-  attempt_begin, attempt_end, bug, decline, decline_cstr, declined, div32, escape, g_decline_msg, g_escape,
-  i32_of_u32, ld32, ld64, ld8, ldb, left, lit, memcpy, memset, out_f64, out_of_fuel, quit, ram, rejected,
-  say, say_cstr, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, strcmp, try_begin,
-  try_end, u32_of_i32, xfree, xmalloc,
+  attempt_begin, attempt_end, bug, decline, decline_cstr, div32, escape, g_decline_msg, g_escape,
+  i32_of_u32, is_rejected, ld32, ld64, ld8, ldb, left, lit, made, memcpy, memset, out_f64, out_of_fuel,
+  quit, ram, rejected, rejected_msg, say, say_cstr, st32, st64, st8, stack_alloc, stack_release,
+  stack_top, stb, stderr_, strcmp, try_begin, try_end, u32_of_i32, unknown, xfree, xmalloc,
 )
 let env.package.options.(env_large, env_look, env_parts, env_search, env_share, env_skip_names, setting_or)
 let env.package.order.(file_order_is_replayable, has_cycle, quot_comes_out, record_deps, stored_decl)
@@ -500,7 +500,7 @@ let {pub} check_by_kernels : mut ram -> u64 -> u32 -> () / clock, alloc, state, 
     let mark := try_begin m;
     let caught := match with attempt (check_by_kernels_try m w k t) with
       | ok _ -> 0
-      | err (rejected msg) -> msg
+      | err e when is_rejected e -> rejected_msg e
       | err e -> fail e;
     try_end m mark;
     match caught with
@@ -549,7 +549,7 @@ let {pub} run_task : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge,
     let here := attempt_begin m g_escape;
     let left_ := match with attempt (check_by_kernels m w t) with
       | ok _ -> false
-      | err (left (way, _)) when way = here -> true
+      | err e when e = left here -> true
       | err e -> fail e;
     attempt_end m here;
     match left_ with
@@ -571,8 +571,8 @@ let ref_answer_try : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / clock, alloc, s
     let mark := try_begin m;
     let r := match with attempt (rk_check_task m k t typed) with
       | ok _ -> r_accept
-      | err (rejected why) -> (
-        st64 m msg why;
+      | err e when is_rejected e -> (
+        st64 m msg (rejected_msg e);
         r_reject
       )
       | err e -> fail e;
@@ -587,7 +587,7 @@ let {pub} ref_answer : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / clock, alloc,
     let here := attempt_begin m g_escape;
     let r := match with attempt (ref_answer_try m k t msg typed) with
       | ok x -> x
-      | err (left (way, _)) when way = here -> r_decline
+      | err e when e = left here -> r_decline
       | err e -> fail e;
     attempt_end m here;
     r
@@ -910,7 +910,7 @@ let report_both_disagree : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / cl
     match stands with
       | true -> (
         add64 m (c + 56) 1;
-        say m "no evidence: record ${t}, ";
+        say m (made (with attempt ("no evidence: record ${t}, ")));
         say_cstr m n;
         say m ", stands on a rejected one; reference kernel: ";
         say_cstr m msg;
@@ -918,7 +918,7 @@ let report_both_disagree : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / cl
       )
       | false -> (
         add64 m (c + 48) 1;
-        say m "DISAGREE: record ${t}: the fast kernel accepts ";
+        say m (made (with attempt ("DISAGREE: record ${t}: the fast kernel accepts ")));
         say_cstr m n;
         say m "; reference kernel: ";
         say_cstr m msg;
@@ -950,7 +950,7 @@ let report_both_tell : mut ram -> u64 -> u64 -> u32 -> u8 -> u8 -> bool -> () / 
         match tell_it with
           | false -> ()
           | true -> (
-            say m "rejected: record ${t}: ";
+            say m (made (with attempt ("rejected: record ${t}: ")));
             say_cstr m n;
             say m ": ";
             say_cstr m msg;
@@ -1007,9 +1007,9 @@ let report_both_summary : mut ram -> u64 -> () / alloc, state, diverge, fail esc
     let disagree := ld64 m (c + 48);
     let tainted := ld64 m (c + 56);
     // tools/fuzz.py reads this line.
-    say m "both: ${ntasks} records, ${fast} accepted by the fast kernel, ${agreed} by both, ";
-    say m "${gave_up} given up by the fast kernel and accepted, ${rejected_} rejected, ${skipped} skipped, ";
-    say m "${undecided} undecided, ${disagree} disagreements, ${tainted} without evidence\n"
+    say m (made (with attempt ("both: ${ntasks} records, ${fast} accepted by the fast kernel, ${agreed} by both, ")));
+    say m (made (with attempt ("${gave_up} given up by the fast kernel and accepted, ${rejected_} rejected, ${skipped} skipped, ")));
+    say m (made (with attempt ("${undecided} undecided, ${disagree} disagreements, ${tainted} without evidence\n")))
   )
 
 // check.cpp:377-380
@@ -1942,7 +1942,7 @@ let print_totals_by_kind : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, di
           say m " ";
           let ns := ld64 m (kind_ns + k * 8);
           out_f64 m stderr_ (check_2_seconds ns) 2;
-          say m "s/${count}"
+          say m (made (with attempt ("s/${count}")))
         ));
       print_totals_by_kind m kind_ns kind_n (k + 1)
     )
@@ -1956,7 +1956,7 @@ let print_totals_given_up : mut ram -> u64 -> u32 -> () / alloc, state, diverge,
       | true -> (
         let e := sum + workerstate_why + u64 i * whycount_sizeof;
         let k := ld64 m (e + whycount_n);
-        say m "  given up: ${k} in ";
+        say m (made (with attempt ("  given up: ${k} in ")));
         let ns := ld64 m (e + whycount_ns);
         out_f64 m stderr_ (check_2_seconds ns) 2;
         say m "s: ";
@@ -1972,7 +1972,7 @@ let print_totals_fast : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
   | m sum f -> (
     let accepted := ld64 m (f + faststats_accepted);
     let fallbacks := ld64 m (f + faststats_fallbacks);
-    say m "fast kernel: ${accepted} accepted, ${fallbacks} given up after ";
+    say m (made (with attempt ("fast kernel: ${accepted} accepted, ${fallbacks} given up after ")));
     let gave := ld64 m (sum + workerstate_gave_up_ns);
     out_f64 m stderr_ (check_2_seconds gave) 2;
     say m "s (then ";
@@ -2023,11 +2023,11 @@ let {pub} print_totals : mut ram -> u64 -> i32 -> () / alloc, state, diverge, fa
     print_totals_by_kind m kind_ns kind_n 0;
     say m "\n";
     let ref_n := ld64 m (sum + workerstate_ref_only_n);
-    say m "reference kernel only: ${ref_n} records, ";
+    say m (made (with attempt ("reference kernel only: ${ref_n} records, ")));
     let ref_ns := ld64 m (sum + workerstate_ref_only_ns);
     out_f64 m stderr_ (check_2_seconds ref_ns) 2;
     let typed_n := ld64 m (sum + workerstate_typed_n);
-    say m "s; before, the fast kernel typed ${typed_n} blocks in ";
+    say m (made (with attempt ("s; before, the fast kernel typed ${typed_n} blocks in ")));
     let typed_ns := ld64 m (sum + workerstate_typed_ns);
     out_f64 m stderr_ (check_2_seconds typed_ns) 2;
     say m "s\n";
@@ -2054,7 +2054,7 @@ let run_deep_go : mut ram -> u64 -> () / clock, alloc, state, diverge, fail esca
     xfree m p;
     match f with
       | 1 -> reader_work_cold m arg t
-      | _ -> fail (bug "check.cpp:944: run_deep of an unknown function")
+      | _ -> fail (bug m "check.cpp:944: run_deep of an unknown function")
   )
 
 // s.run(s.arg)  (check.cpp:667)
@@ -2063,7 +2063,7 @@ let started_run : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fa
     | 1 -> worker m arg
     | 2 -> first_thread m arg
     | 3 -> run_deep_go m arg
-    | _ -> fail (bug "check.cpp:667: start of an unknown function")
+    | _ -> fail (bug m "check.cpp:667: start of an unknown function")
 
 // void* started(void* p)  (check.cpp:663)
 let {pub} started : mut ram -> u64 -> u64 / clock, alloc, state, diverge, fail escape :=
@@ -2099,7 +2099,7 @@ let {pub} all_done : mut ram -> () / alloc, state, diverge, fail escape :=
     let running := ld32 m gv_g_running;
     match running with
       | 0 -> ()
-      | _ -> fail (bug "check.cpp:687: waits for a thread that cannot end")
+      | _ -> fail (bug m "check.cpp:687: waits for a thread that cannot end")
   )
 
 // the loop of start_others
@@ -2205,7 +2205,7 @@ let early_begin_on : mut ram -> u32 -> () / clock, alloc, state, diverge, fail e
     stb m gv_g_quot_init quot;
     let verbose := ldb m gv_g_verbose;
     (match verbose with
-      | true -> say m "checking while reading, from record ${records} on; "
+      | true -> say m (made (with attempt ("checking while reading, from record ${records} on; ")))
       | false -> ());
     let verbose2 := ldb m gv_g_verbose;
     prelude_admit m verbose2;
@@ -2253,8 +2253,8 @@ let early_block_try : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, 
     let mark := try_begin m;
     (match with attempt (early_block_body m k t good) with
       | ok _ -> ()
-      | err (rejected _) -> ()
-      | err out_of_fuel -> ()
+      | err e when is_rejected e -> ()
+      | err e when e = out_of_fuel -> ()
       | err e -> fail e);
     try_end m mark
   )
@@ -2265,7 +2265,7 @@ let early_block_left : mut ram -> u64 -> u32 -> u64 -> bool / clock, alloc, stat
     let here := attempt_begin m g_escape;
     let left_ := match with attempt (early_block_try m k t good) with
       | ok _ -> false
-      | err (left (w, _)) when w = here -> true
+      | err e when e = left here -> true
       | err e -> fail e;
     attempt_end m here;
     left_
@@ -2641,8 +2641,8 @@ let confirm_early_tell : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, stat
     let next_put := ld32 m gv_g_next_put_off;
     let nput := ld32 m gv_g_nput_off;
     let not_begun := nput - next_put;
-    say m "while reading: ${n} records accepted, ${left_} given up; ${nput} put off, ${not_begun} of them not begun; ";
-    say m "${dropped} have to be checked again; of the accepted ones ${blocks} are blocks\n"
+    say m (made (with attempt ("while reading: ${n} records accepted, ${left_} given up; ${nput} put off, ${not_begun} of them not begun; ")));
+    say m (made (with attempt ("${dropped} have to be checked again; of the accepted ones ${blocks} are blocks\n")))
   )
 
 // for (u32 t = 0; t < n; t++)  (check.cpp:940-951)
@@ -2759,7 +2759,7 @@ let first_thread_tell : mut ram -> u64 -> bool -> f64 -> f64 -> () / clock, allo
     (match ordered with
       | true -> say m "every record comes after what it names"
       | false -> say m "out of order");
-    say m "; ${careful} of ${plain} plain records are for the reference kernel only";
+    say m (made (with attempt ("; ${careful} of ${plain} plain records are for the reference kernel only")));
     let searched := ldb m (f + first_searched);
     (match searched with
       | true -> (
@@ -2842,7 +2842,7 @@ let first_thread_go : mut ram -> u64 -> () / clock, alloc, state, diverge, fail 
     let cap := ld32 m (gv_g + store_decl_cap);
     let ndecls := ld32 m (gv_g + store_ndecls);
     (match true with
-      | _ when (0 < cap) ∧ (cap < ndecls) -> fail (bug "check.cpp:971: !G.decl_cap || G.ndecls <= G.decl_cap")
+      | _ when (0 < cap) ∧ (cap < ndecls) -> fail (bug m "check.cpp:971: !G.decl_cap || G.ndecls <= G.decl_cap")
       | _ -> ());    // see const_info
     // What does this export's prelude let the kernel compute natively? And could the
     // declarations be replayed one after the other? Settled first: definitions that

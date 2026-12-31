@@ -62,9 +62,9 @@ let env.package.lay_store_h.(
   store_nnames, store_nnodes, store_node_cap, store_nodes, store_ntasks, store_tasks, times_ready_at_first,
 )
 let env.package.machine.(
-  bug, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64, ld8,
-  ldb, lit, memchr, memcmp, memcpy, memset, parse_error, ram, st32, st64, st8, stack_alloc, stack_release,
-  stack_top, stb, strlen, u32_of_i32,
+  bug, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64,
+  ld8, ldb, lit, memchr, memcmp, memcpy, memset, parse_error, ram, st32, st64, st8, stack_alloc,
+  stack_release, stack_top, stb, strlen, u32_of_i32, unknown,
 )
 let env.package.reader_2.(settle_row, worker_emit_single, worker_ind_rec)
 let env.package.reader_3.(worker_claim)
@@ -4171,7 +4171,7 @@ let worker_members_call : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, div
       | 14 -> worker_ind_type_lambda m self env k
       | 15 -> worker_ind_ctor_lambda m self env k
       | 16 -> worker_rec_rule_lambda m self env k
-      | _ -> fail (bug "worker_members: unknown lambda")
+      | _ -> fail (bug m "worker_members: unknown lambda")
   )
 
 // the loop of members()
@@ -4529,7 +4529,7 @@ let worker_elements_call : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
       | 1 -> worker_ind_ctor m self
       | 2 -> worker_ind_rec m self
       | 3 -> worker_rec_rule m self
-      | _ -> fail (bug "worker_elements: unknown lambda")
+      | _ -> fail (bug m "worker_elements: unknown lambda")
   )
 
 // the loop of elements()

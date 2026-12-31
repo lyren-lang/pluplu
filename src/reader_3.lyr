@@ -51,9 +51,10 @@ let env.package.lay_store_h.(
   times_ready_at_first, times_room, times_when_read,
 )
 let env.package.machine.(
-  decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_size, i32_of_u32, ld32, ld64, ld8, ldb,
-  lit, memcpy, memset, out_f64, parse_error, ram, say, say_cstr, st32, st64, st8, stack_alloc,
-  stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32, u64_of_i64, xfree, xmalloc,
+  decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_size, i32_of_u32, ld32, ld64, ld8,
+  ldb, lit, made, memcpy, memset, out_f64, parse_error, ram, rejected, say, say_cstr, st32, st64, st8,
+  stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32, u64_of_i64,
+  unknown, xfree, xmalloc,
 )
 let env.package.options.(env_chunk, env_cold, env_force_cold, env_look, env_piece, env_pool, setting_or)
 let env.package.reader_1.(
@@ -383,7 +384,7 @@ let {pub} reader_parse_chunk : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc
     let mark := try_begin m;
     let broke := match with attempt (reader_parse_body m self w ci held stop_) with
       | ok _ -> false
-      | err parse_error -> true
+      | err e when e = parse_error -> true
       | err e -> fail e;
     try_end m mark;
     (match broke with
@@ -588,7 +589,7 @@ let export_header_format : mut ram -> u64 -> u64 -> u64 -> bool -> bool / alloc,
     let mark := try_begin m;
     let (broke, fmt) := match with attempt (header_format m w buf end_) with
       | ok f -> (false, f)
-      | err parse_error -> (true, 0)
+      | err e when e = parse_error -> (true, 0)
       | err e -> fail e;
     try_end m mark;
     match broke with
@@ -1381,14 +1382,14 @@ let export_report :
     let nnames := ld32 m (gv_g + store_nnames);
     let nlevels := ld32 m (gv_g + store_nlevels);
     let nnodes := ld32 m (gv_g + store_nnodes);
-    say m "s: ${lines} lines, ${nnames} names, ${nlevels} levels, ${nnodes} exprs (${nlate} settled late), ";
+    say m (made (with attempt ("s: ${lines} lines, ${nnames} names, ${nlevels} levels, ${nnodes} exprs (${nlate} settled late), ")));
     let ndecls := ld32 m (gv_g + store_ndecls);
     let ntasks := ld32 m (gv_g + store_ntasks);
     let format := ld32 m (gv_g + store_format);
     let minor : u32 := match format with
       | 31 -> 1
       | _ -> 2;
-    say m "${ndecls} decls, ${ntasks} tasks, format 3.${minor}";
+    say m (made (with attempt ("${ndecls} decls, ${ntasks} tasks, format 3.${minor}")));
     let dup_names := ldb m (gv_g + store_dup_names);
     (match dup_names with
       | true -> say m ", duplicate names merged"
@@ -1409,7 +1410,7 @@ let export_report_cold : mut ram -> u64 -> () / alloc, state, diverge, fail esca
       | false -> ());
     let nthreads := ld32 m (r + reader_feed + feed_nthreads);
     let nslots := ld32 m (r + reader_feed + feed_nslots);
-    say m " by ${nthreads} threads into ${nslots} places; the others had nothing to do for ";
+    say m (made (with attempt (" by ${nthreads} threads into ${nslots} places; the others had nothing to do for ")));
     let waited := ld64 m (r + reader_feed + feed_waited);
     out_f64 m stderr_ (bits.f64 waited) 3;
     say m "s, all together\n"

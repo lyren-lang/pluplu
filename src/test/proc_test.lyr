@@ -4,18 +4,21 @@ let env.package.base.(
 )
 let env.package.globals.(gv_want_large_pages_off)
 let env.package.lay_store_h.(memorycounts_given)
-let env.package.machine.(bug, cstr, escape, ld64, ram, ram_new, stack_alloc, stb, strlen)
+let env.package.machine.(
+  bug, cstr, escape, failure_text, ld64, made, ram, ram_new, stack_alloc, stb, strlen,
+)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
 let env.core.mem.(alloc, mut)
 let env.core.result.(err, ok)
 let env.std.(fs)
-let env.std.host.(exit, failure, success)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
 let env.std.io.(println)
 
-let verify : bool -> () / fail escape :=
-  | true -> ()
-  | false -> fail (bug "memory statistics")
+let verify : mut ram -> bool -> () / alloc, state, diverge, fail escape :=
+  | _ true -> ()
+  | m false -> fail (bug m "memory statistics")
 
 let test_proc : mut ram -> () / clock, fs.read, alloc, state, diverge, log, fail escape :=
   | m -> (
@@ -24,33 +27,33 @@ let test_proc : mut ram -> () / clock, fs.read, alloc, state, diverge, log, fail
     let rate := clock_rate m;
     let latency := lone_read m buf 64;
     let t1 := now_seconds m;
-    verify (t0 < t1);
-    verify (0.0 < rate);
-    verify (0.0 < latency);
+    verify m (t0 < t1);
+    verify m (0.0 < rate);
+    verify m (0.0 < latency);
     let path := cstr m "build/proc-test.txt";
     let read_ok := small_file m path buf 4096;
-    verify read_ok;
+    verify m read_ok;
     let key := cstr m "MemFree";
     let kb := number_after m buf key;
-    verify (decide_bool (kb = 12345));
+    verify m (decide_bool (kb = 12345));
     let pages := buddy_pages m buf 0;
-    verify (decide_bool (pages = 21));
+    verify m (decide_bool (pages = 21));
     let truncated := small_file m path buf 5;
-    verify truncated;
+    verify m truncated;
     let buf_len := strlen m buf;
-    verify (decide_bool (buf_len = 4));
+    verify m (decide_bool (buf_len = 4));
     let bad_path := cstr m "build/proc-test.txt/no-such-file";
     match small_file m bad_path buf 64 with
-      | true -> fail (bug "non-file read")
+      | true -> fail (bug m "non-file read")
       | false -> (
         let free_ := memory_free m;
         let ready := large_pages_ready m;
         memory_counts m buf;
         let given := ld64 m (buf + memorycounts_given);
-        println "memory free ${free_}, large pages ${ready}, given ${given}";
+        println (made (with attempt ("memory free ${free_}, large pages ${ready}, given ${given}")));
         stb m gv_want_large_pages_off true;
         let spare_ := large_pages_to_spare m 0;
-        verify (decide_bool (spare_ = 0))
+        verify m (decide_bool (spare_ = 0))
       )
   )
 
@@ -60,7 +63,6 @@ let main : () -> exit / clock, fs.read, io, log, alloc, state, diverge :=
       let m := mut fresh;
       match with attempt (test_proc m) with
         | ok _ -> success
-        | err (bug msg) -> (println "${msg}"; failure 1)
-        | err _ -> failure 2
+        | err e -> (println "FAILED"; println (failure_text e); let _ := write_error (vec.view m.e); failure 1)
     )
     | err _ -> failure 2

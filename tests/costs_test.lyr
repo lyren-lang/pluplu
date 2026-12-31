@@ -1,7 +1,7 @@
 // The second function is reached via a jump. Its first instruction must count
 // even though Callgrind still calls it part of the preceding function.
 let env.core.(
-  bool.(bool, false, true), mem.(ref), result.(err, ok), task.(async), text.(string),
+  bool.(bool, false, true), effect.(attempt, fail), failure.(oom), mem.(alloc, ref), result.(err, ok), task.(async), text.(string),
 )
 let env.std.(fs, process, text)
 let env.std.host.(command, failure, program, success, with_argument)
@@ -12,27 +12,27 @@ let names : string := "0000000000400100 t p1_1_fk_run\n0000000000400200 t m3_fn_
 let cpp : string := "fn=main\n0x10 0 1\ncfn=FK::run(int)\ncalls=2 0x20 0\n0x11 0 6\nfn=FK::run(int)'2\n0x20 0 2\n0x21 0 4\ntotals: 7\n"
 let lyr : string := "fn=0x0000000000400100\n0x400100 0 2\n0x4001ff 0 8\n0x400200 0 2\n0x400204 0 1\ntotals: 13\n"
 
-let events : string -> string :=
+let events : string -> string / alloc, fail oom :=
   | fn_name -> (
     let a := "# Samples: 1 of event 'cycles/period=101/u'\n100%|101|[.] ${fn_name}|-\n";
     let b := "# Samples: 1 of event 'branch-misses/period=7/u'\n100%|7|[.] ${fn_name}|-\n";
     "${a}${b}# Samples: 1 of event 'cache-misses/period=13/u'\n100%|13|[.] ${fn_name}|-\n"
   )
 
-let put : string -> ref string -> bool / fs.write :=
+let put : string -> ref string -> bool / fs.write, alloc, fail oom :=
   | file body -> match fs.write_text "${dir}/${file}" body with
     | ok _ -> true
     | err _ -> false
 
-let setup : () -> bool / fs.write :=
+let setup : () -> bool / fs.write, alloc, fail oom :=
   | () -> put "names" names ∧ put "a.pc" "${head}${cpp}" ∧ put "b.pc" "${head}${lyr}"
     ∧ put "a.pmu" (events "FK::run") ∧ put "b.pmu" (events "p1_1_fk_run")
 
-let report : () -> command :=
+let report : () -> command / alloc, fail oom :=
   | () -> program "build/costs" |> with_argument "${dir}/names"
     |> with_argument "${dir}/a" |> with_argument "${dir}/b"
 
-let good : () -> bool / async, process :=
+let good : () -> bool / async, process, alloc, fail oom :=
   | () -> match process.output (report ()) with
     | ok out when out.status = 0 -> (
       let s := string.view out.text;
@@ -41,18 +41,18 @@ let good : () -> bool / async, process :=
     )
     | _ -> false
 
-let refused : () -> bool / async, process :=
+let refused : () -> bool / async, process, alloc, fail oom :=
   | () -> match process.run (report ()) with
     | ok 1 -> true
     | _ -> false
 
-let missing_event : () -> bool / async, process, fs.write :=
+let missing_event : () -> bool / async, process, fs.write, alloc, fail oom :=
   | () -> (
     let incomplete : string := "# Samples: 1 of event 'cycles/period=101/u'\n100%|101|[.] FK::run|-\n";
     put "a.pmu" incomplete ∧ refused () ∧ put "a.pmu" (events "FK::run")
   )
 
-let main :=
+let run_main :=
   | () -> match fs.create_dir_all dir with
     | err _ -> failure 1
     | ok _ -> match setup () ∧ good () ∧ missing_event () with
@@ -62,3 +62,8 @@ let main :=
         | true -> match put "names" "${names}${names}" ∧ refused () with
           | false -> failure 1
           | true -> success
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

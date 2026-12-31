@@ -12,8 +12,8 @@ let env.package.const_reader.(ki, kk)
 let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)
 let env.package.machine.(
-  bug, declined, escape, ld32, ld64, memset, mod64, ram, ram_new, st64, st8, stack_alloc, stack_release,
-  stack_top, strlen, u32_of_i32, xfree, xmalloc,
+  escape, failure_text, ld32, ld64, made, memset, mod64, ram, ram_new, st64, st8, stack_alloc,
+  stack_release, stack_top, strlen, u32_of_i32, xfree, xmalloc,
 )
 let env.core.arith.(mod)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -23,10 +23,11 @@ let env.core.mem.(alloc, mut)
 let env.core.num.(u8, u32, u64)
 let env.core.result.(err, ok)
 let env.core.text.(str)
-let env.std.host.(exit, failure, success)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
 
-let line2 : str -> u64 -> u64 -> () / log :=
-  | name i v -> println "${name} ${i} ${v}"
+let line2 : str -> u64 -> u64 -> () / log, alloc, fail escape :=
+  | name i v -> println (made (with attempt ("${name} ${i} ${v}")))
 
 let b01 : bool -> u64 :=
   | true -> 1
@@ -659,16 +660,10 @@ let everything : mut ram -> () / alloc, state, diverge, log, fail escape :=
 let run : mut ram -> exit / alloc, io, state, diverge, log :=
   | m -> match with attempt (everything m) with
     | ok _ -> success
-    | err (bug s) -> (
-      println "FAILED: ${s}";
-      failure 1
-    )
-    | err (declined s) -> (
-      println "FAILED: declined: ${s}";
-      failure 1
-    )
-    | err _ -> (
+    | err e -> (
       println "FAILED";
+      println (failure_text e);
+      let _ := write_error (vec.view m.e);
       failure 1
     )
 

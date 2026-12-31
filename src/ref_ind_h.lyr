@@ -4,7 +4,9 @@ let env.package.base_h.(vec_ctor, vec_dtor)
 let env.package.lay_ref_ind_h.(
   inddecl_cname, inddecl_ctype, inddecl_lps, inddecl_nlp, inddecl_nparams, inddecl_types,
 )
-let env.package.machine.(escape, ram, st32, st64)
+let env.package.machine.(
+  escape, ram, st32, st64,
+)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u64)

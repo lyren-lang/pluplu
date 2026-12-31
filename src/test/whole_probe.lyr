@@ -6,7 +6,9 @@ let env.package.fast_h.(fast_h_init)
 let env.package.fast_info.(fast_info_init)
 let env.package.fast_tc.(fast_tc_init)
 let env.package.implicit.(implicit_init)
-let env.package.machine.(escape, ram, ram_new)
+let env.package.machine.(
+  escape, ram, ram_new,
+)
 let env.package.main.(main_init, plu_main)
 let env.package.prelude.(prelude_init)
 let env.package.reader_1.(reader_init)

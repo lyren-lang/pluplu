@@ -6,7 +6,9 @@ let env.core.io.(println)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
-let env.package.machine.(escape, ld32, ram, ram_new, st32, xmalloc)
+let env.package.machine.(
+  escape, ld32, made, ram, ram_new, st32, xmalloc,
+)
 let env.std.host.(exit, failure, now, success)
 
 let run_helpers : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
@@ -33,7 +35,7 @@ let main : () -> exit / alloc, io, state, diverge, log, clock :=
     | ok fresh -> (
       let m := mut fresh;
       (match with attempt (work m) with
-        | ok (r, t) -> println "ok ${r} ${t} ms"
+        | ok (r, t) -> println (made (with attempt ("ok ${r} ${t} ms")))
         | err _ -> println "failed");
       success
     )

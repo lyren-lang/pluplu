@@ -1,6 +1,7 @@
 let env.core.(
   arith.(div),
-  effect.(diverge, log),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
   io.(println),
   mem.(alloc, ref),
   num.(u8, u32, u64),
@@ -21,7 +22,7 @@ let arg : u32 -> string -> string / io :=
 
 let header : string := "{\"meta\":{\"exporter\":{\"name\":\"lean4export\",\"version\":\"3.2.0\"},\"format\":{\"version\":\"3.2.0\"},\"lean\":{\"version\":\"4.38.0-rc1\",\"githash\":\"0000000000000000000000000000000000000000\"}}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n{\"ie\":1,\"sort\":0}\n"
 
-let generate : u32 -> u32 -> ref string -> u8 / fs.write, alloc, diverge :=
+let generate : u32 -> u32 -> ref string -> u8 / fs.write, alloc, diverge, fail oom :=
   | i size path when i <= size -> (
     let name := "{\"in\":${i},\"str\":{\"pre\":0,\"str\":\"example${i}\"}}\n";
     let body := "{\"def\":{\"all\":[${i}],\"levelParams\":[],\"name\":${i},\"safety\":\"safe\",\"type\":0,\"value\":1,\"hints\":\"opaque\"}}\n";
@@ -35,7 +36,7 @@ let label : u32 -> string :=
   | 0 -> "lyren"
   | _ -> "pluplu"
 
-let timed : u32 -> u32 -> command / alloc, io :=
+let timed : u32 -> u32 -> command / alloc, io, fail oom :=
   | trial which -> (
     let name := label which;
     let timer := tool "/usr/bin/time" |> with_argument "-v" |> with_argument "-o"
@@ -47,7 +48,7 @@ let timed : u32 -> u32 -> command / alloc, io :=
       |> with_argument "build/defs-${size ()}.ndjson"
   )
 
-let trial_run : u32 -> u32 -> u8 / alloc, io, async, process, clock, fs.write, log :=
+let trial_run : u32 -> u32 -> u8 / alloc, io, async, process, clock, fs.write, log, fail oom :=
   | trial which -> (
     let cmd := timed trial which;
     let start := now ();
@@ -65,7 +66,7 @@ let trial_run : u32 -> u32 -> u8 / alloc, io, async, process, clock, fs.write, l
       | _ -> 1
   )
 
-let trials : u32 -> u8 / alloc, io, async, process, clock, fs.write, log, diverge :=
+let trials : u32 -> u8 / alloc, io, async, process, clock, fs.write, log, diverge, fail oom :=
   | 7 -> 0
   | i -> (
     let trial := match i with
@@ -78,7 +79,7 @@ let trials : u32 -> u8 / alloc, io, async, process, clock, fs.write, log, diverg
       | _ -> 1
   )
 
-let main :=
+let run_main :=
   | () -> match fs.create_dir_all "build" with
     | err _ -> failure 2
     | ok _ -> (
@@ -120,7 +121,7 @@ let measure : str -> (u64, u64, u64, u64, u64, u64) -> str -> (u64, u64, u64, u6
       | ok n -> insert values n
       | err _ -> values
 
-let report : str -> str -> str -> () / log, diverge, alloc :=
+let report : str -> str -> str -> () / log, diverge, alloc, fail oom :=
   | name key csv -> (
     let inf := u64 1000000000000000;
     let (a,_,c,d,_,f) := text.lines (measure key) (inf,inf,inf,inf,inf,inf) csv;
@@ -128,7 +129,7 @@ let report : str -> str -> str -> () / log, diverge, alloc :=
     println "${name} min=${a} median=${median} max=${f} ns"
   )
 
-let summary : () -> exit / fs.read, log, diverge, alloc :=
+let summary : () -> exit / fs.read, log, diverge, alloc, fail oom :=
   | () -> match fs.read_to_string "build/times.csv" with
     | err _ -> failure 2
     | ok csv -> (
@@ -136,3 +137,8 @@ let summary : () -> exit / fs.read, log, diverge, alloc :=
       report "pluplu" ",pluplu," (string.view csv);
       success
     )
+
+let main :=
+  | () -> match with attempt (run_main ()) with
+    | ok code -> code
+    | err _ -> failure 1

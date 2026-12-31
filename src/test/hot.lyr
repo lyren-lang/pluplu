@@ -12,7 +12,9 @@ let env.package.fk_cache.(fkc_loose_finish_val, fkc_loose_lookup_val, fkc_set_pl
 let env.package.fk_frame.(fkf_alloc, fkf_set)
 let env.package.fk_intern.(fk_nl_get_id, fk_nl_put, fk_nl_set_n)
 let env.package.fk_val.(val_get_u32, val_init_tiers, val_set_u32)
-let env.package.machine.(bug, ctz64, escape, ld32, ld64, ram, ram_new, st64, xmalloc)
+let env.package.machine.(
+  bug, ctz64, escape, ld32, ld64, made, ram, ram_new, st64, xmalloc,
+)
 let env.std.(host.(argument, exit, failure, now, success), vec)
 
 let rounds : u32 := 1000000
@@ -40,7 +42,7 @@ let setup : mut ram -> u64 / alloc, state, diverge, fail escape :=
     fkf_set m top 0 17;
     let rows : array u32 8 := [0, 0, t_bvar, 0, t_mdata, 1, 0, 0];
     (match vec.append rows[0..8] m.nodes with
-      | err _ -> fail (bug "cannot allocate rows")
+      | err _ -> fail (bug m "cannot allocate rows")
       | ok _ -> ());
     let _ := fkc_set_places m 60 54 60 60 60 60;
     let (_, slot) := fkc_loose_lookup_val m 4095 12 1 0;
@@ -98,7 +100,7 @@ let run : mut ram -> u32 -> exit / alloc, state, clock, log, diverge, fail escap
       | 6 -> u64 1
       | 8 -> u64 0
       | _ -> u64 rounds * 17;
-    println "iterations=${rounds} ns=${elapsed} check=${check}";
+    println (made (with attempt ("iterations=${rounds} ns=${elapsed} check=${check}")));
     match true with
       | _ when check = want -> success
       | _ -> failure 1

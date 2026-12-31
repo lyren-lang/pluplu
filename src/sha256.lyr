@@ -1,8 +1,7 @@
 // Native Lyren implementation of SHA-256 (with compatibility wrappers for ram callers).
 let env.package.lay_sha256_h.(sha256_buf, sha256_fill, sha256_h, sha256_total)
 let env.package.machine.(
-  bswap32, bswap64, escape, ld32, ld32u, ld64, memcpy, memset, ram, st32, st64, st8, stack_alloc,
-  stack_release, stack_top,
+  bswap32, bswap64, escape, ld32, ld32u, ld64, memcpy, memset, ram, st32, st64, st8,
 )
 let env.core.array.(array)
 let env.core.bool.(false, true)

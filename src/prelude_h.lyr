@@ -5,7 +5,9 @@ let env.package.lay_prelude_h.(
   prelude_list_get, prelude_list_get_d, prelude_list_get_fin, prelude_list_length, prelude_list_set,
   prelude_native, prelude_sizeof,
 )
-let env.package.machine.(escape, ld32, memset, ram, st32)
+let env.package.machine.(
+  escape, ld32, memset, ram, st32,
+)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
