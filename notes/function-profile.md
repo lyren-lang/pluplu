@@ -46,7 +46,7 @@
 ## 再現手順
 
 1. [README](../README.md) の手順で tasks を作り、`./tasks tools` と `./tasks test-profile` を実行する。後者では異常系の確認のため invalid という診断も出る。Linux x86-64、GNU coreutils、nm、perf、Callgrind が必要。比較にはシンボルを残した C++ 実行ファイルを使う。
-2. `.vendor/lyr-path` に boot の lyr の絶対パスを置く。boot を作った版と同じ Lyren ソースを用意し、`build/symbols /path/to/lyren src 36 75` を実行する。引数は順に Lyren ソース（既定 .vendor/lyren）、entry.lyr のあるディレクトリ（既定 src）、非公開名をつづるモジュール番号（何個でも可、省略可）。この版の 36 は bignum、75 は closed。番号はビルドによって変わる。ソースだけを更新した既存の boot との混用は避ける。
+2. `./tasks bench` か `build/lyren bench` で最新の Lyren を `build/fresh` に用意し、`build/symbols build/fresh/lyren src 36 75` を実行する。引数は順に Lyren ソース（既定 build/fresh/lyren）、entry.lyr のあるディレクトリ（既定 src）、非公開名をつづるモジュール番号（何個でも可、省略可）。この版の 36 は bignum、75 は closed。番号はビルドによって変わる。ソースだけを更新した既存の boot との混用は避ける。
 3. `build/sample .vendor/arena/good/perf/grind-field-kernel-cancel.ndjson build/functions/grind` で採取する。出力先は未作成のディレクトリを指定する。末尾に perf、valgrind、C++ 実行ファイルのパスをこの順に指定できる。既定の参照版は `.vendor/pluplu/pluplu`。両者で `-j 1` と終了値 0 を前提にする。計測前後に実行ファイルと入力の SHA-256 を照合する。
 4. 出力先の costs.tsv を見る。names はアドレス順の nm 出力、cpp と lyr の各接頭辞で .perf が perf record、.pmu が perf report、.pc が命令位置付き Callgrind 出力。再集計は `build/costs build/functions/grind/names build/functions/grind/cpp build/functions/grind/lyr` で標準出力に出る。
 5. `./tasks hot` の後、例えば `build/hot ld32` を実行する。grind の Lyr 自己 Ir 上位順に ld32、fk_eval、fk_value_miss、take_pair_fr、val_get_u32、st64、nl_vec_put、ld64、loose_write_key、ctz64 を指定できる。各モード 100 万回、準備と結果確認は時間外。非公開関数は公開経路を通す。ループと分岐を含む固定入力なので、同じモードの変更前後を比較する。
@@ -243,3 +243,27 @@ a2a6c20 の実行命令 36.0 億（関数名付きの版、callgrind）を種類
 合計は約 26%。これを全部なくしても約 26.7 億命令で、C++ の 1.45 倍になる。早く返る経路にも退避と残量確認が残る件は、上流の [#9835](https://github.com/lyren-lang/lyren/issues/9835) に登録した。
 
 C++ は 2 MiB ページを使い、Lyr の実行環境は使わない。ただし C++ でこれを止めても grind のサイクルの増加は 6% 以下で、TLB とキャッシュのミスの数も両者でほぼ同じだった。grind の差の主な原因ではない。
+
+### 番地の変換をなくす
+
+1:1 で移した部分は C++ のポインタを番地で表す。以前は `ld64` などが毎回ページ表を引いていた。いまは番地を 2 種類に分ける。
+
+- 近い番地。語の番号は番地から計算で決まり、長さとの比較 1 回で読める。
+- 遠い番地。4 MiB 以上のブロックだけが使う。従来どおり、最初に書いた 64 KiB から実体を持つ。大きな表は最悪の場合に合わせて予約され、大半は書かれないため。
+
+語の `vec` は最初に 64 MiB の容量を取る。書かない部分は実メモリを使わず、伸びるときのコピーもなくなる。
+
+読み込みは、遠い番地の経路も関数を呼ばずに書く。Coda は何も呼ばない小さな関数を優先して展開する。この経路を別の関数にすると、grind は 3,292.7M から 3,513.9M 命令に増えた。
+
+コンパイラは Lyren bf93d99d97。命令数とサイクル（ユーザー側）は 5 回の中央値、メモリは常駐量の最大。計測中は他の処理も動いていたので、サイクルは目安。
+
+|入力|命令 前|命令 後|サイクル 前|サイクル 後|メモリ 前|メモリ 後|
+|---|---:|---:|---:|---:|---:|---:|
+|grind|3,348.0M|3,292.7M|2,207M|2,160M|51.2 MB|53.4 MB|
+|gf3|3,335.5M|3,290.5M|2,273M|2,287M|55.6 MB|27.7 MB|
+|magma|445.8M|415.2M|208M|206M|15.5 MB|17.1 MB|
+|init-prelude|674.8M|594.7M|359M|352M|15.9 MB|21.8 MB|
+|defs-1000|59.2M|50.5M|27.1M|25.6M|4.0 MB|3.6 MB|
+|beta-ladder|81.1M|71.7M|42.7M|39.6M|11.8 MB|10.2 MB|
+
+単体テストと変異テスト 13 件は合格。Arena と追加ケースの計 497 件の差は、従来と同じ args-before-unfold-tree の 1 件だけ。

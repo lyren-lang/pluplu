@@ -297,14 +297,9 @@ let {pub} reserve_pages : mut ram -> u64 -> bool -> u64 / alloc, state, diverge,
 // void release_pages(void* p, size_t bytes)  (base.cpp:263)
 let {pub} release_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ 0 _ -> ()
-  | m p bytes -> (
+  | m p _ -> (
     let raw := ld64 m (p - 8);
-    let wanted := match bytes with
-      | 0 -> 1
-      | _ -> bytes;
-    let len := whole_pages m wanted;
-    zero_pages m p (len + 4096);
-    heap_free m raw
+    heap_free m raw    // pages are cleared when they are taken again
   )
 
 // void renew_pages(void* p, size_t bytes)  (base.cpp:267)

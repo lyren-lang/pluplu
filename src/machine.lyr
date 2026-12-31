@@ -29,8 +29,10 @@ let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, i32, i64, u8, u16, u32, u64, u128)
 let env.core.option.(none, some)
 let env.core.result.(err, ok, result)
+let env.core.simd.(simd)
 let env.core.text.(str, string)
 let env.std.(num.u64, vec)
+let env.alloc.vec.(reserve)
 
 // Why a computation was left: the exceptions of C++, leave(), and the ends of
 // the process. One type for all of them, so that a place which catches one
@@ -120,14 +122,16 @@ let {pub} rec_info := (
 )
 
 let {pub} ram := (
-  w : vec u64,          // the words that have been written, in pages of 8192; the first page stays zero
-  pt : vec u32,         // for each 64 KiB of addresses the first word of its page in w, 0 while nothing is written
-  spare : vec u32,      // pages of w that were given back
+  w : vec u64,          // the words at the addresses from 64 on, behind a first page of 8192 that stays zero
+  pt : vec u32,         // for each 64 KiB of addresses their first word in w, 0 for a far page that was not written
+  spare : vec u32,      // pages of w that far addresses gave back
   t : vec u8,           // the input file bytes (plus 64 zero pad bytes after file_load)
   e : vec u8,           // text for stderr that is not written yet
   o : vec u8,           // text for stdout that is not written yet
   file_len : u64,       // how many bytes the input file has
-  brk : u64,            // end of the addresses that have been given out
+  brk : u64,            // end of the near addresses that have been given out
+  near_end : u64,       // end of the addresses behind brk that may still be given out without a gap
+  far_brk : u64,        // end of the far addresses that have been given out
   sp : u64,             // scratch stack: next free byte,
   sb : u64,             // its block,
   sl : u64,             // and the end of that
@@ -200,29 +204,103 @@ let zeros64 : u32 -> mut (vec u64) -> bool / alloc, state, diverge :=
       | err _ -> false
   )
 
-let zeros32 : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
-  | 0 _ -> true
-  | n xs -> match vec.push 0 xs with
-    | ok _ -> zeros32 (n - 1) xs
-    | err _ -> false
+// Entries of pt up to n: none for the near addresses that have no page yet, so that
+// a load there finds no word, and 0 for the far ones.
+let entries : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
+  | n xs when vec.len xs < n -> (
+    let page := match vec.len xs < far_page with
+      | true -> 0xffff0000
+      | false -> 0;
+    match vec.push page xs with
+      | ok _ -> entries n xs
+      | err _ -> false
+  )
+  | _ _ -> true
 
+// Addresses are near or far. A near word lies in w at a fixed distance from its
+// address, so ld64 and its kin need no table. The far addresses are for large blocks,
+// which are often reserved for the worst case and hardly written: they read as zero and
+// take no room until the first store to 64 KiB of them, like pages of mmap. That gives
+// them the next page of w, whose own near addresses are then left out.
+let far_base : u64 := 0x200000000 + 64
+let far_page : u32 := 131072             // the number of the 64 KiB at far_base
+let far_least : u64 := 0x400000          // the smallest block that is far
+
+// One more page of w. Its words stay below those that far addresses would have, so that
+// the length of w tells the near from the far.
 let grown : mut ram -> () / alloc, state, diverge, fail escape :=
-  | m -> match zeros64 8192 m.w with
+  | m when vec.len m.w ≤ 0x40000000 -> (match zeros64 8192 m.w with
     | true -> ()
-    | false -> fail no_memory
+    | false -> fail no_memory)
+  | _ -> fail no_memory
 
-// Gives out the addresses up to `to`.
-let set_brk : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+// The address behind the last word of a w of n words.
+let end_of : u32 -> u64 :=
+  | n -> (u64 (n - 8192) << 3) + 64
+
+// The next page of w, for its near addresses.
+let near_page : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let page := vec.len m.w;
+    let vp := (page >> 13) - 1;
+    grown m;
+    match true with
+      | _ when vp < vec.len m.pt -> (m.pt[vp] := page;)
+      | _ -> match vec.push page m.pt with
+        | ok _ -> ()
+        | err _ -> fail no_memory
+  )
+
+let near_to : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m to when end_of (vec.len m.w) < to -> (
+    near_page m;
+    near_to m to
+  )
+  | _ _ -> ()
+
+// Gives out n near addresses and tells the first one, a multiple of 16.
+let take_near : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n when m.brk + n ≤ m.near_end -> (
+    let at := m.brk;
+    m.brk := at + ((n + 15) & 0xfffffffffffffff0);
+    at
+  )
+  | m n -> (
+    let end_ := end_of (vec.len m.w);
+    (match decide_bool (m.near_end = end_) with
+      | true -> ()
+      | false -> (m.brk := end_;));     // far pages lie in between
+    near_to m (m.brk + n);
+    m.near_end := end_of (vec.len m.w);
+    take_near m n
+  )
+
+// Gives out the far addresses up to `to`.
+let far_to : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m to when to < 0x7ffffff00 -> (
     let pages := u32 (((to + 65535) >> 16) & 0xffffffff);
-    match vec.len m.pt < pages with
-      | false -> ()
-      | true -> match zeros32 (pages - vec.len m.pt) m.pt with
-        | true -> ()
-        | false -> fail no_memory;
-    m.brk := to;
+    (match entries pages m.pt with
+      | true -> ()
+      | false -> fail no_memory);
+    m.far_brk := to;
   )
   | _ _ -> fail no_memory
+
+let take_far : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m n -> (
+    let at := m.far_brk;
+    far_to m (at + ((n + 15) & 0xfffffffffffffff0));
+    at
+  )
+
+// Words that w has room for from the start. Room that is not written costs nothing, and
+// a vec that grows copies all that it holds. It is 64 MiB, more than any Arena case uses.
+let w_room : u32 := 8388608
+
+let has_room : u32 -> mut (vec u64) -> bool / alloc, state, diverge :=
+  | n xs -> match reserve n xs with
+    | ok _ -> true
+    | err _ -> false
 
 let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
   | () -> (
@@ -235,6 +313,8 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       o := vec.empty (),
       file_len := 0,
       brk := 0,
+      near_end := 64,
+      far_brk := far_base,
       sp := 0,
       sb := 0,
       sl := 0,
@@ -274,22 +354,28 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_decls_p := 0,
       fk_rec := vec.empty (),
     ));
+    (match has_room w_room m.w with
+      | true -> ()
+      | false -> fail no_memory);
     grown m;
-    set_brk m globals_end;
+    let _ := take_near m globals_end;    // from address 0 on
     m
   )
 
 // ---- loads and stores
 
-// Addresses that were given out but never written read as zero and take no
-// room, like pages of mmap: they all show the first page of w. The first store
-// to 64 KiB of addresses gives them a page of their own.
+// The place in w of the word that holds the byte at a. It is not below the length
+// of w for an address that was not given out, and for one below 64, which wraps.
+let word_of : u64 -> u64 :=
+  | a -> ((a - 64) >> 3) + 8192
+
 let put_page : mut ram -> u32 -> u32 -> () / state, fail escape :=
   | m vp page when vp < vec.len m.pt -> (m.pt[vp] := page;)
   | _ vp _ -> fail (bug_at 3 (u64 vp))
 
+// The page of w for 64 KiB of far addresses that are written for the first time.
 let {pub} map_get : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m vp -> (
+  | m vp when far_page ≤ vp -> (
     let page := match vec.pop m.spare with
       | some page -> page
       | none -> (
@@ -300,6 +386,7 @@ let {pub} map_get : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :
     put_page m vp page;
     page
   )
+  | _ vp -> fail (bug_at 3 (u64 vp))
 
 let fail_load : u64 -> escape :=
   | a -> bug_at 0 (u64 a)
@@ -307,94 +394,70 @@ let fail_load : u64 -> escape :=
 let fail_store : u64 -> escape :=
   | a -> bug_at 1 (u64 a)
 
-let fail_word : u32 -> escape :=
-  | i -> bug_at 2 (u64 i)
-
-let fail_ld64 : u64 -> u64 / fail escape :=
-  | a -> fail (fail_load a)
-
-let fail_ld32 : u64 -> u32 / fail escape :=
-  | a -> fail (fail_load a)
-
-let fail_ld8 : u64 -> u8 / fail escape :=
-  | a -> fail (fail_load a)
-
-let fail_st : u64 -> () / fail escape :=
-  | a -> fail (fail_store a)
-
-let fail_wd64 : u32 -> u64 / fail escape :=
-  | i -> fail (fail_word i)
-
-let fail_wd32 : u32 -> u32 / fail escape :=
-  | i -> fail (fail_word i)
-
-let fail_wd8 : u32 -> u8 / fail escape :=
-  | i -> fail (fail_word i)
-
-let fail_wd_unit : u32 -> () / fail escape :=
-  | i -> fail (fail_word i)
-
-let fail_ld_bool : u64 -> bool / fail escape :=
-  | a -> fail (fail_load a)
-
-let fail_wd_bool : u32 -> bool / fail escape :=
-  | i -> fail (fail_word i)
-
-let st64_slow : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m a v vp -> (
-    let page := map_get m vp;
-    let i := page + u32 (((a - 64) >> 3) & 8191);
-    match true with
-      | _ when i < vec.len m.w -> (m.w[i] := v;)
-      | _ -> fail_wd_unit i
-  )
-
-// Where the bytes at off begin in their word, in bits: a count below 64.
+// Where the bytes at a begin in their word, in bits: a count below 64.
 let bit_at : u64 -> u32 :=
-  | off -> (u32 (off & 7) << 3) & 63
+  | a -> (u32 (a & 7) << 3) & 63
 
-// The first store to a page of addresses, of v under the mask low (st8, st32).
-let store_first : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m off v low vp -> (
-    let page := map_get m vp;
-    let i := page + u32 ((off >> 3) & 8191);
+// The place in w of a word that is not near, by the table, or one behind all of w if
+// the address was not given out. The loads spell this out and do not call it: a
+// function that calls nothing goes into the place of its calls more readily.
+let far_word : ref (vec u32) -> u64 -> u32 :=
+  | pt a -> (
+    let vp := (a - 64) >> 16;
     match true with
-      | _ when i < vec.len m.w -> (
-        let s := bit_at off & 63;
-        let was := m.w[i];
-        m.w[i] := (was & ~(low << s)) | (v << s);
-      )
-      | _ -> fail_wd_unit i
+      | _ when vp < u64 (vec.len pt) -> pt[u32 vp] + u32 (((a - 64) >> 3) & 8191)
+      | _ -> 0xffffffff
   )
+
+let far_st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m a v -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0x7ffff);
+    match (off < 0x7ffffff00) ∧ (far_page ≤ vp) with
+      | true when vp < vec.len m.pt -> (
+        let page := match m.pt[vp] with
+          | 0 -> map_get m vp
+          | page -> page;
+        let i := page + u32 ((off >> 3) & 8191);
+        match true with
+          | _ when i < vec.len m.w -> (m.w[i] := v;)
+          | _ -> fail (fail_store a)
+      )
+      | _ -> fail (fail_store a)
+  )
+
+// The store of v under the mask low (st8, st32).
+let far_part : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m a v low when 64 ≤ a -> (
+    let s := bit_at a & 63;
+    match (a - 64) < 0x7ffffff00 with
+      | true -> (
+        let was := ld64 m a;
+        far_st64 m a ((was & ~(low << s)) | (v << s))
+      )
+      | false -> fail (fail_store a)
+  )
+  | _ a _ _ -> fail (fail_store a)
 
 let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        let i := page + u32 ((off >> 3) & 8191);
-        match true with
-          | _ when i < vec.len m.w -> m.w[i]
-          | _ -> fail_wd64 i
-      )
-      | _ -> fail_ld64 a
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
+    match true with
+      | _ when i < vec.len m.w -> m.w[i]
+      | _ -> fail (fail_load a)
   )
 
 // Two adjacent words at once.
 let {pub} ld64x2 : mut ram -> u64 -> (u64, u64) / fail escape :=
   | m a -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    let at_ := u32 ((off >> 3) & 8191);
-    match (off < 0x7ffffff00) ∧ (at_ < 8191) with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        let i := page + at_;
-        match true with
-          | _ when (i < 0xfffffff0) ∧ (i + 1 < vec.len m.w) -> (m.w[i], m.w[i + 1])
-          | _ -> ld64x2_slow m a
+    let i := word_of a;
+    match true with
+      | _ when (i < 0xfffffff0) ∧ (i + 1 < u64 (vec.len m.w)) -> (
+        let k := u32 i;
+        (m.w[k], m.w[k + 1])
       )
       | _ -> ld64x2_slow m a
   )
@@ -418,33 +481,24 @@ let ld64x4_slow : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
 // Four adjacent words at once.
 let {pub} ld64x4 : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
   | m a -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    let at_ := u32 ((off >> 3) & 8191);
-    match (off < 0x7ffffff00) ∧ (at_ < 8189) with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        let i := page + at_;
-        match true with
-          | _ when (i < 0xfffffff0) ∧ (i + 3 < vec.len m.w) -> (m.w[i], m.w[i + 1], m.w[i + 2], m.w[i + 3])
-          | _ -> ld64x4_slow m a
+    let i := word_of a;
+    match true with
+      | _ when (i < 0xfffffff0) ∧ (i + 3 < u64 (vec.len m.w)) -> (
+        let k := u32 i;
+        (m.w[k], m.w[k + 1], m.w[k + 2], m.w[k + 3])
       )
       | _ -> ld64x4_slow m a
   )
 
 let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        let i := page + u32 ((off >> 3) & 8191);
-        match true with
-          | _ when i < vec.len m.w -> u32 ((m.w[i] >> (bit_at off & 63)) & 0xffffffff)
-          | _ -> fail_wd32 i
-      )
-      | _ -> fail_ld32 a
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
+    match true with
+      | _ when i < vec.len m.w -> u32 ((m.w[i] >> (bit_at a & 63)) & 0xffffffff)
+      | _ -> fail (fail_load a)
   )
 
 let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
@@ -456,59 +510,34 @@ let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
 
 let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
   | m a -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        let i := page + u32 ((off >> 3) & 8191);
-        match true with
-          | _ when i < vec.len m.w -> u8 ((m.w[i] >> (bit_at off & 63)) & 0xff)
-          | _ -> fail_wd8 i
-      )
-      | _ -> fail_ld8 a
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
+    match true with
+      | _ when i < vec.len m.w -> u8 ((m.w[i] >> (bit_at a & 63)) & 0xff)
+      | _ -> fail (fail_load a)
   )
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        match page with
-          | 0 -> st64_slow m a v vp
-          | _ -> (
-            let i := page + u32 ((off >> 3) & 8191);
-            match true with
-              | _ when i < vec.len m.w -> (m.w[i] := v;)
-              | _ -> fail_wd_unit i
-          )
-      )
-      | _ -> fail_st a
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> (m.w[u32 i] := v;)
+      | _ -> far_st64 m a v
   )
 
 let {pub} st32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        match page with
-          | 0 -> store_first m off (u64 v) 0xffffffff vp
-          | _ -> (
-            let i := page + u32 ((off >> 3) & 8191);
-            match true with
-              | _ when i < vec.len m.w -> (
-                let s := bit_at off & 63;
-                let was := m.w[i];
-                m.w[i] := (was & ~(u64 0xffffffff << s)) | (u64 v << s);
-              )
-              | _ -> fail_wd_unit i
-          )
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> (
+        let k := u32 i;
+        let s := bit_at a & 63;
+        let was := m.w[k];
+        m.w[k] := (was & ~(u64 0xffffffff << s)) | (u64 v << s);
       )
-      | _ -> fail_st a
+      | _ -> far_part m a (u64 v) 0xffffffff
   )
 
 let {pub} st16 : mut ram -> u64 -> u16 -> () / alloc, state, diverge, fail escape :=
@@ -519,25 +548,15 @@ let {pub} st16 : mut ram -> u64 -> u16 -> () / alloc, state, diverge, fail escap
 
 let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        match page with
-          | 0 -> store_first m off (u64 v) 0xff vp
-          | _ -> (
-            let i := page + u32 ((off >> 3) & 8191);
-            match true with
-              | _ when i < vec.len m.w -> (
-                let s := bit_at off & 63;
-                let was := m.w[i];
-                m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
-              )
-              | _ -> fail_wd_unit i
-          )
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> (
+        let k := u32 i;
+        let s := bit_at a & 63;
+        let was := m.w[k];
+        m.w[k] := (was & ~(u64 0xff << s)) | (u64 v << s);
       )
-      | _ -> fail_st a
+      | _ -> far_part m a (u64 v) 0xff
   )
 
 // ld64 and ld32 read the word or half that holds the address, so the address
@@ -560,19 +579,15 @@ let {pub} ld32u : mut ram -> u64 -> u32 / fail escape :=
 // A bool field is one byte.
 let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
   | m a -> (
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        let i := page + u32 ((off >> 3) & 8191);
-        match true with
-          | _ when i < vec.len m.w -> (match (m.w[i] >> (bit_at off & 63)) & 0xff with
-            | 0 -> false
-            | _ -> true)
-          | _ -> fail_wd_bool i
-      )
-      | _ -> fail_ld_bool a
+    let near := word_of a;
+    let i := match near < u64 (vec.len m.w) with
+      | true -> u32 near
+      | false -> far_word m.pt a;
+    match true with
+      | _ when i < vec.len m.w -> (match (m.w[i] >> (bit_at a & 63)) & 0xff with
+        | 0 -> false
+        | _ -> true)
+      | _ -> fail (fail_load a)
   )
 
 let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
@@ -580,30 +595,24 @@ let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escap
     let v : u8 := match b with
       | true -> 1
       | false -> 0;
-    let off := a - 64;
-    let vp := u32 ((off >> 16) & 0x7ffff);
-    match off < 0x7ffffff00 with
-      | true when vp < vec.len m.pt -> (
-        let page := m.pt[vp];
-        match page with
-          | 0 -> store_first m off (u64 v) 0xff vp
-          | _ -> (
-            let i := page + u32 ((off >> 3) & 8191);
-            match true with
-              | _ when i < vec.len m.w -> (
-                let s := bit_at off & 63;
-                let was := m.w[i];
-                m.w[i] := (was & ~(u64 0xff << s)) | (u64 v << s);
-              )
-              | _ -> fail_wd_unit i
-          )
+    let i := word_of a;
+    match true with
+      | _ when i < u64 (vec.len m.w) -> (
+        let k := u32 i;
+        let s := bit_at a & 63;
+        let was := m.w[k];
+        m.w[k] := (was & ~(u64 0xff << s)) | (u64 v << s);
       )
-      | _ -> fail_st a
+      | _ -> far_part m a (u64 v) 0xff
   )
 
 // ---- memcpy and its kin
 
 let fill_words : mut (vec u64) -> u32 -> u32 -> u64 -> () / state, diverge :=
+  | w i end_ v when (i < 0xfffffff0) ∧ (i + 16 ≤ end_) ∧ (i + 16 ≤ vec.len w) -> (
+    simd.store (simd.splat 16 v) w[i..i + 16];
+    fill_words w (i + 16) end_ v
+  )
   | w i end_ v when (i < end_) ∧ (i < vec.len w) -> (
     w[i] := v;
     fill_words w (i + 1) end_ v
@@ -836,7 +845,7 @@ let memcmp_bytes : mut ram -> u64 -> u64 -> u64 -> i32 / diverge, fail escape :=
   )
   | _ _ _ _ -> 0
 
-// Sets the n bytes at p to zero and gives back the pages that lie wholly in
+// Sets the n bytes at p to zero and gives back the far pages that lie wholly in
 // them (C++: renew_pages, and madvise(MADV_DONTNEED)).
 let {pub} zero_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m p n when (((p - 64) & 65535) = 0) ∧ (65536 ≤ n) -> (
@@ -848,22 +857,17 @@ let {pub} zero_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail
     let k := match n < room with
       | true -> n
       | false -> room;
-    (match mapped m (u32 (((p - 64) >> 16) & 0xffffffff)) with
-      | true -> memset m p 0 k
-      | false -> ());
+    memset m p 0 k;
     zero_pages m (p + k) (n - k)
   )
   | _ _ _ -> ()
 
-let mapped : mut ram -> u32 -> bool / fail escape :=
-  | m vp when vp < vec.len m.pt -> (
-    match m.pt[vp] with
-      | 0 -> false
-      | _ -> true
-  )
-  | _ vp -> fail (bug_at 3 (u64 vp))
-
 let unmap : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m vp when vp < far_page -> (
+    match true with
+      | _ when vp < vec.len m.pt -> wipe m m.pt[vp] 8192
+      | _ -> fail (bug_at 3 (u64 vp))
+  )
   | m vp when vp < vec.len m.pt -> (
     match m.pt[vp] with
       | 0 -> ()
@@ -914,14 +918,12 @@ let {pub} heap_malloc : mut ram -> u64 -> u64 / alloc, state, diverge, fail esca
         p
       )
       | true -> (
-        let q := m.brk + 16;
-        match (q + class_bytes c) < 0x800000000 with
-          | false -> fail no_memory
-          | true -> (
-            set_brk m (q + class_bytes c);
-            st64 m (q - 16) c;
-            q
-          )
+        let bytes := class_bytes c + 16;
+        let at := match bytes < far_least with
+          | true -> take_near m bytes
+          | false -> take_far m bytes;
+        st64 m at c;
+        at + 16
       )
   )
   | _ _ -> fail no_memory
@@ -1004,8 +1006,8 @@ let {pub} pool_give : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail 
 // Reserve a permanent, sparse 16 GiB range without rounding it up to a malloc class.
 let {pub} pool_reserve : mut ram -> u64 / alloc, state, diverge, fail escape :=
   | m -> (
-    let room := (m.brk + 0x1fffff) & 0xffffffffffe00000;
-    set_brk m (room + pool_capacity + 4096);
+    let room := (m.far_brk + 0x1fffff) & 0xffffffffffe00000;
+    far_to m (room + pool_capacity + 4096);
     room
   )
 

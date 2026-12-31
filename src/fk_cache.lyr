@@ -499,7 +499,15 @@ let loose_key_kept : ref loose_kept -> loose_key :=
 let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state, diverge :=
   | xs typ base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
-    match loose_match e k with
+    // Written out rather than through loose_match, which would stay a call here.
+    let same := simd.and
+      (simd.eq (simd.load e[8..12]) k.c)
+      (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a));
+    let own := (u64 e[12] | (u64 e[13] << 32)) ^ k.own;
+    let found := match own with
+      | 0 -> simd.all same
+      | _ -> false;
+    match found with
       | true -> (match typ with | true -> e[15] | false -> e[14])
       | false -> (match typ with
         | true -> 0

@@ -202,7 +202,7 @@ let reject : string -> exit / io, fs.write, alloc, fail oom :=
 let start : string -> exit / async, process, io, fs.read, fs.write, alloc, state, fail oom, diverge :=
   | (boot : string) -> match prepare boot with
     | false -> (warn "cannot stage toolchain"; failure 1)
-    | true -> match make_wide (arg 0 ".vendor/lyren") boot with
+    | true -> match make_wide (arg 0 "build/fresh/lyren") boot with
       | false -> (warn "cannot build named lowerer"; failure 1)
       | true -> match private_names boot with
         | false -> (warn "unsupported coda_finish unit"; failure 1)
@@ -215,7 +215,7 @@ let start : string -> exit / async, process, io, fs.read, fs.write, alloc, state
 let run_main : () -> exit / async, process, io, fs.read, fs.write, alloc, state, fail oom, diverge :=
   | () -> match fs.create_dir_all dir with
     | err _ -> failure 1
-    | ok _ -> match fs.read_to_string ".vendor/lyr-path" with
+    | ok _ -> match fs.read_to_string "build/fresh/lyr-path" with
       | err _ -> failure 2
       | ok raw -> match text.drop_end "/lyr" (text.trim (string.view raw)) with
         | some boot -> start "${boot}"
