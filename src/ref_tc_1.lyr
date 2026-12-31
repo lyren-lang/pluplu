@@ -21,7 +21,7 @@ let env.package.const_reader.(s_lps)
 let env.package.const_ref_h.(local_task)
 let env.package.const_ref_tc.(get, ref_tc_nat_max_size)
 let env.package.const_store_h.(
-  dk_ctor, dk_def, dk_induct, dk_rec, if_eta, if_large_elim, if_projections, rf_k, safe, t_app, t_bvar,
+  dk_ctor, dk_def, dk_induct, dk_rec, if_eta, if_large_elim, if_projections, lbr_shift, rf_k, safe, t_app, t_bvar,
   t_bytes, t_const, t_lam, t_let, t_nat, t_pi, t_sort, t_str,
 )
 let env.package.const_wk_h.(
@@ -29,7 +29,7 @@ let env.package.const_wk_h.(
   wki_nat_succ, wki_nat_zero, wki_string, wki_string_oflist, wki_uint8, wki_uint8_ofnat,
 )
 let env.package.globals.(gv_g, gv_p, gv_wk)
-let env.package.lay_base_h.(arenamark_sizeof, genmap_count, genmap_sizeof, str_len, str_s, vec_n, vec_sizeof)
+let env.package.lay_base_h.(arenamark_sizeof, genmap_count, genmap_sizeof, str_len, str_s, vec_d, vec_n, vec_sizeof)
 let env.package.lay_bignum_h.(bn_n)
 let env.package.lay_level_h.(levels_zero)
 let env.package.lay_prelude_h.(
@@ -980,49 +980,40 @@ let {pub} rk_infer_lit : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, div
   )
 
 // the switch of infer_type_core (ref_tc.cpp:350-365)
-let rk_infer_type_core_switch : mut ram -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
-  | m self e infer_only -> (
-    let t := rstore_tag m (self + rk_s) e;
-    match t with
-      | 8 -> rk_infer_lit m self e    // T_NAT
-      | 9 -> rk_infer_lit m self e    // T_STR
-      | 10 -> rk_infer_lit m self e   // T_BYTES
-      | 11 -> (                       // T_MDATA
-        let node := vec_at m (self + rk_s + rstore_n) node_sizeof e;
-        let a := ld32 m (node + node_a);
-        rk_infer_type_core m self a infer_only
-      )
-      | 7 -> rk_infer_proj m self e infer_only    // T_PROJ
-      | 12 -> (                                   // T_FVAR
-        let d := rstore_local m (self + rk_s) e;
-        ld32 m (d + fvardecl_type)
-      )
-      | 1 -> (                                    // T_SORT
-        (match infer_only with
-          | true -> ()
-          | false -> (
-            let l := rstore_sort_level m (self + rk_s) e;
-            rk_check_level m self l
-          ));
-        let l2 := rstore_sort_level m (self + rk_s) e;
-        let s := levels_succ m (self + rk_s + rstore_lv) l2;
-        rstore_mk_sort m (self + rk_s) s
-      )
-      | 2 -> rk_infer_constant m self e infer_only   // T_CONST
-      | 4 -> rk_infer_lambda m self e infer_only     // T_LAM
-      | 5 -> rk_infer_pi m self e infer_only         // T_PI
-      | 3 -> rk_infer_app m self e infer_only        // T_APP
-      | 6 -> rk_infer_let m self e infer_only        // T_LET
-      | _ -> fail (bug m "ref_tc.cpp:364: bound variable in infer")
-  )
+let rk_infer_type_core_switch : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e t a infer_only -> match t with
+    | 8 -> rk_infer_lit m self e    // T_NAT
+    | 9 -> rk_infer_lit m self e    // T_STR
+    | 10 -> rk_infer_lit m self e   // T_BYTES
+    | 11 -> rk_infer_type_core m self a infer_only   // T_MDATA
+    | 7 -> rk_infer_proj m self e infer_only    // T_PROJ
+    | 12 -> (                                   // T_FVAR
+      let d := rstore_local m (self + rk_s) e;
+      ld32 m (d + fvardecl_type)
+    )
+    | 1 -> (                                    // T_SORT
+      (match infer_only with
+        | true -> ()
+        | false -> rk_check_level m self a);
+      let s := levels_succ m (self + rk_s + rstore_lv) a;
+      rstore_mk_sort m (self + rk_s) s
+    )
+    | 2 -> rk_infer_constant m self e infer_only   // T_CONST
+    | 4 -> rk_infer_lambda m self e infer_only     // T_LAM
+    | 5 -> rk_infer_pi m self e infer_only         // T_PI
+    | 3 -> rk_infer_app m self e infer_only        // T_APP
+    | 6 -> rk_infer_let m self e infer_only        // T_LET
+    | _ -> fail (bug m "ref_tc.cpp:364: bound variable in infer")
 
 // E RK::infer_type_core(E e, bool infer_only)  (ref_tc.cpp:343)
 let {pub} rk_infer_type_core : mut ram -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
-    let loose := rstore_has_loose_bvars m (self + rk_s) e;
-    (match loose with
-      | false -> ()
-      | true -> (
+    let nd := ld64 m (self + rk_s + rstore_n + vec_d);
+    let wa := ld64 m (nd + u64 e * node_sizeof);
+    let w := u32 (wa & 0xffffffff);
+    (match w >> (lbr_shift & 31) with
+      | 0 -> ()
+      | _ -> (
         let msg := lit m "loose bound variable";
         fail (rejected msg)
       ));
@@ -1035,7 +1026,7 @@ let {pub} rk_infer_type_core : mut ram -> u64 -> u32 -> bool -> u32 / clock, all
     let hit := genmap_find m cache k;
     match hit with
       | 0 -> (
-        let r := rk_infer_type_core_switch m self e infer_only;
+        let r := rk_infer_type_core_switch m self e (w & 15) (u32 (wa >> 32)) infer_only;
         let top := stack_top m;
         let found := stack_alloc m 1;
         let slot := genmap_slot m cache k found;
@@ -2478,7 +2469,9 @@ let rk_whnf_core_cached_body : mut ram -> u64 -> u32 -> bool -> bool -> bool -> 
   | m self e cheap_rec cheap_proj update_cache -> (
     rk_tick m self;
     let st := self + rk_s;
-    let t := rstore_tag m st e;
+    let nd := ld64 m (st + rstore_n + vec_d);
+    let wa := ld64 m (nd + u64 e * node_sizeof);
+    let t := u32 (wa & 0xffffffff) & 15;
     match t with
       | 0 -> e   // T_BVAR
       | 1 -> e   // T_SORT
@@ -2488,31 +2481,26 @@ let rk_whnf_core_cached_body : mut ram -> u64 -> u32 -> bool -> bool -> bool -> 
       | 8 -> e   // T_NAT
       | 9 -> e   // T_STR
       | 10 -> e   // T_BYTES
-      | 11 -> (   // T_MDATA
-        let x := ref_tc_2_node m self e;
-        let a := ld32 m (x + node_a);
-        rk_whnf_core_cached m self a cheap_rec cheap_proj update_cache
-      )
+      | 11 -> rk_whnf_core_cached m self (u32 (wa >> 32)) cheap_rec cheap_proj update_cache   // T_MDATA
       | 12 -> (   // T_FVAR
         let p := rstore_local m st e;
         let val_ := ld32 m (p + fvardecl_value);
         match decide_bool (val_ = none_) with
           | true -> e
-          | false -> rk_whnf_core_cached_find m self e cheap_rec cheap_proj update_cache
+          | false -> rk_whnf_core_cached_find m self e t cheap_rec cheap_proj update_cache
       )
-      | _ -> rk_whnf_core_cached_find m self e cheap_rec cheap_proj update_cache
+      | _ -> rk_whnf_core_cached_find m self e t cheap_rec cheap_proj update_cache
   )
 
 // ref_tc.cpp:880-927: the cache, and the second switch
-let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> bool -> bool -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
-  | m self e cheap_rec cheap_proj update_cache -> (
+let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> u32 -> bool -> bool -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+  | m self e t cheap_rec cheap_proj update_cache -> (
     let st := self + rk_s;
     let k32 := rstore_key m st e;
     let k := u64 k32;
     let hit := genmap_find m (self + rk_c_whnf_core) k;
     match hit with
       | 0 -> (
-        let t := rstore_tag m st e;
         match t with
           | 12 -> (   // T_FVAR
             // zeta
@@ -2540,10 +2528,9 @@ let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> bool -> bool -> bool -> 
               | false -> rk_whnf_core_cached_keep m self k r cheap_rec cheap_proj update_cache
           )
           | 6 -> (   // T_LET
-            let x := ref_tc_2_node m self e;
-            let val_ := ld32 m (x + node_b);
-            let body := ld32 m (x + node_c);
-            let i := rstore_instantiate1 m st body val_;
+            let x := ld64 m (st + rstore_n + vec_d) + u64 e * node_sizeof;
+            let bc := ld64 m (x + 8);
+            let i := rstore_instantiate1 m st (u32 (bc >> 32)) (u32 (bc & 0xffffffff));
             let r := rk_whnf_core_cached m self i cheap_rec cheap_proj false;
             rk_whnf_core_cached_keep m self k r cheap_rec cheap_proj update_cache
           )
@@ -2579,18 +2566,22 @@ let rk_whnf_core_cached_app : mut ram -> u64 -> u32 -> bool -> bool -> (bool, u3
         match same with
           | true -> (
             st32 m (stk + vec_n) base;
-            let top := stack_top m;
-            let red := stack_alloc m 4;
-            let ok_ := rk_reduce_recursor m self e cheap_rec cheap_proj red;
-            let r := match ok_ with
+            match decide_bool (tf = t_const) with
+              | false -> (true, e)
               | true -> (
-                // iota and quotient steps
-                let x := ld32 m red;
-                rk_whnf_core_cached m self x cheap_rec cheap_proj false
+                let top := stack_top m;
+                let red := stack_alloc m 4;
+                let ok_ := rk_reduce_recursor m self e cheap_rec cheap_proj red;
+                let r := match ok_ with
+                  | true -> (
+                    // iota and quotient steps
+                    let x := ld32 m red;
+                    rk_whnf_core_cached m self x cheap_rec cheap_proj false
+                  )
+                  | false -> e;
+                stack_release m top;
+                (true, r)
               )
-              | false -> e;
-            stack_release m top;
-            (true, r)
           )
           | false -> (
             let d := vec_data m stk;
