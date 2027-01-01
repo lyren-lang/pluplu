@@ -1612,46 +1612,49 @@ let find_field_fn_lams : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
       | true -> find_field_fn_lams m b (n + 1)
   )
 
-// f = FieldFn{d, arity, sname, idx};
-let find_field_fn_set : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m f d arity sname idx -> (
-    st64 m (f + fkfieldfn_d) d;
-    st32 m (f + fkfieldfn_arity) arity;
-    st32 m (f + fkfieldfn_sname) sname;
-    st32 m (f + fkfieldfn_idx) idx
+// Native m.fk_ff[b..b+3] = [d, arity|(sname<<32), idx]
+let find_field_fn_set : mut ram -> u32 -> u64 -> u32 -> u32 -> u32 -> (u32, u32, u32) / state :=
+  | m b d arity sname idx -> (
+    (match true with
+      | _ when (b < 0xfffffffd) ∧ (b + 2 < vec.len m.fk_ff) -> (
+        m.fk_ff[b] := d;
+        m.fk_ff[b + 1] := u64 arity | (u64 sname << 32);
+        m.fk_ff[b + 2] := u64 idx;
+      )
+      | _ -> ());
+    (arity, sname, idx)
   )
 
 // behind the lambdas  (fast_whnf.cpp:455-458)
-let find_field_fn_proj : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m f d row n -> match n with
-    | 0 -> ()
+let find_field_fn_proj : mut ram -> u32 -> u64 -> u32 -> u32 -> (u32, u32, u32) / state :=
+  | m b d row n -> match n with
+    | 0 -> find_field_fn_set m b d 0 0 0
     | _ -> (
       let (pw, pa, pb, pc) := row_get_wabc m row;
       match decide_bool ((pw & 15) = t_proj) with
-        | false -> ()
+        | false -> find_field_fn_set m b d 0 0 0
         | true -> (
           let (sw, sa) := row_get_wa m pc;
           match decide_bool ((sw & 15) = t_bvar) ∧ decide_bool (sa = 0) with
-            | false -> ()
-            | true -> find_field_fn_set m f d n pa pb
+            | false -> find_field_fn_set m b d 0 0 0
+            | true -> find_field_fn_set m b d n pa pb
         )
     )
 
 // void FK::find_field_fn(FK::FieldFn* f, const Decl* d)  (fast_whnf.cpp:447)
-let {pub} fk_find_field_fn : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m f d -> (
-    find_field_fn_set m f d 0 0 0;
+let {pub} fk_find_field_fn : mut ram -> u32 -> u64 -> (u32, u32, u32) / state, diverge :=
+  | m b d -> (
     let kind := decl_get_kind m d;
     match decide_bool (kind = dk_def) with
-      | false -> ()
+      | false -> find_field_fn_set m b d 0 0 0
       | true -> (
         let value_ := decl_get_value m d;
         let closed := fk_closed_row m value_;
         match closed with
-          | false -> ()
+          | false -> find_field_fn_set m b d 0 0 0
           | true -> (
             let (row, n) := find_field_fn_lams m value_ 0;
-            find_field_fn_proj m f d row n
+            find_field_fn_proj m b d row n
           )
       )
   )
@@ -1750,13 +1753,11 @@ let unfold_is_add : mut ram -> u64 -> u32 -> bool / fail escape :=
   )
 
 // a call of a definition that is a field of its last argument  (fast_whnf.cpp:494-505)
-let unfold_field_call_at : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v f arity na -> (
+let unfold_field_call_at : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self v sname idx arity na -> (
     // Instances are found inside one another, by a chain of such calls. The
     // projection in between would be made only to be reduced.
     stack_enter m;
-    let sname := ld32 m (f + fkfieldfn_sname);
-    let idx := ld32 m (f + fkfieldfn_idx);
     let s := val_get_u32 m v (7 + na - arity);
     let r0 := fk_read_field m self s sname idx;
     let r1 := match r0 with
@@ -1806,10 +1807,9 @@ let unfold_delta_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state,
       | false -> (
         let d := fk_decl_of m self a;
         let na := w >> (vsub_shift & 31);
-        let f := fk_field_fn m self d;
-        let arity := ld32 m (f + fkfieldfn_arity);
+        let (arity, sname, idx) := fk_field_fn m self d;
         match (0 < arity) ∧ (arity ≤ na) with
-          | true -> unfold_field_call_at m self v f arity na
+          | true -> unfold_field_call_at m self v sname idx arity na
           | false -> unfold_call_at m self v d a na
       );
     (match r & ~v & open_ with
@@ -2335,7 +2335,7 @@ let fk_find_field_row_lams : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   )
 
 // (fast_whnf.cpp:683)
-let fk_find_field_row_lets : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let fk_find_field_row_lets : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m row lets -> (
     let t := fk_find_field_row_tag m row;
     match decide_bool (t = t_let) with
@@ -2347,7 +2347,7 @@ let fk_find_field_row_lets : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state,
   )
 
 // (fast_whnf.cpp:686)
-let fk_find_field_row_apps : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let fk_find_field_row_apps : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m h k -> (
     let t := fk_find_field_row_tag m h;
     match decide_bool (t = t_app) with
@@ -2359,7 +2359,7 @@ let fk_find_field_row_apps : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state,
   )
 
 // for (u32 i = ...; i > 0; i--) row = G.nodes[row].a;  (fast_whnf.cpp:690)
-let fk_find_field_row_down : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_find_field_row_down : mut ram -> u32 -> u32 -> u32 / diverge :=
   | m row i -> (
     match i with
       | 0 -> row
@@ -2369,60 +2369,64 @@ let fk_find_field_row_down : mut ram -> u32 -> u32 -> u32 / alloc, state, diverg
       )
   )
 
+let fk_fr_write : mut ram -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) / state :=
+  | m b d sname idx frow arity lets -> (
+    (match true with
+      | _ when (b < 0xfffffffd) ∧ (b + 2 < vec.len m.fk_fr) -> (
+        m.fk_fr[b] := d;
+        m.fk_fr[b + 1] := u64 sname | (u64 idx << 32);
+        m.fk_fr[b + 2] := u64 frow | (u64 (arity & 0xffff) << 32) | (u64 (lets & 0xffff) << 48);
+      )
+      | _ -> ());
+    (frow, arity & 0xffff, lets & 0xffff)
+  )
+
 // void FK::find_field_row(FK::FieldRow* f, const Decl* d, u32 sname, u32 idx)  (fast_whnf.cpp:677)
-let {pub} fk_find_field_row : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self f d sname idx -> (
-    stb m (self + fk_field_rows_used) true;
-    st64 m (f + fkfieldrow_d) d;
-    st32 m (f + fkfieldrow_sname) sname;
-    st32 m (f + fkfieldrow_idx) idx;
-    st32 m (f + fkfieldrow_row) none_;
-    st16 m (f + fkfieldrow_arity) 0;
-    st16 m (f + fkfieldrow_lets) 0;
+let {pub} fk_find_field_row : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self b d sname idx -> (
+    m.fk_fr_used := true;
     let value_ := decl_get_value m d;
     let closed := fk_closed_row m value_;
     match closed with
-      | false -> ()
+      | false -> fk_fr_write m b d sname idx none_ 0 0
       | true -> (
         let (row1, n) := fk_find_field_row_lams m value_ 0;
         let (row, lets) := fk_find_field_row_lets m row1 0;
         match (0xffff < n) ∨ (59 < lets) with
-          | true -> ()
-          | false -> fk_find_field_row_body m self f row n lets sname idx
+          | true -> fk_fr_write m b d sname idx none_ 0 0
+          | false -> fk_find_field_row_body m self b d row n lets sname idx
       )
   )
 
 // (fast_whnf.cpp:685-694)
 let fk_find_field_row_body :
-  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self f row n lets sname idx -> (
+  mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self b d row n lets sname idx -> (
     let (h, k) := fk_find_field_row_apps m row 0;
     let ht := fk_find_field_row_tag m h;
     match decide_bool (ht = t_const) with
-      | false -> ()
+      | false -> fk_fr_write m b d sname idx none_ 0 0
       | true -> (
         let name := fk_find_field_row_a m h;
         let c := fk_find m self name;
         match c with
-          | 0 -> ()
+          | 0 -> fk_fr_write m b d sname idx none_ 0 0
           | _ -> (
             let kind := decl_get_kind m c;
             match decide_bool (kind = dk_ctor) with
-              | false -> ()
+              | false -> fk_fr_write m b d sname idx none_ 0 0
               | true -> (
                 let n1 := decl_get_n1 m c;
                 match decide_bool (n1 = sname) with
-                  | false -> ()
+                  | false -> fk_fr_write m b d sname idx none_ 0 0
                   | true -> (
                     let n3 := decl_get_n3 m c;
                     match u64 n3 + u64 idx < u64 k with
-                      | false -> ()
+                      | false -> fk_fr_write m b d sname idx none_ 0 0
                       | true -> (
                         let at_ := fk_find_field_row_down m row (k - 1 - (n3 + idx));
                         let found := fk_find_field_row_b m at_;
-                        st32 m (f + fkfieldrow_row) found;
-                        st16 m (f + fkfieldrow_arity) (u16 (n & 0xffff));
-                        st16 m (f + fkfieldrow_lets) (u16 (lets & 0xffff))
+                        fk_fr_write m b d sname idx found n lets
                       )
                   )
               )
@@ -2465,11 +2469,7 @@ let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / al
     let d := fk_decl_of m self hd;
     let n := match is_app with | true -> w >> (vsub_shift & 31) | false -> u32 0;
     // a copy of the FieldRow: its place may be taken over meanwhile
-    let fp := fk_field_row m self d sname idx;
-    let frow := ld32 m (fp + fkfieldrow_row);
-    let arity := ld16 m (fp + fkfieldrow_arity);
-    let lets := ld16 m (fp + fkfieldrow_lets);
-    let a32 := u32 arity;
+    let (frow, a32, lets) := fk_field_row m self d sname idx;
     let as_said := match decide_bool (frow = none_) with
       | true -> false
       | false -> decide_bool (a32 = n);
@@ -2490,12 +2490,12 @@ let fk_read_field_delta : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / al
             fkf_copy_val_rest m s 0 t n;
             t
           );
-        let res := match u32 lets with
+        let res := match lets with
           | 0 -> (
             let x := fk_value m self frow as_ cx;
             fk_keep m self s x
           )
-          | _ -> fk_read_field_lets m self s d frow n (u32 lets) as_ cx;
+          | _ -> fk_read_field_lets m self s d frow n lets as_ cx;
         m.fk_fsp_v := save;
         res
       )

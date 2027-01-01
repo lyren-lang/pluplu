@@ -181,6 +181,10 @@ let {pub} ram := (
   decls_v : vec u64,    // native mirror of Store.decls (8 u64s per Decl)
   levels_v : vec u32,   // native mirror of Store.levels (3 u32s per entry: kind, a, b)
   lflags_v : vec u8,    // native mirror of Store.level_flags
+  fk_ff : vec u64,      // native FK::field_fns[512]: 3 u64s/entry = [d, arity|(sname<<32), idx]
+  fk_fr : vec u64,      // native FK::field_rows[1024]: 3 u64s/entry = [d, sname|(idx<<32), row|(arity<<32)|(lets<<48)]
+  fk_fr_used : bool,    // native FK::field_rows_used
+  fk_tmeta : array u32 8, // native Tier.{shift,mask,count,grow_at} for closed [0..4] and open [4..8]
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -400,6 +404,10 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       decls_v := vec.empty (),
       levels_v := vec.empty (),
       lflags_v := vec.empty (),
+      fk_ff := vec.empty (),
+      fk_fr := vec.empty (),
+      fk_fr_used := false,
+      fk_tmeta := [0, 0, 0, 0, 0, 0, 0, 0],
     ));
     (match has_room w_room m.w with
       | true -> ()

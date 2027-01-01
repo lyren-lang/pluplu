@@ -159,59 +159,57 @@ let {pub} fkf_copy_cells : mut ram -> u32 -> u32 -> u32 -> () / state :=
   | _ _ _ _ -> ()
 
 // Copy count values from Val v's rest[off + j] into frame dst[j] (m.fk_frame[dst - 1 - j]).
+// Bounds are checked once in copy_rest_vec so the inner loop has zero bounds-check branches.
 let copy_rest_loop : ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | src fr si hi cnt -> match cnt < 4 with
-    | false -> (
-      let lo := hi - 4;
+  | src fr si hi cnt when (4 ≤ cnt) ∧ (si < 0xfffffffc) ∧ (si + 4 ≤ slice.len src) ∧ (4 ≤ hi) ∧ (hi ≤ slice.len fr) -> (
+    let lo := hi - 4;
+    let s := ref src[si..si + 4];
+    let d := mut fr[lo..lo + 4];
+    d[3] := s[0];
+    d[2] := s[1];
+    d[1] := s[2];
+    d[0] := s[3];
+    copy_rest_loop src fr (si + 4) lo (cnt - 4)
+  )
+  | src fr si hi cnt -> match cnt with
+    | 0 -> ()
+    | 1 -> (
+      let di := hi - 1;
       match true with
-        | _ when (si < 0xfffffffc) ∧ (si + 4 ≤ slice.len src) ∧ (lo < 0xfffffffc) ∧ (lo + 4 ≤ slice.len fr) -> (
-          let s := ref src[si..si + 4];
-          let d := mut fr[lo..lo + 4];
-          d[3] := s[0];
-          d[2] := s[1];
-          d[1] := s[2];
-          d[0] := s[3];
-          copy_rest_loop src fr (si + 4) lo (cnt - 4)
+        | _ when (si < slice.len src) ∧ (di < slice.len fr) -> (fr[di] := src[si];)
+        | _ -> ()
+    )
+    | 2 -> (
+      let lo := hi - 2;
+      match true with
+        | _ when (si < 0xfffffffe) ∧ (si + 2 ≤ slice.len src) ∧ (lo < 0xfffffffe) ∧ (lo + 2 ≤ slice.len fr) -> (
+          let s := ref src[si..si + 2];
+          let d := mut fr[lo..lo + 2];
+          d[1] := s[0];
+          d[0] := s[1];
         )
         | _ -> ()
     )
-    | true -> match cnt with
-      | 0 -> ()
-      | 1 -> (
-        let di := hi - 1;
-        match true with
-          | _ when (si < slice.len src) ∧ (di < slice.len fr) -> (fr[di] := src[si];)
-          | _ -> ()
-      )
-      | 2 -> (
-        let lo := hi - 2;
-        match true with
-          | _ when (si < 0xfffffffe) ∧ (si + 2 ≤ slice.len src) ∧ (lo < 0xfffffffe) ∧ (lo + 2 ≤ slice.len fr) -> (
-            let s := ref src[si..si + 2];
-            let d := mut fr[lo..lo + 2];
-            d[1] := s[0];
-            d[0] := s[1];
-          )
-          | _ -> ()
-      )
-      | _ -> (
-        let lo := hi - 3;
-        match true with
-          | _ when (si < 0xfffffffd) ∧ (si + 3 ≤ slice.len src) ∧ (lo < 0xfffffffd) ∧ (lo + 3 ≤ slice.len fr) -> (
-            let s := ref src[si..si + 3];
-            let d := mut fr[lo..lo + 3];
-            d[2] := s[0];
-            d[1] := s[1];
-            d[0] := s[2];
-          )
-          | _ -> ()
-      )
+    | _ -> (
+      let lo := hi - 3;
+      match true with
+        | _ when (si < 0xfffffffd) ∧ (si + 3 ≤ slice.len src) ∧ (lo < 0xfffffffd) ∧ (lo + 3 ≤ slice.len fr) -> (
+          let s := ref src[si..si + 3];
+          let d := mut fr[lo..lo + 3];
+          d[2] := s[0];
+          d[1] := s[1];
+          d[0] := s[2];
+        )
+        | _ -> ()
+    )
 
 let copy_rest_vec : ref (vec u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | src fr si hi cnt -> (
-    let flen := vec.len fr;
-    copy_rest_loop (vec.view src) (mut fr[0..flen]) si hi cnt
+  | src fr si hi cnt when (si ≤ 0x7fffffff) ∧ (cnt ≤ 0x0fffffff) ∧ (si + cnt ≤ vec.len src) ∧ (cnt ≤ hi) ∧ (hi ≤ vec.len fr) -> (
+    let sv := ref src[si..si + cnt];
+    let dv := mut fr[hi - cnt..hi];
+    copy_rest_loop sv dv 0 cnt cnt
   )
+  | _ _ _ _ _ -> ()
 
 let {pub} fkf_copy_val_rest : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m v off dst count -> match count with

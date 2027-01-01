@@ -63,7 +63,7 @@ let copy_vec_u32 : ref (vec u32) -> u32 -> mut (vec u32) -> () / alloc, state, d
   | _ _ _ -> ()
 
 let {pub} val_save_tiers :
-  mut ram -> (vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32) / alloc, state, diverge, fail escape :=
+  mut ram -> (vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, array u32 8) / alloc, state, diverge, fail escape :=
   | m -> (
     let sc := mut (vec.empty ());
     let so := mut (vec.empty ());
@@ -81,12 +81,16 @@ let {pub} val_save_tiers :
     copy_vec_u32 m.fk_nl_o 0 no_;
     copy_vec_u32 m.fk_bk_c 0 bc;
     copy_vec_u32 m.fk_bk_o 0 bo;
-    (sc, so, tc, to_, nc, no_, bc, bo)
+    let tm : array u32 8 := [
+      m.fk_tmeta[0], m.fk_tmeta[1], m.fk_tmeta[2], m.fk_tmeta[3],
+      m.fk_tmeta[4], m.fk_tmeta[5], m.fk_tmeta[6], m.fk_tmeta[7],
+    ];
+    (sc, so, tc, to_, nc, no_, bc, bo, tm)
   )
 
 let {pub} val_restore_tiers :
-  mut ram -> (vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32) -> () / alloc, state, diverge, fail escape :=
-  | m (sc, so, tc, to_, nc, no_, bc, bo) -> (
+  mut ram -> (vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, vec u32, array u32 8) -> () / alloc, state, diverge, fail escape :=
+  | m (sc, so, tc, to_, nc, no_, bc, bo, tm) -> (
     vec.truncate 0 m.fk_c;
     vec.truncate 0 m.fk_o;
     vec.truncate 0 m.fk_tab_c;
@@ -103,6 +107,14 @@ let {pub} val_restore_tiers :
     copy_vec_u32 no_ 0 m.fk_nl_o;
     copy_vec_u32 bc 0 m.fk_bk_c;
     copy_vec_u32 bo 0 m.fk_bk_o;
+    m.fk_tmeta[0] := tm[0];
+    m.fk_tmeta[1] := tm[1];
+    m.fk_tmeta[2] := tm[2];
+    m.fk_tmeta[3] := tm[3];
+    m.fk_tmeta[4] := tm[4];
+    m.fk_tmeta[5] := tm[5];
+    m.fk_tmeta[6] := tm[6];
+    m.fk_tmeta[7] := tm[7];
   )
 
 // What a value is made of: its first word, and k words of which those after the first k

@@ -775,7 +775,7 @@ let {pub} fk_eval_more : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
       match w & 15 with
         | 2 -> (
           let r := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
-          let (_, v) := fkc_named_get m ((u64 r << 32) | u64 sub);
+          let v := fkc_named_get m ((u64 r << 32) | u64 sub);
           match v with
             | 0 -> fk_eval_const_miss m self r sub
             | _ -> v
@@ -785,7 +785,19 @@ let {pub} fk_eval_more : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
     | false -> (match w & 15 with
       | 3 -> (
         let r := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
-        fk_cached_value m self w r row top cx   // T_APP, most often
+        match w < (u32 4096 << (sup_shift & 31)) with
+          | true -> (
+            let near := u64 (w >> (sup_shift & 31));
+            let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
+            let (had, slot) := fkc_loose_lookup_val m near top r sub;
+            match had with
+              | 0 -> fk_value_miss_app m self row top cx slot
+              | _ -> (
+                m.fk_lout_v := m.fk_lout_v + u64 (had >> 31);
+                had & id_mask
+              )
+          )
+          | false -> fk_cached_value_wide m self w r row top cx
       )
       | 4 -> fk_mk_closure m self v_lam row top cx
       | 5 -> fk_mk_closure m self v_pi row top cx
@@ -799,7 +811,7 @@ let {pub} fk_eval_const : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, st
   | m self row _ cx -> (
     let (w, _, r) := row_get_wa_copy m row;
     let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
-    let (_, v) := fkc_named_get m ((u64 r << 32) | u64 sub);
+    let v := fkc_named_get m ((u64 r << 32) | u64 sub);
     match v with
       | 0 -> fk_eval_const_miss m self r sub
       | _ -> v
@@ -807,7 +819,7 @@ let {pub} fk_eval_const : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, st
 
 let fk_eval_const_at : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self r sub -> (
-    let (_, v) := fkc_named_get m ((u64 r << 32) | u64 sub);
+    let v := fkc_named_get m ((u64 r << 32) | u64 sub);
     match v with
       | 0 -> fk_eval_const_miss m self r sub
       | _ -> v
@@ -820,9 +832,7 @@ let {pub} fk_shut_place : mut ram -> u64 -> u64 -> u64 :=
 // V FK::known(u32 val)  (fast.h:615)
 let {pub} fk_known : mut ram -> u64 -> u32 -> u32 / state :=
   | m _ val_ -> (
-    (match val_ & fk_part with
-      | 0 -> ()
-      | _ -> (m.fk_lout_v := m.fk_lout_v + 1;));
+    m.fk_lout_v := m.fk_lout_v + u64 (val_ >> 31);
     val_ & id_mask
   )
 
@@ -833,7 +843,7 @@ let {pub} fk_shut_take : mut ram -> u64 -> u32 -> u32 -> u64 :=
 // V FK::eval_closed(u32 row, u32 sub)  (fast.h:626)
 let {pub} fk_eval_closed : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row sub -> (
-    let (_, val_) := fkc_shut_get_val m ((u64 row << 32) | u64 sub);
+    let val_ := fkc_shut_get_val m ((u64 row << 32) | u64 sub);
     match val_ with
       | 0 -> fk_eval_closed_miss m self row sub
       | _ -> fk_known m self val_
@@ -878,9 +888,7 @@ let {pub} fk_cached_value :
           | _ -> fk_value_miss m self row top cx slot)      // T_PROJ, T_LET, ..
         | _ -> fk_known m self had
     )
-    | false -> match w & 15 with
-      | 3 -> fk_cached_value_wide m self w r row top cx
-      | _ -> fk_cached_value_wide m self w r row top cx
+    | false -> fk_cached_value_wide m self w r row top cx
 
 let fk_cached_value_wide :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
@@ -1064,44 +1072,51 @@ let {pub} fk_is_delta : mut ram -> u64 -> u32 -> u64 :=
       )
   )
 
-// const FK::FieldFn* FK::field_fn(const Decl* d)  (fast.h:733)
-let {pub} fk_field_fn : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self d -> (
-    let i := ((d - m.fk_decls_p) >> 6) & 511;   // Decl is 64 bytes
-    let f := self + fk_field_fns + i * fkfieldfn_sizeof;
-    let fd := ld64 m (f + fkfieldfn_d);
-    (match decide_bool (fd = d) with
-      | true -> ()
-      | false -> fk_find_field_fn m f d);
-    f
+// Native FieldFn lookup: returns (arity, sname, idx) directly in registers.
+let {pub} fk_field_fn : mut ram -> u64 -> u64 -> (u32, u32, u32) / state, diverge :=
+  | m _ d -> (
+    let i := u32 (((d - m.fk_decls_p) >> 6) & 511);   // Decl is 64 bytes
+    let b := i * 3;
+    match true with
+      | _ when b + 2 < vec.len m.fk_ff -> (
+        match m.fk_ff[b] ^ d with
+          | 0 -> (
+            let p := m.fk_ff[b + 1];
+            (u32 (p & 0xffffffff), u32 (p >> 32), u32 (m.fk_ff[b + 2] & 0xffffffff))
+          )
+          | _ -> fk_find_field_fn m b d
+      )
+      | _ -> (0, 0, 0)
   )
 
-// const FK::FieldRow* FK::field_row(const Decl* d, u32 sname, u32 idx)  (fast.h:747)
-let {pub} fk_field_row : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+// Native FieldRow lookup: returns (row, arity, lets) directly in registers.
+let {pub} fk_field_row : mut ram -> u64 -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m self d sname idx -> (
-    let rows := ld64 m (self + fk_off_field_rows);
     let di := u32 (((d - m.fk_decls_p) >> 6) & 0xffffffff);   // Decl is 64 bytes
     let i := (di * 0x9E3779B1 + idx * 0x85EBCA77) >> 22;
-    let f := rows + u64 i * fkfieldrow_sizeof;
-    let fd := ld64 m (f + fkfieldrow_d);
-    let fidx := ld32 m (f + fkfieldrow_idx);
-    let fsname := ld32 m (f + fkfieldrow_sname);
-    (match true with
-      | _ when (fd = d) ∧ (fidx = idx) ∧ (fsname = sname) -> ()
-      | _ -> fk_find_field_row m self f d sname idx);
-    f
+    let b := i * 3;
+    let key := u64 sname | (u64 idx << 32);
+    match true with
+      | _ when b + 2 < vec.len m.fk_fr -> (
+        match (m.fk_fr[b] ^ d) | (m.fk_fr[b + 1] ^ key) with
+          | 0 -> (
+            let v := m.fk_fr[b + 2];
+            (u32 (v & 0xffffffff), u32 ((v >> 32) & 0xffff), u32 ((v >> 48) & 0xffff))
+          )
+          | _ -> fk_find_field_row m self b d sname idx
+      )
+      | _ -> (none_, 0, 0)
   )
 
 // bool FK::is_field_call(V v)  (fast.h:755)
-let {pub} fk_is_field_call : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} fk_is_field_call : mut ram -> u64 -> u32 -> bool / state, diverge :=
   | m self v -> (
     let (w, a) := val_get_wa m v;
     match decide_bool ((w & (15 | vf_delta)) = (v_app | vf_delta)) with
       | false -> false
       | true -> (
         let d := fk_decl_of m self a;
-        let f := fk_field_fn m self d;
-        let arity := ld32 m (f + fkfieldfn_arity);
+        let (arity, _, _) := fk_field_fn m self d;
         match arity with
           | 0 -> false
           | _ -> arity ≤ (w >> (vsub_shift & 31))
@@ -1138,7 +1153,7 @@ let {pub} fk_reduce_nat_v : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge
   )
 
 // bool FK::is_nat_lit_ext(V v)  (fast.h:773)
-let {pub} fk_is_nat_lit_ext : mut ram -> u64 -> u32 -> bool / fail escape :=
+let {pub} fk_is_nat_lit_ext : mut ram -> u64 -> u32 -> bool :=
   | m _ v -> (
     let t := val_get_u32 m v 0 & 15;
     match decide_bool (t = v_nat) with
