@@ -154,31 +154,9 @@ let {pub} fkf_push3 : mut ram -> u32 -> u32 -> u32 -> u32 / alloc, state, diverg
     t
   )
 
-// Copy n cells: dst[j] = src[j] for j = 0..n-1, i.e. fk_frame[dst - n + i] = fk_frame[src - n + i].
-let copy_frame_loop : mut (slice u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | fr d s cnt when (4 ≤ cnt) ∧ (d < 0xfffffffc) ∧ (d + 4 ≤ slice.len fr)
-      ∧ (s < 0xfffffffc) ∧ (s + 4 ≤ slice.len fr) ∧ ((d ≤ s) ∨ (s + 4 ≤ d)) -> (
-    let v := (let ss := ref fr[s..s + 4]; simd.load ss[0..4]);
-    let ds := mut fr[d..d + 4];
-    simd.store v ds[0..4];
-    copy_frame_loop fr (d + 4) (s + 4) (cnt - 4)
-  )
-  | fr d s cnt when (0 < cnt) ∧ (d < slice.len fr) ∧ (s < slice.len fr) -> (
-    fr[d] := fr[s];
-    copy_frame_loop fr (d + 1) (s + 1) (cnt - 1)
-  )
+let {pub} fkf_copy_cells : mut ram -> u32 -> u32 -> u32 -> () / state :=
+  | m dst src n when (0 < n) ∧ (n ≤ dst) ∧ (n ≤ src) -> vec.copy_within (src - n) (dst - n) n m.fk_frame
   | _ _ _ _ -> ()
-
-let copy_frame_vec : mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | xs d s cnt -> (
-    let len := vec.len xs;
-    copy_frame_loop (mut xs[0..len]) d s cnt
-  )
-
-let {pub} fkf_copy_cells : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | m dst src n -> match (n ≤ dst) ∧ (n ≤ src) with
-    | true -> copy_frame_vec m.fk_frame (dst - n) (src - n) n
-    | false -> ()
 
 // Copy count values from Val v's rest[off + j] into frame dst[j] (m.fk_frame[dst - 1 - j]).
 let copy_rest_loop : ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> u32 -> () / state, diverge :=

@@ -585,25 +585,32 @@ let loose_base_h : cells4 -> u64 -> u32 -> u32 :=
     (((u32 (q >> 32) & mask) & 0x07ffffff) << 4) + loose_lead
   )
 
+// Cache line layout (16 u32s = 64 bytes):
+//   e[0..1]   : own (r | sub << 32)  -- at offset 0 so distances.lyr proves base < mem_size on first load
+//   e[2]      : val
+//   e[3]      : typ
+//   e[4..8]   : c (vars 0..3)
+//   e[8..12]  : b (vars 4..7)
+//   e[12..16] : a (vars 8..11)
 let loose_match : ref (slice u32 16) -> loose_key -> bool :=
   | e k -> (
-    let had := u64 e[12] | (u64 e[13] << 32);
+    let had := u64 e[0] | (u64 e[1] << 32);
     match had ^ k.own with
       | 0 -> simd.all (simd.and
-        (simd.eq (simd.load e[8..12]) k.c)
-        (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a)))
+        (simd.eq (simd.load e[4..8]) k.c)
+        (simd.and (simd.eq (simd.load e[8..12]) k.b) (simd.eq (simd.load e[12..16]) k.a)))
       | _ -> false
   )
 
 let loose_put_key : mut (slice u32 16) -> loose_key -> u32 -> u32 -> () / state :=
   | e k val_ typ_ -> (
-    simd.store k.a e[0..4];
-    simd.store k.b e[4..8];
-    simd.store k.c e[8..12];
-    e[12] := u32 (k.own & 0xffffffff);
-    e[13] := u32 (k.own >> 32);
-    e[14] := val_;
-    e[15] := typ_;
+    e[0] := u32 (k.own & 0xffffffff);
+    e[1] := u32 (k.own >> 32);
+    e[2] := val_;
+    e[3] := typ_;
+    simd.store k.c e[4..8];
+    simd.store k.b e[8..12];
+    simd.store k.a e[12..16];
   )
 
 // A key that waits while its type is worked out: vec::Kept
@@ -611,19 +618,19 @@ let {pub} loose_kept := array u32 16
 
 let loose_keep : mut loose_kept -> loose_key -> () / state :=
   | e k -> (
-    simd.store k.a e[0..4];
-    simd.store k.b e[4..8];
-    simd.store k.c e[8..12];
-    e[12] := u32 (k.own & 0xffffffff);
-    e[13] := u32 (k.own >> 32);
+    e[0] := u32 (k.own & 0xffffffff);
+    e[1] := u32 (k.own >> 32);
+    simd.store k.c e[4..8];
+    simd.store k.b e[8..12];
+    simd.store k.a e[12..16];
   )
 
 let loose_key_kept : ref loose_kept -> loose_key :=
   | e -> (
-    a := simd.load e[0..4],
-    b := simd.load e[4..8],
-    c := simd.load e[8..12],
-    own := u64 e[12] | (u64 e[13] << 32)
+    a := simd.load e[12..16],
+    b := simd.load e[8..12],
+    c := simd.load e[4..8],
+    own := u64 e[0] | (u64 e[1] << 32)
   )
 
 // What the entry has for the key as a value or as a type. An entry with another key gets
@@ -631,14 +638,14 @@ let loose_key_kept : ref loose_kept -> loose_key :=
 let loose_take : mut (vec u32) -> bool -> u32 -> loose_key -> u32 / state :=
   | xs typ base k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
-    let own := (u64 e[12] | (u64 e[13] << 32)) ^ k.own;
+    let own := (u64 e[0] | (u64 e[1] << 32)) ^ k.own;
     let found := match own with
       | 0 -> simd.all (simd.and
-        (simd.eq (simd.load e[8..12]) k.c)
-        (simd.and (simd.eq (simd.load e[4..8]) k.b) (simd.eq (simd.load e[0..4]) k.a)))
+        (simd.eq (simd.load e[4..8]) k.c)
+        (simd.and (simd.eq (simd.load e[8..12]) k.b) (simd.eq (simd.load e[12..16]) k.a)))
       | _ -> false;
     match found with
-      | true -> (match typ with | true -> e[15] | false -> e[14])
+      | true -> (match typ with | true -> e[3] | false -> e[2])
       | false -> (match typ with
         | true -> 0
         | false -> (
@@ -652,19 +659,180 @@ let loose_set_typ : mut (vec u32) -> u32 -> loose_key -> u32 -> () / state :=
   | xs base k typ_ when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
     match loose_match e k with
-      | true -> (e[15] := typ_;)
+      | true -> (e[3] := typ_;)
       | false -> loose_put_key e k 0 typ_
   )
   | _ _ _ _ -> ()
 
-// What the cache has for a row as a value or as a type, and where its entry starts. All
-// kinds share this one body, so that the key stays in registers.
+// Slow path for loose lookup when mask >= 4096 or frame slice is out of bounds.
+// Tail-called from fkc_loose_lookup_val / fkc_loose_lookup_typ so the fast paths stay
+// call-free leaf functions with zero callee-saved register spills.
+let loose_lookup_slow : mut ram -> bool -> u64 -> u32 -> u64 -> (u32, u32) / state, diverge :=
+  | m typ mask top own -> (
+    let k := loose_key_slow m.fk_frame top mask own;
+    let h := (k.a ^ k.c) + (k.b << 15) + (k.b << 4);
+    let base := loose_base_h h own m.fk_lmask;
+    let had := loose_take m.fk_loose_v typ base k;
+    (had, base)
+  )
+
+let loose_take_val_c : mut (vec u32) -> u32 -> cells4 -> u64 -> u32 / state :=
+  | xs base c own when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := mut xs[base..base + 16];
+    match (u64 e[0] | (u64 e[1] << 32)) ^ own with
+      | 0 -> match simd.all (simd.eq (simd.load e[4..8]) c) with
+        | true -> e[2]
+        | false -> (
+          e[2] := 0;
+          e[3] := 0;
+          simd.store c e[4..8];
+          0
+        )
+      | _ -> (
+        let z := simd.splat 4 (u32 0);
+        e[0] := u32 (own & 0xffffffff);
+        e[1] := u32 (own >> 32);
+        e[2] := 0;
+        e[3] := 0;
+        simd.store c e[4..8];
+        simd.store z e[8..12];
+        simd.store z e[12..16];
+        0
+      )
+  )
+  | _ _ _ _ -> 0
+
+let loose_take_val_bc : mut (vec u32) -> u32 -> cells4 -> cells4 -> u64 -> u32 / state :=
+  | xs base b c own when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := mut xs[base..base + 16];
+    match (u64 e[0] | (u64 e[1] << 32)) ^ own with
+      | 0 -> match simd.all (simd.and (simd.eq (simd.load e[4..8]) c) (simd.eq (simd.load e[8..12]) b)) with
+        | true -> e[2]
+        | false -> (
+          e[2] := 0;
+          e[3] := 0;
+          simd.store c e[4..8];
+          simd.store b e[8..12];
+          0
+        )
+      | _ -> (
+        let z := simd.splat 4 (u32 0);
+        e[0] := u32 (own & 0xffffffff);
+        e[1] := u32 (own >> 32);
+        e[2] := 0;
+        e[3] := 0;
+        simd.store c e[4..8];
+        simd.store b e[8..12];
+        simd.store z e[12..16];
+        0
+      )
+  )
+  | _ _ _ _ _ -> 0
+
+let loose_take_val_abc : mut (vec u32) -> u32 -> cells4 -> cells4 -> cells4 -> u64 -> u32 / state :=
+  | xs base a b c own when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := mut xs[base..base + 16];
+    match (u64 e[0] | (u64 e[1] << 32)) ^ own with
+      | 0 -> match simd.all (simd.and (simd.eq (simd.load e[4..8]) c)
+          (simd.and (simd.eq (simd.load e[8..12]) b) (simd.eq (simd.load e[12..16]) a))) with
+        | true -> e[2]
+        | false -> (
+          e[2] := 0;
+          e[3] := 0;
+          simd.store c e[4..8];
+          simd.store b e[8..12];
+          simd.store a e[12..16];
+          0
+        )
+      | _ -> (
+        e[0] := u32 (own & 0xffffffff);
+        e[1] := u32 (own >> 32);
+        e[2] := 0;
+        e[3] := 0;
+        simd.store c e[4..8];
+        simd.store b e[8..12];
+        simd.store a e[12..16];
+        0
+      )
+  )
+  | _ _ _ _ _ _ -> 0
+
+let frame_c : ref (vec u32) -> u32 -> u32 -> (bool, cells4) :=
+  | fr lo m0 when (4 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 4) ∧ (m0 ≤ 60) -> (
+    let w := ref fr[lo..lo + 4];
+    (true, simd.load w[0..4] & simd.load mask_tbl[m0..m0 + 4])
+  )
+  | _ _ _ -> (false, simd.splat 4 (u32 0))
+
+let frame_bc : ref (vec u32) -> u32 -> u32 -> u32 -> (bool, cells4, cells4) :=
+  | fr lo m0 m1 when (8 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 8) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
+    let w := ref fr[lo..lo + 8];
+    (true,
+     simd.load w[0..4] & simd.load mask_tbl[m1..m1 + 4],
+     simd.load w[4..8] & simd.load mask_tbl[m0..m0 + 4])
+  )
+  | _ _ _ _ -> (false, simd.splat 4 (u32 0), simd.splat 4 (u32 0))
+
+let frame_abc : ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> (bool, cells4, cells4, cells4) :=
+  | fr lo m0 m1 m2 when (12 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 12)
+      ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) ∧ (m2 ≤ 60) -> (
+    let w := ref fr[lo..lo + 12];
+    (true,
+     simd.load w[0..4] & simd.load mask_tbl[m2..m2 + 4],
+     simd.load w[4..8] & simd.load mask_tbl[m1..m1 + 4],
+     simd.load w[8..12] & simd.load mask_tbl[m0..m0 + 4])
+  )
+  | _ _ _ _ _ -> (false, simd.splat 4 (u32 0), simd.splat 4 (u32 0), simd.splat 4 (u32 0))
+
+// Specialized value lookup (typ = false): call-free fast path with 1/2/3-vector checks.
+let {pub} fkc_loose_lookup_val : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
+  | m mask top r sub -> (
+    let own := u64 r | (u64 sub << 32);
+    match mask < 16 with
+      | true -> (
+        let (ok, c) := frame_c m.fk_frame (top - 4) (u32 (mask & 15) << 2);
+        match ok with
+          | true -> (
+            let base := loose_base_h c own m.fk_lmask;
+            (loose_take_val_c m.fk_loose_v base c own, base)
+          )
+          | false -> loose_lookup_slow m false mask top own
+      )
+      | false -> match mask < 256 with
+        | true -> (
+          let (ok, b, c) := frame_bc m.fk_frame (top - 8)
+            (u32 (mask & 15) << 2) (u32 ((mask >> 4) & 15) << 2);
+          match ok with
+            | true -> (
+              let h := c + (b << 15) + (b << 4);
+              let base := loose_base_h h own m.fk_lmask;
+              (loose_take_val_bc m.fk_loose_v base b c own, base)
+            )
+            | false -> loose_lookup_slow m false mask top own
+        )
+        | false -> match mask < 4096 with
+          | true -> (
+            let (ok, a, b, c) := frame_abc m.fk_frame (top - 12)
+              (u32 (mask & 15) << 2) (u32 ((mask >> 4) & 15) << 2) (u32 ((mask >> 8) & 15) << 2);
+            match ok with
+              | true -> (
+                let h := (a ^ c) + (b << 15) + (b << 4);
+                let base := loose_base_h h own m.fk_lmask;
+                (loose_take_val_abc m.fk_loose_v base a b c own, base)
+              )
+              | false -> loose_lookup_slow m false mask top own
+          )
+          | false -> loose_lookup_slow m false mask top own
+  )
+
+// What the cache has for a row as a value or as a type, and where its entry starts.
 let {pub} fkc_loose_lookup : mut ram -> bool -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
-  | m typ mask top r sub -> (
+  | m false mask top r sub -> fkc_loose_lookup_val m mask top r sub
+  | m true mask top r sub -> (
     let own := u64 r | (u64 sub << 32);
     let (k, h) := loose_key_hash_of m.fk_frame top mask own;
     let base := loose_base_h h own m.fk_lmask;
-    let had := loose_take m.fk_loose_v typ base k;
+    let had := loose_take m.fk_loose_v true base k;
     (had, base)
   )
 
@@ -674,7 +842,7 @@ let {pub} fkc_loose_wait : mut ram -> mut loose_kept -> u64 -> u32 -> u32 -> u32
 
 let {pub} fkc_loose_finish_val : mut ram -> u32 -> u32 -> () / state :=
   | m base val_ -> (
-    let i := base + 14;
+    let i := base + 2;
     match true with
       | _ when i < vec.len m.fk_loose_v -> (
         match m.fk_loose_v[i] with

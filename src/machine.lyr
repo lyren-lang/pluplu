@@ -466,15 +466,20 @@ let far_part : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail 
   )
   | _ a _ _ -> fail (fail_store a)
 
-let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
+let ld64_far : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> m.w[i]
       | _ -> fail (fail_load a)
+  )
+
+let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
+  | m a -> (
+    let near := word_of a;
+    match near < u64 (vec.len m.w) with
+      | true -> m.w[u32 near]
+      | false -> ld64_far m a
   )
 
 // Two adjacent words at once.
@@ -517,15 +522,20 @@ let {pub} ld64x4 : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
       | _ -> ld64x4_slow m a
   )
 
-let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
+let ld32_far : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> u32 ((m.w[i] >> (bit_at a & 63)) & 0xffffffff)
       | _ -> fail (fail_load a)
+  )
+
+let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
+  | m a -> (
+    let near := word_of a;
+    match near < u64 (vec.len m.w) with
+      | true -> u32 ((m.w[u32 near] >> (bit_at a & 63)) & 0xffffffff)
+      | false -> ld32_far m a
   )
 
 let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
@@ -535,15 +545,20 @@ let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
     u16 lo | (u16 hi << 8)
   )
 
-let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
+let ld8_far : mut ram -> u64 -> u8 / fail escape :=
   | m a -> (
-    let near := word_of a;
-    let i := match near < u64 (vec.len m.w) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> u8 ((m.w[i] >> (bit_at a & 63)) & 0xff)
       | _ -> fail (fail_load a)
+  )
+
+let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
+  | m a -> (
+    let near := word_of a;
+    match near < u64 (vec.len m.w) with
+      | true -> u8 ((m.w[u32 near] >> (bit_at a & 63)) & 0xff)
+      | false -> ld8_far m a
   )
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1687,20 +1702,48 @@ let {pub} shr64 : u64 -> u64 -> u64 :=
   | x k -> x >> (u32 (k & 63) & 63)
 
 let {pub} ctz64 : u64 -> u32 :=
-  | x -> u64.trailing_zeros x
+  | x -> (
+    let word  := ~x & (x - 1);
+    let pairs := word - ((word >> 1) & 0x5555555555555555);
+    let fours := pairs - 3 * ((pairs >> 2) & 0x3333333333333333);
+    let bytes := (fours + (fours >> 4)) & 0x0f0f0f0f0f0f0f0f;
+    u32 ((bytes * 0x0101010101010101) >> 56)
+  )
 
 let {pub} clz64 : u64 -> u32 :=
-  | x -> u64.leading_zeros x
+  | x -> (
+    let p     := x | (x >> 1);
+    let q     := p | (p >> 2);
+    let r     := q | (q >> 4);
+    let s     := r | (r >> 8);
+    let t     := s | (s >> 16);
+    let word  := ~(t | (t >> 32));
+    let pairs := word - ((word >> 1) & 0x5555555555555555);
+    let fours := pairs - 3 * ((pairs >> 2) & 0x3333333333333333);
+    let bytes := (fours + (fours >> 4)) & 0x0f0f0f0f0f0f0f0f;
+    u32 ((bytes * 0x0101010101010101) >> 56)
+  )
 
 let {pub} popcount64 : u64 -> u32 :=
-  | x -> u64.count_ones x
+  | word -> (
+    let pairs := word - ((word >> 1) & 0x5555555555555555);
+    let fours := pairs - 3 * ((pairs >> 2) & 0x3333333333333333);
+    let bytes := (fours + (fours >> 4)) & 0x0f0f0f0f0f0f0f0f;
+    u32 ((bytes * 0x0101010101010101) >> 56)
+  )
 
 // __builtin_ctz(x), __builtin_clz(x) for 32 bits
 let {pub} ctz32 : u32 -> u32 :=
-  | x -> u64.trailing_zeros (u64 x)
+  | x -> (
+    let word  := ~x & (x - 1);
+    let pairs := word - ((word >> 1) & 0x55555555);
+    let fours := pairs - 3 * ((pairs >> 2) & 0x33333333);
+    let bytes := (fours + (fours >> 4)) & 0x0f0f0f0f;
+    (bytes * 0x01010101) >> 24
+  )
 
 let {pub} clz32 : u32 -> u32 :=
-  | x -> u64.leading_zeros (u64 x) - 32
+  | x -> clz64 (u64 x) - 32
 
 // __builtin_bswap32(x), __builtin_bswap64(x)
 let {pub} bswap32 : u32 -> u32 :=
