@@ -6,7 +6,8 @@ let env.package.globals.(gv_g)
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_n2, levelent_a, levelent_b, levelent_kind, levelent_sizeof,
   nameent_len_kind, node_a, node_b, node_c, node_w, row_a, row_b, row_c, row_rep, row_w, rows_p,
-  store_decl_of_name, store_level_flags, store_levels, store_nlevels, store_nnames, store_nodes,
+  store_decl_of_name, store_decls, store_level_flags, store_levels, store_ndecls, store_nlevels,
+  store_nnames, store_nodes,
   task_begun, task_careful, task_early, task_large,
 )
 let env.package.machine.(
@@ -383,8 +384,84 @@ let sync_levels_loop : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state,
   )
   | _ _ _ _ _ -> ()
 
+let sync_decls_loop : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m decls i n when i < n -> (
+    let v := ld64 m (decls + u64 i * 8);
+    (match i < vec.len m.decls_v with
+      | true -> (m.decls_v[i] := v;)
+      | false -> match vec.push v m.decls_v with | ok _ -> () | err _ -> fail no_memory);
+    sync_decls_loop m decls (i + 1) n
+  )
+  | _ _ _ _ -> ()
+
+let {pub} decl_get_u64 : mut ram -> u64 -> u32 -> u64 :=
+  | m d w -> (
+    let i := u32 (((d - m.fk_decls_p) >> 3) & 0xffffffff) + w;
+    match true with
+      | _ when i < vec.len m.decls_v -> m.decls_v[i]
+      | _ -> 0
+  )
+
+let {pub} decl_get_name : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 0 & 0xffffffff)
+
+let {pub} decl_get_type : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 0 >> 32)
+
+let {pub} decl_get_value : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 1 & 0xffffffff)
+
+let {pub} decl_get_nlp : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 1 >> 32)
+
+let {pub} decl_get_lps : mut ram -> u64 -> u64 :=
+  | m d -> decl_get_u64 m d 2
+
+let {pub} decl_get_kind : mut ram -> u64 -> u8 :=
+  | m d -> u8 (decl_get_u64 m d 3 & 255)
+
+let {pub} decl_get_safety : mut ram -> u64 -> u8 :=
+  | m d -> u8 ((decl_get_u64 m d 3 >> 8) & 255)
+
+let {pub} decl_get_hint : mut ram -> u64 -> u8 :=
+  | m d -> u8 ((decl_get_u64 m d 3 >> 16) & 255)
+
+let {pub} decl_get_flags : mut ram -> u64 -> u8 :=
+  | m d -> u8 ((decl_get_u64 m d 3 >> 24) & 255)
+
+let {pub} decl_get_height : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 3 >> 32)
+
+let {pub} decl_get_task : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 4 & 0xffffffff)
+
+let {pub} decl_get_n1 : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 4 >> 32)
+
+let {pub} decl_get_n2 : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 5 & 0xffffffff)
+
+let {pub} decl_get_n3 : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 5 >> 32)
+
+let {pub} decl_get_n4 : mut ram -> u64 -> u32 :=
+  | m d -> u32 (decl_get_u64 m d 6 & 0xffffffff)
+
+let {pub} decl_get_ext : mut ram -> u64 -> u64 :=
+  | m d -> decl_get_u64 m d 7
+
 let {pub} store_sync_native : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
+    let decls := ld64 m (gv_g + store_decls);
+    let ndecls := ld32 m (gv_g + store_ndecls);
+    m.fk_decls_p := decls;
+    (match decide_bool (decls = 0) with
+      | true -> ()
+      | false -> (
+        let words := ndecls << 3;
+        (match reserve words m.decls_v with | ok _ -> () | err _ -> fail no_memory);
+        sync_decls_loop m decls 0 words
+      ));
     let don := ld64 m (gv_g + store_decl_of_name);
     let nnames := ld32 m (gv_g + store_nnames);
     (match decide_bool (don = 0) with

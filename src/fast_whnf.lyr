@@ -84,7 +84,11 @@ let env.package.machine.(
   stack_alloc, stack_enter, stack_enter_slow, stack_leave, stack_release, stack_top, stb, unknown,
 )
 let env.package.prelude_h.(prelude_list_arity, prelude_list_op, prelude_op)
-let env.package.store_h.(node_tag, row_get_a, row_get_b, row_get_c, row_get_w, row_get_wa, row_get_wab, row_get_wabc)
+let env.package.store_h.(
+  decl_get_ext, decl_get_flags, decl_get_kind, decl_get_n1, decl_get_n2, decl_get_n3, decl_get_n4,
+  decl_get_name, decl_get_nlp, decl_get_type, decl_get_value, node_tag, row_get_a, row_get_b,
+  row_get_c, row_get_w, row_get_wa, row_get_wab, row_get_wabc,
+)
 let env.package.vec_h.(vec_count)
 
 // u64 nat_size_in_bytes(const BN* b)  (fast_whnf.cpp:8)
@@ -272,12 +276,12 @@ let major_induct_head : mut ram -> u32 -> u32 / diverge :=
   )
 
 // u64 major_idx = (u64)rec->n1 + rec->n3 + rec->n4 + rec->n2;  (fast_whnf.cpp:77, 201)
-let fast_whnf_major_idx : mut ram -> u64 -> u64 / fail escape :=
+let fast_whnf_major_idx : mut ram -> u64 -> u64 :=
   | m rec_ -> (
-    let n1 := ld32 m (rec_ + decl_n1);
-    let n3 := ld32 m (rec_ + decl_n3);
-    let n4 := ld32 m (rec_ + decl_n4);
-    let n2 := ld32 m (rec_ + decl_n2);
+    let n1 := decl_get_n1 m rec_;
+    let n3 := decl_get_n3 m rec_;
+    let n4 := decl_get_n4 m rec_;
+    let n2 := decl_get_n2 m rec_;
     u64 n1 + u64 n3 + u64 n4 + u64 n2
   )
 
@@ -295,11 +299,11 @@ let major_induct_of : mut ram -> u32 -> u32 / diverge :=
 // u32 FK::major_induct(const Decl* rec)  (fast_whnf.cpp:74)
 let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self rec_ -> (
-    let name := ld32 m (rec_ + decl_name);
+    let name := decl_get_name m rec_;
     let hit := genmap_find m (self + fk_c_major) (u64 name);
     match hit with
       | 0 -> (
-        let t0 := ld32 m (rec_ + decl_type);
+        let t0 := decl_get_type m rec_;
         let major_idx := fast_whnf_major_idx m rec_;
         let (ok_, t) := major_induct_skip m t0 0 major_idx;
         let r := match ok_ with
@@ -319,7 +323,7 @@ let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge
 // const u32* ctors = induct->ext + 1 + induct->ext[0];  (fast_whnf.cpp:101, 136)
 let fast_whnf_ctors : mut ram -> u64 -> u64 / fail escape :=
   | m induct -> (
-    let ext := ld64 m (induct + decl_ext);
+    let ext := decl_get_ext m induct;
     let n := ld32 m ext;
     ext + 4 + u64 n * 4
   )
@@ -372,7 +376,7 @@ let {pub} fk_to_ctor_when_k : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc
     let ty := fk_type_of m self e;
     let app_type := fk_whnf m self ty;
     let i_ := fk_head m self app_type;
-    let iname := ld32 m (induct + decl_name);
+    let iname := decl_get_name m induct;
     let isc := fk_is_const m self i_ iname;
     match isc with
       | false -> e
@@ -396,7 +400,7 @@ let to_ctor_when_structure_projs : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 ->
   | m self induct e args count k -> match k < count with
     | false -> ()
     | true -> (
-      let iname := ld32 m (induct + decl_name);
+      let iname := decl_get_name m induct;
       let p := fk_mk_proj m self iname (count - 1 - k) e;
       fkf_set m args k p;
       to_ctor_when_structure_projs m self induct e args count (k + 1)
@@ -412,14 +416,14 @@ let to_ctor_when_structure_expand : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -
       | _ -> (
         let cname := ld32 m (ctors + 4);
         let ctor := fk_get m self cname;
-        let kind := ld8 m (ctor + decl_kind);
+        let kind := decl_get_kind m ctor;
         (match decide_bool (kind = dk_ctor) with
           | true -> ()
           | false -> (
             let why := lit m "constructor expected";
             fast_fail m why
           ));
-        let np := ld32 m (ctor + decl_n3);
+        let np := decl_get_n3 m ctor;
         let na := fk_nargs m self e_type;
         (match na < np with
           | true -> (
@@ -427,7 +431,7 @@ let to_ctor_when_structure_expand : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -
             fast_fail m why
           )
           | false -> ());
-        let n4 := ld32 m (ctor + decl_n4);
+        let n4 := decl_get_n4 m ctor;
         (match fast_whnf_max_fields < n4 with
           | true -> (
             let why := lit m "too many fields";
@@ -458,7 +462,7 @@ let to_ctor_when_structure_old : mut ram -> u64 -> u64 -> bool / alloc, state, d
         // Lean 4.37: no eta for a proposition that is not a singleton. A recursor
         // with as many universe parameters as its first type eliminates into
         // Prop only.
-        let ext := ld64 m (rec_ + decl_ext);
+        let ext := decl_get_ext m rec_;
         let nt := ld32 m ext;
         (match nt with
           | 0 -> (
@@ -466,10 +470,10 @@ let to_ctor_when_structure_old : mut ram -> u64 -> u64 -> bool / alloc, state, d
             fast_fail m why
           )
           | _ -> ());
-        let nlp := ld32 m (rec_ + decl_nlp);
+        let nlp := decl_get_nlp m rec_;
         let tname := ld32 m (ext + 4);
         let first := fk_get m self tname;
-        let nlp1 := ld32 m (first + decl_nlp);
+        let nlp1 := decl_get_nlp m first;
         decide_bool (nlp = nlp1)
       )
   )
@@ -480,7 +484,7 @@ let to_ctor_when_structure_typed : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / 
     let ty := fk_type_of m self e;
     let e_type := fk_whnf m self ty;
     let i_ := fk_head m self e_type;
-    let iname := ld32 m (induct + decl_name);
+    let iname := decl_get_name m induct;
     let isc := fk_is_const m self i_ iname;
     match isc with
       | false -> e
@@ -504,7 +508,7 @@ let to_ctor_when_structure_is_ctor : mut ram -> u64 -> u32 -> bool / alloc, stat
         match c with
           | 0 -> false
           | _ -> (
-            let kind := ld8 m (c + decl_kind);
+            let kind := decl_get_kind m c;
             decide_bool (kind = dk_ctor)
           )
       )
@@ -513,7 +517,7 @@ let to_ctor_when_structure_is_ctor : mut ram -> u64 -> u32 -> bool / alloc, stat
 // V FK::to_ctor_when_structure(const Decl* induct, const Decl* rec, V e)  (fast_whnf.cpp:116)
 let {pub} fk_to_ctor_when_structure : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self induct rec_ e -> (
-    let flags := ld8 m (induct + decl_flags);
+    let flags := decl_get_flags m induct;
     match flags & if_eta with
       | 0 -> e
       | _ -> (
@@ -848,7 +852,7 @@ let ind_rule : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u32 -> (u32, u32, u
 
 let ind_rule_far : mut ram -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m rec_ mname fixed -> (
-    let ext := ld64 m (rec_ + decl_ext);
+    let ext := decl_get_ext m rec_;
     let skip := ld32 m ext;
     let rules := ext + 4 + u64 skip * 4;
     let nrules := ld32 m rules;
@@ -884,7 +888,7 @@ let ind_reduce_major : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32, 
     let major1 := match (marks >> 8) & u32 rf_k with
       | 0 -> major0
       | _ -> (
-        let n1 := ld32 m (rec_ + decl_n1);
+        let n1 := decl_get_n1 m rec_;
         fk_to_ctor_when_k m self induct n1 major0
       );
     let proof := fk_is_proof m self major1;
@@ -969,18 +973,18 @@ let ind_prepare : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> option rec_info 
       | false -> fk_find m self name;
     match induct with
       | 0 -> none
-      | _ -> match ld8 m (induct + decl_kind) with
+      | _ -> match decl_get_kind m induct with
         | kind when kind = dk_induct -> (
           let format := m.fk_format_v;
-          let iflags := ld8 m (induct + decl_flags);
+          let iflags := decl_get_flags m induct;
           match (32 ≤ i32_of_u32 format) ∧ decide_bool (iflags & if_large_elim = 0) with
             | true -> none
             | false -> (
-              let fixed := u64 (ld32 m (rec_ + decl_n1)) + u64 (ld32 m (rec_ + decl_n3))
-                + u64 (ld32 m (rec_ + decl_n4));
-              let idx := fixed + u64 (ld32 m (rec_ + decl_n2));
-              let flags := ld8 m (rec_ + decl_flags);
-              let nlp := ld32 m (rec_ + decl_nlp);
+              let fixed := u64 (decl_get_n1 m rec_) + u64 (decl_get_n3 m rec_)
+                + u64 (decl_get_n4 m rec_);
+              let idx := fixed + u64 (decl_get_n2 m rec_);
+              let flags := decl_get_flags m rec_;
+              let nlp := decl_get_nlp m rec_;
               let (name0, nf0, rhs0) := rule_at m rules nrules 0;
               let (name1, nf1, rhs1) := rule_at m rules nrules 1;
               let old_ := match i32_of_u32 format < 32 with | true -> u32 0x10000 | false -> u32 0;
@@ -1014,9 +1018,9 @@ let ind_lookup : mut ram -> u64 -> u64 -> u64 -> option rec_info / alloc, state,
     match true with
       | _ when (i < vec.len m.fk_rec) ∧ (self = m.fk_rec[i].owner) ∧ (hidden = m.fk_rec[i].hidden)
         ∧ (rec_ = m.fk_rec[i].decl) -> some m.fk_rec[i]
-      | _ -> match ld8 m (rec_ + decl_kind) with
+      | _ -> match decl_get_kind m rec_ with
         | kind when kind = dk_rec -> (
-          let ext := ld64 m (rec_ + decl_ext);
+          let ext := decl_get_ext m rec_;
           let rules := ext + 4 + u64 (ld32 m ext) * 4;
           match ld32 m rules with
             | 0 -> none
@@ -1191,15 +1195,15 @@ let reduce_proj_core_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, 
             fast_fail m why
           )
           | _ -> ());
-        let kind := ld8 m (mk_info + decl_kind);
+        let kind := decl_get_kind m mk_info;
         match decide_bool (kind = dk_ctor) with
           | false -> 0
           | true -> (
-            let n1 := ld32 m (mk_info + decl_n1);
+            let n1 := decl_get_n1 m mk_info;
             match decide_bool (n1 = sname) with
               | false -> 0
               | true -> (
-                let nparams := ld32 m (mk_info + decl_n3);
+                let nparams := decl_get_n3 m mk_info;
                 let na := fk_nargs m self c;
                 match (u64 nparams + u64 idx) < u64 na with
                   | false -> 0
@@ -1637,11 +1641,11 @@ let find_field_fn_proj : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, stat
 let {pub} fk_find_field_fn : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m f d -> (
     find_field_fn_set m f d 0 0 0;
-    let kind := ld8 m (d + decl_kind);
+    let kind := decl_get_kind m d;
     match decide_bool (kind = dk_def) with
       | false -> ()
       | true -> (
-        let value_ := ld32 m (d + decl_value);
+        let value_ := decl_get_value m d;
         let closed := fk_closed_row m value_;
         match closed with
           | false -> ()
@@ -1776,7 +1780,7 @@ let unfold_field_call_at : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / a
 // beta with the arguments at hand  (fast_whnf.cpp:507-511)
 let unfold_call_at : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v d h n -> (
-    let value_ := ld32 m (d + decl_value);
+    let value_ := decl_get_value m d;
     let save := m.fk_fsp_v;
     let args := fkf_alloc m n;
     fkf_copy_val_rest m v 0 args n;
@@ -1796,7 +1800,7 @@ let unfold_delta_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state,
       | true -> (
         let d := fk_decl_of m self v;
         let sub := fk_sub_of m self v;
-        let value_ := ld32 m (d + decl_value);
+        let value_ := decl_get_value m d;
         fk_eval_decl m self value_ sub
       )
       | false -> (
@@ -2375,7 +2379,7 @@ let {pub} fk_find_field_row : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () /
     st32 m (f + fkfieldrow_row) none_;
     st16 m (f + fkfieldrow_arity) 0;
     st16 m (f + fkfieldrow_lets) 0;
-    let value_ := ld32 m (d + decl_value);
+    let value_ := decl_get_value m d;
     let closed := fk_closed_row m value_;
     match closed with
       | false -> ()
@@ -2402,15 +2406,15 @@ let fk_find_field_row_body :
         match c with
           | 0 -> ()
           | _ -> (
-            let kind := ld8 m (c + decl_kind);
+            let kind := decl_get_kind m c;
             match decide_bool (kind = dk_ctor) with
               | false -> ()
               | true -> (
-                let n1 := ld32 m (c + decl_n1);
+                let n1 := decl_get_n1 m c;
                 match decide_bool (n1 = sname) with
                   | false -> ()
                   | true -> (
-                    let n3 := ld32 m (c + decl_n3);
+                    let n3 := decl_get_n3 m c;
                     match u64 n3 + u64 idx < u64 k with
                       | false -> ()
                       | true -> (
@@ -2566,7 +2570,7 @@ let fk_read_field_lets :
   | m self s d frow n lets as_ cx -> (
     let top := stack_top m;
     let lr := stack_alloc m (60 * 4);    // u32 lr[60];
-    let value_ := ld32 m (d + decl_value);
+    let value_ := decl_get_value m d;
     let row := fk_read_field_skip m value_ 0 n;
     fk_read_field_rows m lr row lets;
     let all_ := (u64 1 << (lets & 63)) - 1;

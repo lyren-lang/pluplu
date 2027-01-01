@@ -178,6 +178,7 @@ let {pub} ram := (
   wk_v : array u32 24,  // cached WellKnown name IDs (0..13 nat ops, 14 succ, 15 ba_size, 16 ba_get, 17 zero, 18 true, 19 false, 20 cons, 21 nil, 22 qmk, 23 qlift)
   wk_flags : u32,       // bit 0 = nat_ok, bit 1 = ba_size, bit 2 = ba_get
   don_v : vec u32,      // native mirror of Store.decl_of_name
+  decls_v : vec u64,    // native mirror of Store.decls (8 u64s per Decl)
   levels_v : vec u32,   // native mirror of Store.levels (3 u32s per entry: kind, a, b)
   lflags_v : vec u8,    // native mirror of Store.level_flags
 )
@@ -396,6 +397,7 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       ],
       wk_flags := 0,
       don_v := vec.empty (),
+      decls_v := vec.empty (),
       levels_v := vec.empty (),
       lflags_v := vec.empty (),
     ));

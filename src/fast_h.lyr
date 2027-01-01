@@ -64,7 +64,8 @@ let env.package.machine.(
 let env.package.probe_h.(probebudget_ctor)
 let env.package.reader_1.(newest)
 let env.package.store_h.(
-  if_flag, node_sup, row_first_copy, row_get_b, row_get_hi, row_get_rep, row_get_w, row_get_wa, row_get_wa_copy, store_decl_at,
+  decl_get_safety, if_flag, node_sup, row_first_copy, row_get_b, row_get_hi, row_get_rep, row_get_w,
+  row_get_wa, row_get_wa_copy, store_decl_at,
 )
 let env.package.vec_h.(vec_count, vec_near, vec_place)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -974,7 +975,7 @@ let {pub} fk_find : mut ram -> u64 -> u32 -> u64 / fail escape :=
             | true -> 0
             | false -> (
               let d := m.fk_decls_p + u64 di * decl_sizeof;
-              let safety := ld8 m (d + decl_safety);
+              let safety := decl_get_safety m d;
               match decide_bool (safety = safe) with
                 | true -> d
                 | false -> 0

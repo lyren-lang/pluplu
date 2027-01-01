@@ -103,9 +103,9 @@ let env.package.options.(env_cap, env_evc, env_pb, env_steps, env_values, settin
 let env.package.prelude_h.(prelude_op)
 let env.package.reader_1.(newest)
 let env.package.store_h.(
-  first_copy_1, if_flag, node_sup, node_tag, row_at, row_get_a, row_get_b, row_get_c, row_get_const_levels,
-  row_get_hi, row_get_rep, row_get_u64, row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at,
-  store_sync_native,
+  decl_get_kind, decl_get_lps, decl_get_nlp, first_copy_1, if_flag, node_sup, node_tag, row_at,
+  row_get_a, row_get_b, row_get_c, row_get_const_levels, row_get_hi, row_get_rep, row_get_u64,
+  row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at, store_sync_native,
 )
 let env.package.vec_h.(vec_collect_3, vec_collect_4, vec_hash_words, vec_spread)
 let env.core.array.(slice, vec)
@@ -899,12 +899,12 @@ let fk_mk_const_miss_fetch : mut ram -> u32 -> () / alloc, state, diverge, fail 
 let fk_mk_const_miss_flags : mut ram -> u64 -> u64 -> u32 -> u32 / fail escape :=
   | _ _ 0 _ -> 0
   | m self d list -> (
-    let kind := ld8 m (d + decl_kind);
+    let kind := decl_get_kind m d;
     match decide_bool (u32 kind = u32 dk_def) with
       | true -> (
         let lp := ld64 m (self + fk_lp + vec_d);
         let n := ld32 m (lp + u64 list * 4);
-        let nlp := ld32 m (d + decl_nlp);
+        let nlp := decl_get_nlp m d;
         match decide_bool (n = nlp) with
           | true -> vf_delta
           | false -> 0
@@ -1832,7 +1832,7 @@ let fk_sub_of_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail 
         fast_fail m why
       )
       | _ -> ());
-    let nlp := ld32 m (d + decl_nlp);
+    let nlp := decl_get_nlp m d;
     let list := val_get_u32 m c 7;
     let have := vec_get32 m (self + fk_lp) list;
     (match decide_bool (nlp = have) with
@@ -1841,7 +1841,7 @@ let fk_sub_of_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail 
         let why := lit m "incorrect number of universe levels";
         fast_fail m why
       ));
-    let lps := ld64 m (d + decl_lps);
+    let lps := decl_get_lps m d;
     let s := fk_mk_sub m self lps nlp list;
     val_set_u32 m c 3 (s + 1);
     s

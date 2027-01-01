@@ -56,7 +56,9 @@ let env.package.machine.(
 )
 let env.package.prelude_h.(prelude_op)
 let env.package.store_h.(
-  node_sup, row_get_b, row_get_u64, row_get_w, row_get_wa, row_get_wab,
+  decl_get_ext, decl_get_flags, decl_get_kind, decl_get_n1, decl_get_n2, decl_get_n3, decl_get_n4,
+  decl_get_name, decl_get_nlp, decl_get_type, decl_get_value, node_sup, row_get_b, row_get_u64,
+  row_get_w, row_get_wa, row_get_wab,
 )
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
@@ -1089,17 +1091,17 @@ let cm_iota_induct : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge,
     let major_name := fk_major_induct m cm.k rec_;
     let ind := fk_find m cm.k major_name;
     (match ind with | 0 -> stop m | _ -> ());
-    let kind := ld8 m (ind + decl_kind);
+    let kind := decl_get_kind m ind;
     (match decide_bool (u32 kind = u32 dk_induct) with | true -> () | false -> stop m);
     let raw := m.fk_format_v;
     let least : i32 := 32;
     (match least ≤ i32_of_u32 raw with
       | false -> ()
       | true -> (
-        let flags := ld8 m (ind + decl_flags);
+        let flags := decl_get_flags m ind;
         match u32 (flags & if_large_elim) with | 0 -> stop m | _ -> ()
       ));
-    let ty := ld32 m (ind + decl_type);
+    let ty := decl_get_type m ind;
     let body := cm_iota_skip_pi m ty;
     let (sw, sa) := row_get_wa m body;
     (match decide_bool ((sw & 15) = t_sort) with | true -> () | false -> stop m);
@@ -1250,13 +1252,13 @@ let cm_decl_fill : mut ram -> mut cmach -> u32 -> u32 -> u32 / state, diverge, f
   | m cm name i -> (
     let d := fk_find m cm.k name;
     (match d with | 0 -> fail unknown | _ -> ());
-    let kind := ld8 m (d + decl_kind);
-    let nlp := ld32 m (d + decl_nlp);
+    let kind := decl_get_kind m d;
+    let nlp := decl_get_nlp m d;
     let what := match decide_bool (u32 kind = u32 dk_def) with
-      | true -> ld32 m (d + decl_value)
-      | false -> ld32 m (d + decl_n1);
-    let n3 := ld32 m (d + decl_n3);
-    let n4 := ld32 m (d + decl_n4);
+      | true -> decl_get_value m d
+      | false -> decl_get_n1 m d;
+    let n3 := decl_get_n3 m d;
+    let n4 := decl_get_n4 m d;
     let computed := cm_computed cm name 0;
     let word := (u32 kind + 1) | (computed << 8);
     match true with
@@ -1525,18 +1527,18 @@ let cm_list_get : mut ram -> mut cmach -> u64 / alloc, state, diverge, fail esca
 
 let cm_iota_fill : mut ram -> mut cmach -> u32 -> u64 -> u32 -> (u32, u32, u64, u32, u64) / alloc, state, diverge, fail escape :=
   | m cm slot rec_ count -> (
-    let n1 := ld32 m (rec_ + decl_n1);
-    let n3 := ld32 m (rec_ + decl_n3);
-    let n4 := ld32 m (rec_ + decl_n4);
+    let n1 := decl_get_n1 m rec_;
+    let n3 := decl_get_n3 m rec_;
+    let n4 := decl_get_n4 m rec_;
     let fixed := u64 n1 + u64 n3 + u64 n4;
-    let n2 := ld32 m (rec_ + decl_n2);
+    let n2 := decl_get_n2 m rec_;
     let pos := fixed + u64 n2;
     (match pos < u64 count with | true -> () | false -> fail unknown);
-    let flags := ld8 m (rec_ + decl_flags);
+    let flags := decl_get_flags m rec_;
     (match u32 (flags & rf_k) with | 0 -> () | _ -> fail unknown);
     let ind := cm_iota_induct m cm rec_;
-    let iname := ld32 m (ind + decl_name);
-    let ext := ld64 m (rec_ + decl_ext);
+    let iname := decl_get_name m ind;
+    let ext := decl_get_ext m rec_;
     let ext0 := ld32 m ext;
     let rules_hdr := ext + 4 + u64 ext0 * 4;
     let rcount := ld32 m rules_hdr;
@@ -2159,11 +2161,11 @@ let fk_closed_bool_expected : mut ram -> u64 -> u32 -> bool / fail escape :=
     match d with
       | 0 -> false
       | _ -> (
-        let kind := ld8 m (d + decl_kind);
-        let n1 := ld32 m (d + decl_n1);
-        let nlp := ld32 m (d + decl_nlp);
-        let n3 := ld32 m (d + decl_n3);
-        let n4 := ld32 m (d + decl_n4);
+        let kind := decl_get_kind m d;
+        let n1 := decl_get_n1 m d;
+        let nlp := decl_get_nlp m d;
+        let n3 := decl_get_n3 m d;
+        let n4 := decl_get_n4 m d;
         let boolean := ld32 m (gv_wk + wellknown_bool);
         match true with
           | _ when (u32 kind = u32 dk_ctor) ∧ (n1 = boolean) ∧ (nlp = 0) ∧ (n3 = 0) ∧ (n4 = 0) -> true

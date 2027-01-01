@@ -76,7 +76,7 @@ let env.package.lay_prelude_h.(
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_height, decl_hint, decl_kind, decl_lps, decl_n1, decl_n2, decl_n3, decl_n4,
   decl_name, decl_nlp, decl_safety, decl_sizeof, decl_task, decl_type, decl_value,
-  store_decls, store_tasks, task_first, task_nctors, task_nrecs, task_ntypes,
+  store_decls, store_ndecls, store_tasks, task_first, task_nctors, task_nrecs, task_ntypes,
   task_sizeof,
 )
 let env.package.lay_wk_h.(
@@ -94,8 +94,10 @@ let env.package.machine.(
 let env.package.probe_h.(probebudget_begin, probebudget_ended, probebudget_next, probebudget_ran_out)
 let env.package.reader_1.(newest)
 let env.package.store_h.(
-  first_copy_1, node_sup, node_tag, row_get_a, row_get_b, row_get_c, row_get_hi, row_get_w, row_get_wa,
-  row_get_wab, row_get_wabc,
+  decl_get_ext, decl_get_flags, decl_get_height, decl_get_hint, decl_get_kind, decl_get_lps,
+  decl_get_n1, decl_get_n2, decl_get_n3, decl_get_n4, decl_get_nlp, decl_get_task, decl_get_type,
+  decl_get_value, first_copy_1, node_sup, node_tag, row_get_a, row_get_b, row_get_c, row_get_hi,
+  row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_sync_native,
 )
 let env.core.arith.(div)
 let env.core.array.(slice)
@@ -423,7 +425,7 @@ let {pub} fk_const_type : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, 
       )
       | _ -> ());
     let sub := fk_sub_of m self c;
-    let t := ld32 m (d + decl_type);
+    let t := decl_get_type m d;
     fk_eval_decl m self t sub
   )
 
@@ -668,8 +670,8 @@ let fast_tc1_proj_written :
       | false -> u32 0;
     fast_tc1_proj_fields m self t sname idx s 0;
     fkf_copy_val_rest m type_ (na - np) (t - idx) np;
-    let lps := ld64 m (c_info + decl_lps);
-    let nlp := ld32 m (c_info + decl_nlp);
+    let lps := decl_get_lps m c_info;
+    let nlp := decl_get_nlp m c_info;
     let ind_b := fast_tc1_b m self ind;
     let sub := fk_mk_sub m self lps nlp ind_b;
     let r := fk_value m self d t ((u64 total << 32) | u64 sub);
@@ -691,11 +693,11 @@ let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
       | true -> ()
       | false -> fast_tc1_bad_proj m);
     let info := fk_get m self sname;
-    let kind := ld8 m (info + decl_kind);
+    let kind := decl_get_kind m info;
     (match decide_bool (u32 kind = u32 dk_induct) with
       | true -> ()
       | false -> fast_tc1_bad_proj m);
-    let ext := ld64 m (info + decl_ext);
+    let ext := decl_get_ext m info;
     let nall := ld32 m ext;
     let ctors := ext + (1 + u64 nall) * 4;
     let format := m.fk_format_v;
@@ -703,11 +705,11 @@ let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
     let old_ := fmt < 32;
     (match old_ with
       | false -> (
-        let flags := ld8 m (info + decl_flags);
+        let flags := decl_get_flags m info;
         (match decide_bool (u32 (flags & if_projections) = 0) with
           | true -> fast_tc1_bad_proj m
           | false -> ());
-        let n1 := ld32 m (info + decl_n1);
+        let n1 := decl_get_n1 m info;
         match decide_bool (na = n1) with
           | true -> ()
           | false -> fast_tc1_bad_proj m
@@ -718,8 +720,8 @@ let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
         match decide_bool (c0 = 1) with
           | false -> fast_tc1_bad_proj m
           | true -> (
-            let n1 := ld32 m (info + decl_n1);
-            let n2 := ld32 m (info + decl_n2);
+            let n1 := decl_get_n1 m info;
+            let n2 := decl_get_n2 m info;
             match decide_bool (u64 na = u64 n1 + u64 n2) with
               | true -> ()
               | false -> fast_tc1_bad_proj m
@@ -736,16 +738,16 @@ let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
     let c_info := fk_get m self c1;
     let ind_b := fast_tc1_b m self ind;
     let nlv := vec_get32 m (self + fk_lp) ind_b;
-    let nlp := ld32 m (c_info + decl_nlp);
+    let nlp := decl_get_nlp m c_info;
     (match decide_bool (nlp = nlv) with
       | true -> ()
       | false -> (
         let why := lit m "universe level count mismatch";
         fast_fail m why
       ));
-    let ctype := ld32 m (c_info + decl_type);
+    let ctype := decl_get_type m c_info;
     fk_need_closed m self ctype;
-    let np := ld32 m (info + decl_n1);
+    let np := decl_get_n1 m info;
     let total := np + idx;
     let (row, k) := fast_tc1_skip_pis m ctype 0 total;
     let short := match prop_type with
@@ -780,7 +782,7 @@ let fast_tc1_need_pi : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail
 // for (u32 i = 0; i < I_info->n1; i++)  (fast_tc.cpp:245-249)
 let fast_tc1_slow_params : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self type_ info r i -> (
-    let n1 := ld32 m (info + decl_n1);
+    let n1 := decl_get_n1 m info;
     match i < n1 with
       | false -> r
       | true -> (
@@ -823,15 +825,15 @@ let {pub} fk_proj_type_slow : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool
   | m self type_ sname idx s prop_type -> (
     let ind := fk_head m self type_;
     let info := fk_get m self sname;
-    let ext := ld64 m (info + decl_ext);
+    let ext := decl_get_ext m info;
     let nall := ld32 m ext;
     let c := ld32 m (ext + (1 + u64 nall + 1) * 4);
     let c_info := fk_get m self c;
-    let lps := ld64 m (c_info + decl_lps);
-    let nlp := ld32 m (c_info + decl_nlp);
+    let lps := decl_get_lps m c_info;
+    let nlp := decl_get_nlp m c_info;
     let ind_b := fast_tc1_b m self ind;
     let sub := fk_mk_sub m self lps nlp ind_b;
-    let ctype := ld32 m (c_info + decl_type);
+    let ctype := decl_get_type m c_info;
     let r0 := fk_eval_decl m self ctype sub;
     let r1 := fast_tc1_slow_params m self type_ info r0 0;
     let r2 := fast_tc1_slow_fields m self sname idx s prop_type r1 0;
@@ -2036,7 +2038,7 @@ let {pub} fk_simple_step : mut ram -> u64 -> u32 -> bool / alloc, state, diverge
                     match d with
                       | 0 -> false
                       | _ -> (
-                        let ty := ld32 m (d + decl_type);
+                        let ty := decl_get_type m d;
                         fk_simple_step_pis m ty 0 k
                       )
                   )
@@ -2689,7 +2691,7 @@ let {pub} fk_may_reduce : mut ram -> u64 -> u32 -> bool / alloc, state, diverge,
           match d with
             | 0 -> true
             | _ -> (
-              let kind := ld8 m (d + decl_kind);
+              let kind := decl_get_kind m d;
               decide_bool ((kind = dk_def) ∨ (kind = dk_rec) ∨ (kind = dk_quot))
             )
         )
@@ -3081,16 +3083,16 @@ let {pub} fk_try_unfold_proj_app : mut ram -> u64 -> u32 -> u64 -> bool / alloc,
   )
 
 // int compare_hints(const Decl* a, const Decl* b)  (fast_tc.cpp:1102)
-let {pub} fast_tc_compare_hints : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+let {pub} fast_tc_compare_hints : mut ram -> u64 -> u64 -> i32 :=
   | m a b -> (
-    let ha := ld8 m (a + decl_hint);
-    let hb := ld8 m (b + decl_hint);
+    let ha := decl_get_hint m a;
+    let hb := decl_get_hint m b;
     match decide_bool (ha = hb) with
       | true -> (match decide_bool (u32 ha = u32 hint_regular) with
         | false -> 0
         | true -> (
-          let x := ld32 m (a + decl_height);
-          let y := ld32 m (b + decl_height);
+          let x := decl_get_height m a;
+          let y := decl_get_height m b;
           match decide_bool (x = y) with
             | true -> 0
             | false -> (match y < x with
@@ -3454,7 +3456,7 @@ let fk_def_eq_core_data_ctor : mut ram -> u64 -> u32 -> bool / alloc, state, div
     match d with
       | 0 -> false
       | _ -> (
-        let kind := ld8 m (d + decl_kind);
+        let kind := decl_get_kind m d;
         match decide_bool (kind = dk_ctor) with
           | false -> false
           | true -> (
@@ -3850,7 +3852,7 @@ let fk_lazy_delta_step_same :
       | true -> (match decide_bool (d_t = d_s) with
         | false -> false
         | true -> (
-          let hint := ld8 m (d_t + decl_hint);
+          let hint := decl_get_hint m d_t;
           decide_bool (hint = hint_regular)
         ));
     match c2 with
@@ -4502,7 +4504,7 @@ let fk_try_eta_rec_v : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state, diver
             fast_fail m msg
           )
           | _ -> ());
-        let kind := ld8 m (s_info + decl_kind);
+        let kind := decl_get_kind m s_info;
         match decide_bool (kind = dk_rec) with
           | false -> 0 - 1
           | true -> fk_try_eta_rec_major_v m self t s s_info
@@ -4528,15 +4530,15 @@ let {pub} fk_try_eta_rec : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, 
 let fk_try_eta_rec_major_v : mut ram -> u64 -> u32 -> u32 -> u64 -> i32 / alloc, state, diverge, fail escape :=
   | m self t s s_info -> (
     let na := fk_nargs m self s;
-    let n1 := ld32 m (s_info + decl_n1);
-    let n2 := ld32 m (s_info + decl_n2);
-    let n3 := ld32 m (s_info + decl_n3);
-    let n4 := ld32 m (s_info + decl_n4);
+    let n1 := decl_get_n1 m s_info;
+    let n2 := decl_get_n2 m s_info;
+    let n3 := decl_get_n3 m s_info;
+    let n4 := decl_get_n4 m s_info;
     let major_idx := u64 n1 + u64 n3 + u64 n4 + u64 n2;
     match major_idx < u64 na with
       | true -> 0 - 1
       | false -> (
-        let flags := ld8 m (s_info + decl_flags);
+        let flags := decl_get_flags m s_info;
         let ok_ := match decide_bool (u32 (flags & rf_k) = 0) with
           | false -> true
           | true -> (
@@ -4548,11 +4550,11 @@ let fk_try_eta_rec_major_v : mut ram -> u64 -> u32 -> u32 -> u64 -> i32 / alloc,
               )
               | false -> ());
             let ind := fk_get m self mi;
-            let ikind := ld8 m (ind + decl_kind);
+            let ikind := decl_get_kind m ind;
             match decide_bool (ikind = dk_induct) with
               | false -> false
               | true -> (
-                let iflags := ld8 m (ind + decl_flags);
+                let iflags := decl_get_flags m ind;
                 match decide_bool (u32 (iflags & if_eta) = 0) with
                   | true -> false
                   | false -> true
@@ -4691,17 +4693,17 @@ let {pub} fk_try_eta_struct : mut ram -> u64 -> u32 -> u32 -> bool / alloc, stat
             fast_fail m msg
           )
           | _ -> ());
-        let kind := ld8 m (sf_info + decl_kind);
+        let kind := decl_get_kind m sf_info;
         match decide_bool (kind = dk_ctor) with
           | false -> false
           | true -> (
-            let induct := ld32 m (sf_info + decl_n1);
+            let induct := decl_get_n1 m sf_info;
             let ind := fk_get m self induct;
-            let ikind := ld8 m (ind + decl_kind);
+            let ikind := decl_get_kind m ind;
             let eta := match decide_bool (ikind = dk_induct) with
               | false -> false
               | true -> (
-                let iflags := ld8 m (ind + decl_flags);
+                let iflags := decl_get_flags m ind;
                 match decide_bool (u32 (iflags & if_eta) = 0) with
                   | true -> false
                   | false -> true
@@ -4723,8 +4725,8 @@ let fk_try_eta_struct_typed :
     match eq with
       | false -> false
       | true -> (
-        let n3 := ld32 m (sf_info + decl_n3);
-        let n4 := ld32 m (sf_info + decl_n4);
+        let n3 := decl_get_n3 m sf_info;
+        let n4 := decl_get_n4 m sf_info;
         let num_ctor_args := u64 n3 + u64 n4;
         let nparams := n3;
         let open0 := fkm_open_len m;
@@ -4890,11 +4892,11 @@ let fk_is_unit_like_core_once : mut ram -> u64 -> u32 -> bool / alloc, state, di
       | true -> (
         let iname := val_get_u32 m ih 6;
         let i_info := fk_get m self iname;
-        let ikind := ld8 m (i_info + decl_kind);
+        let ikind := decl_get_kind m i_info;
         let eta := match decide_bool (ikind = dk_induct) with
           | false -> false
           | true -> (
-            let iflags := ld8 m (i_info + decl_flags);
+            let iflags := decl_get_flags m i_info;
             match decide_bool (u32 (iflags & if_eta) = 0) with
               | true -> false
               | false -> true
@@ -4909,7 +4911,7 @@ let fk_is_unit_like_core_once : mut ram -> u64 -> u32 -> bool / alloc, state, di
 let fk_is_unit_like_core_ctor :
   mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self ic ih i_info -> (
-    let ext := ld64 m (i_info + decl_ext);
+    let ext := decl_get_ext m i_info;
     let ext0 := ld32 m ext;
     let ctors := ext + 4 + u64 ext0 * 4;
     let nctors := ld32 m ctors;
@@ -4921,7 +4923,7 @@ let fk_is_unit_like_core_ctor :
       | _ -> ());
     let cname := ld32 m (ctors + 4);
     let ctor := fk_get m self cname;
-    let ckind := ld8 m (ctor + decl_kind);
+    let ckind := decl_get_kind m ctor;
     (match decide_bool (ckind = dk_ctor) with
       | false -> (
         let msg := lit m "constructor expected";
@@ -4930,20 +4932,20 @@ let fk_is_unit_like_core_ctor :
       | true -> ());
     let list := val_get_u32 m ih 7;
     let lp_n := vec_get32 m (self + fk_lp) list;
-    let nlp := ld32 m (ctor + decl_nlp);
+    let nlp := decl_get_nlp m ctor;
     (match decide_bool (lp_n = nlp) with
       | false -> (
         let msg := lit m "universe level count mismatch";
         fast_fail m msg
       )
       | true -> ());
-    let ctype := ld32 m (ctor + decl_type);
+    let ctype := decl_get_type m ctor;
     fk_need_closed m self ctype;
     // The constructor's type at the type's arguments: its first binders, as written.
     let na := fk_nargs m self ic;
     let row := fk_is_unit_like_core_params m self na 0 ctype;
-    let lps := ld64 m (ctor + decl_lps);
-    let nlp2 := ld32 m (ctor + decl_nlp);
+    let lps := decl_get_lps m ctor;
+    let nlp2 := decl_get_nlp m ctor;
     let sub := fk_mk_sub m self lps nlp2 list;
     let save := m.fk_fsp_v;
     let args := match na with
@@ -5027,11 +5029,11 @@ let fk_def_eq_unit_like_old : mut ram -> u64 -> u32 -> u32 -> bool / alloc, stat
       | true -> (
         let iname := val_get_u32 m ic 6;
         let i_info := fk_get m self iname;
-        let ikind := ld8 m (i_info + decl_kind);
+        let ikind := decl_get_kind m i_info;
         let eta := match decide_bool (ikind = dk_induct) with
           | false -> false
           | true -> (
-            let iflags := ld8 m (i_info + decl_flags);
+            let iflags := decl_get_flags m i_info;
             match decide_bool (u32 (iflags & if_eta) = 0) with
               | true -> false
               | false -> true
@@ -5039,7 +5041,7 @@ let fk_def_eq_unit_like_old : mut ram -> u64 -> u32 -> u32 -> bool / alloc, stat
         match eta with
           | false -> false
           | true -> (
-            let ext := ld64 m (i_info + decl_ext);
+            let ext := decl_get_ext m i_info;
             let ext0 := ld32 m ext;
             let ctors := ext + 4 + u64 ext0 * 4;
             let nctors := ld32 m ctors;
@@ -5051,14 +5053,14 @@ let fk_def_eq_unit_like_old : mut ram -> u64 -> u32 -> u32 -> bool / alloc, stat
               | _ -> ());
             let cname := ld32 m (ctors + 4);
             let ctor := fk_get m self cname;
-            let ckind := ld8 m (ctor + decl_kind);
+            let ckind := decl_get_kind m ctor;
             (match decide_bool (ckind = dk_ctor) with
               | false -> (
                 let msg := lit m "constructor expected";
                 fast_fail m msg
               )
               | true -> ());
-            let n4 := ld32 m (ctor + decl_n4);
+            let n4 := decl_get_n4 m ctor;
             match n4 with
               | 0 -> (
                 let s_type := fk_type_of m self s;
@@ -5120,7 +5122,7 @@ let fk_check_decl_dups : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, dive
 // the lambda of check_decl, lines 1703 to 1736
 let fk_check_decl_body : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self d -> (
-    let nlp := ld32 m (d + decl_nlp);
+    let nlp := decl_get_nlp m d;
     let ncanon := vec_len m (self + fk_canon);
     (match ncanon < nlp with
       | true -> (
@@ -5128,14 +5130,14 @@ let fk_check_decl_body : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
         fast_fail m msg
       )
       | false -> ());
-    let lps := ld64 m (d + decl_lps);
+    let lps := decl_get_lps m d;
     fk_check_decl_dups m lps nlp 0;
-    let dtype := ld32 m (d + decl_type);
+    let dtype := decl_get_type m d;
     fk_need_closed m self dtype;
     let canon := vec_data m (self + fk_canon);
     let levels := fk_mk_levels m self canon nlp;
     let cx := u64 (fk_mk_sub m self lps nlp levels);
-    let kind := ld8 m (d + decl_kind);
+    let kind := decl_get_kind m d;
     let stated := match decide_bool (kind = dk_axiom) with
       | true -> true
       | false -> dk_opaque < kind;
@@ -5147,7 +5149,7 @@ let fk_check_decl_body : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
         ()
       )
       | false -> (
-        let value_ := ld32 m (d + decl_value);
+        let value_ := decl_get_value m d;
         fk_need_closed m self value_;
         fk_check_decl_binders m self d value_ dtype cx
       )
@@ -5201,7 +5203,7 @@ let fk_check_decl_rest : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / allo
   | m self d v t cx -> (
     let fsp := m.fk_fsp_v;
     let (expected, sv) := fk_check_type_pair m self t fsp cx;
-    let kind := ld8 m (d + decl_kind);
+    let kind := decl_get_kind m d;
     let bad_ := match decide_bool (kind = dk_thm) with
       | false -> false
       | true -> (
@@ -5227,7 +5229,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     let decls := ld64 m (self + fk_st + faststats_decls);
     st64 m (self + fk_st + faststats_decls) (decls + 1);
     fk_check_decl_room m self;
-    let task := ld32 m (d + decl_task);
+    let task := decl_get_task m d;
     let seen := ld32 m (self + fk_tasks_seen);
     (match task < seen with
       | true -> ()
@@ -5287,6 +5289,10 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
 // line 1683 to 1684
 let fk_check_decl_room : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
+    let nd := ld32 m (gv_g + store_ndecls);
+    (match vec.len m.decls_v < (nd << 3) with
+      | true -> store_sync_native m
+      | false -> ());
     let used0 := tier_used m (self + fk_tier);
     let climit := ld32 m (self + fk_closed_limit);
     let nlp := vec_len m (self + fk_lp);
