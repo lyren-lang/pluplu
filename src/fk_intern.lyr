@@ -248,29 +248,17 @@ let {pub} fk_nl_put : mut ram -> bool -> bool -> u32 -> u32 -> u32 -> () / alloc
   )
 
 // The places whose tag is the hash's: bit 8j of the result for j from 0 to 7, and bit
-// 8j + 1 for 8 + j. Since tag is non-zero, empty slots (0) never match.
-let tag_places : ref (slice u32 16) -> u32 -> u32 -> u64 :=
-  | e n tag -> match n ≤ 4 with
-    | true -> (
-      let x := e[0] ^ (tag * 0x01010101);
-      let a := (x - 0x01010101) & ~x & 0x80808080;
-      u64 (a >> 7)
-    )
-    | false -> match n ≤ 8 with
-      | true -> (
-        let rep := u64 tag * 0x0101010101010101;
-        let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
-        let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
-        a >> 7
-      )
-      | false -> (
-        let rep := u64 tag * 0x0101010101010101;
-        let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
-        let y := e[2] ^ u32 (rep & 0xffffffff);
-        let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
-        let b := (y - 0x01010101) & ~y & 0x80808080;
-        (a >> 7) | u64 (b >> 6)
-      )
+// 8j + 1 for 8 + j. Since tag is non-zero, empty slots (0) never match, so all twelve
+// bytes can be tested branchlessly without inspecting n.
+let tag_places : ref (slice u32 16) -> u32 -> u64 :=
+  | e tag -> (
+    let rep := u64 tag * 0x0101010101010101;
+    let x := (u64 e[0] | (u64 e[1] << 32)) ^ rep;
+    let y := e[2] ^ u32 (rep & 0xffffffff);
+    let a := (x - 0x0101010101010101) & ~x & 0x8080808080808080;
+    let b := (y - 0x01010101) & ~y & 0x80808080;
+    (a >> 7) | u64 (b >> 6)
+  )
 
 // Compare record at j in vals against pre-sliced record cur of k words (at most four).
 let val_same_cur : ref (slice u32) -> u32 -> ref (slice u32 16) -> u32 -> bool :=
@@ -362,40 +350,22 @@ let near_place_hit : mut (slice u32 16) -> ref (vec u32) -> u32 -> u32 -> u32 ->
 let near_place : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | lines vals base h id k when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len lines) -> (
     let e := mut lines[base..base + 16];
-    let n := e[3];
     let tag := near_tag h;
-    match n with
+    let mask := tag_places e tag;
+    match mask with
       | 0 -> (
-        e[0] := tag;
-        e[4] := id | (h << (id_bits & 31));
-        e[3] := 1;
-        (id, 0)
-      )
-      | 1 -> (
-        let t0 := e[0];
-        match (t0 & 0xff) ^ tag with
-          | 0 -> near_place_hit e vals h id k 1
-          | _ -> (
-            e[0] := t0 | (tag << 8);
-            e[5] := id | (h << (id_bits & 31));
-            e[3] := 2;
-            (id, 1)
+        let n := e[3];
+        match n < 12 with
+          | true -> (
+            let at := n >> 2;
+            e[at] := e[at] | (tag << ((n & 3) << 3));
+            e[4 + n] := id | (h << (id_bits & 31));
+            e[3] := n + 1;
+            (id, n)
           )
+          | false -> (0, n)
       )
-      | _ -> (
-        let mask := tag_places e n tag;
-        match mask with
-          | 0 -> (match n < 12 with
-            | true -> (
-              let at := n >> 2;
-              e[at] := e[at] | (tag << ((n & 3) << 3));
-              e[4 + n] := id | (h << (id_bits & 31));
-              e[3] := n + 1;
-              (id, n)
-            )
-            | false -> (0, n))
-          | _ -> near_place_hit e vals h id k mask
-      )
+      | _ -> near_place_hit e vals h id k mask
   )
   | _ _ _ _ _ _ -> (0, 0)
 
