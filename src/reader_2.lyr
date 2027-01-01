@@ -2960,17 +2960,7 @@ let reader_plan_names : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
 
 // tables.add of g_copies, g_lists, g_params  (reader.cpp:3443)
 let reader_plan_tables : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let copies := ld64 m (gv_g_copies + copytable_slot);
-    let copies_bytes := ld64 m (gv_g_copies + copytable_bytes);
-    reader_pieces_add m (self + reader_tables) copies copies_bytes;
-    let lists := ld64 m (gv_g_lists + listtable_slot);
-    let lists_mask := ld64 m (gv_g_lists + listtable_mask);
-    reader_pieces_add m (self + reader_tables) lists ((lists_mask + 1) * 8);
-    let params := ld64 m (gv_g_params + listtable_slot);
-    let params_mask := ld64 m (gv_g_params + listtable_mask);
-    reader_pieces_add m (self + reader_tables) params ((params_mask + 1) * 8)
-  )
+  | _ _ -> ()
 
 // void Reader::plan_memory(Worker* w)  (reader.cpp:3425)
 let {pub} reader_plan_memory : mut ram -> u64 -> u64 -> () / fs.read, alloc, state, diverge, fail escape :=

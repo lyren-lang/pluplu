@@ -5,8 +5,11 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.simd.(simd)
 let env.core.text.(str)
 let env.std.(vec)
+let env.alloc.vec.(reserve)
 let env.package.base.(hash_bytes, release_pages, reserve_pages)
 let env.package.base_h.(
   arena_alloc, arena_ctor, hash2, hash3, load64, vec_append, vec_clear, vec_ctor, vec_data, vec_dtor,
@@ -65,7 +68,7 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   bug, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64,
-  ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, parse_error, ram, st32, st64, st8, stack_alloc,
+  ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, no_memory, parse_error, ram, st32, st64, st8, stack_alloc,
   stack_release, stack_top, stb, strlen, u32_of_i32, unknown,
 )
 let env.package.reader_2.(settle_row, worker_emit_single, worker_ind_rec)
@@ -317,6 +320,40 @@ let {pub} get_field : mut ram -> u64 -> u8 / alloc, state, diverge, fail escape 
 // is mostly the only one to be made of its newest part, and the links of a
 // copied term lie together as its rows do. The others are in a table.
 
+// Native u64 table allocation/zeroing for CopyTable and ListTable
+let r_zero_u64_slice : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
+  | xs i n when (i < 0xfffffff8) ∧ (i + 8 ≤ n) ∧ (i + 8 ≤ slice.len xs) -> (
+    simd.store (simd.splat 8 (u64 0)) xs[i..i + 8];
+    r_zero_u64_slice xs (i + 8) n
+  )
+  | xs i n when (i < n) ∧ (i < slice.len xs) -> (
+    xs[i] := 0;
+    r_zero_u64_slice xs (i + 1) n
+  )
+  | _ _ _ -> ()
+
+let r_grow_u64_zeros : mut (vec u64) -> slice u64 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (match vec.append tile xs with
+      | ok _ -> r_grow_u64_zeros xs tile want
+      | err _ -> fail no_memory)
+
+let r_init_u64_table : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs n -> (
+    let cur := vec.len xs;
+    let clr := match cur < n with | true -> cur | false -> n;
+    r_zero_u64_slice (mut xs[0..cur]) 0 clr;
+    (match cur < n with
+      | true -> (
+        (match reserve n xs with | ok _ -> () | err _ -> fail no_memory);
+        let tile : array u64 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        r_grow_u64_zeros xs tile[0..16] n
+      )
+      | false -> ());
+    vec.truncate n xs
+  )
+
 // the loop of CopyTable::open (reader.cpp:188)
 let copytable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m n least -> match n < least with
@@ -327,19 +364,18 @@ let copytable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, 
 let {pub} copytable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self file_size -> (
     let n := copytable_open_size m 1024 (div file_size 240);
+    m.copy_mask := n - 1;
+    r_init_u64_table m.copy_tab (u32 (n & 0xffffffff));
     st64 m (self + copytable_mask) (n - 1);
-    let bytes := n * 8;
-    st64 m (self + copytable_bytes) bytes;
-    let slot := reserve_pages m bytes true;
-    st64 m (self + copytable_slot) slot
+    st64 m (self + copytable_bytes) 0;
+    st64 m (self + copytable_slot) 0
   )
 
 // void CopyTable::close()  (reader.cpp:194)
 let {pub} copytable_close : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
-    let slot := ld64 m (self + copytable_slot);
-    let bytes := ld64 m (self + copytable_bytes);
-    release_pages m slot bytes;
+    vec.truncate 0 m.copy_tab;
+    m.copy_mask := 0;
     st64 m (self + copytable_slot) 0
   )
 
@@ -376,21 +412,23 @@ let copytable_find_from : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u
       let i := match decide_bool (k = copytable_near) with
         | true -> h >> 20
         | false -> i0;
-      let slot := ld64 m (self + copytable_slot);
-      let mask := ld64 m (self + copytable_mask);
-      let s := slot + (i & mask) * 8;
-      let x := ld64 m s;
-      match x with
-        | 0 -> (
-          st64 m s ((h >> 32 << 32) | u64 (id + 1));
-          id
+      let idx := u32 ((i & m.copy_mask) & 0xffffffff);
+      match true with
+        | _ when idx < vec.len m.copy_tab -> (
+          let x := m.copy_tab[idx];
+          match x with
+            | 0 -> (
+              m.copy_tab[idx] := ((h >> 32) << 32) | u64 (id + 1);
+              id
+            )
+            | _ -> (
+              let found := copytable_find_at m h x id is_;
+              match decide_bool (found = none_) with
+                | false -> found
+                | true -> copytable_find_from m self h near_ id is_ (i + 1) (k + 1)
+            )
         )
-        | _ -> (
-          let found := copytable_find_at m h x id is_;
-          match decide_bool (found = none_) with
-            | false -> found
-            | true -> copytable_find_from m self h near_ id is_ (i + 1) (k + 1)
-        )
+        | _ -> none_
     )
 
 // u32 CopyTable::find_or_put<(anonymous namespace)::copy_in_table<11>(u32, u32, const (anonymous namespace)::Parts&)::<lambda(u32)> >(u64 h, u64 near, u32 id, (anonymous)* is)  (reader.cpp:199)
@@ -416,17 +454,26 @@ let listtable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, 
 let {pub} listtable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self file_size -> (
     let n := listtable_open_size m 256 (div file_size 8192);
+    let n32 := u32 (n & 0xffffffff);
+    (match decide_bool (self = gv_g_lists) with
+      | true -> (
+        m.lists_mask := n - 1;
+        r_init_u64_table m.lists_tab n32
+      )
+      | false -> (
+        m.params_mask := n - 1;
+        r_init_u64_table m.params_tab n32
+      ));
     st64 m (self + listtable_mask) (n - 1);
-    let slot := reserve_pages m (n * 8) true;
-    st64 m (self + listtable_slot) slot
+    st64 m (self + listtable_slot) 0
   )
 
 // void ListTable::close()  (reader.cpp:230)
 let {pub} listtable_close : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
-    let slot := ld64 m (self + listtable_slot);
-    let mask := ld64 m (self + listtable_mask);
-    release_pages m slot ((mask + 1) * 8);
+    (match decide_bool (self = gv_g_lists) with
+      | true -> (vec.truncate 0 m.lists_tab; m.lists_mask := 0;)
+      | false -> (vec.truncate 0 m.params_tab; m.params_mask := 0;));
     st64 m (self + listtable_slot) 0
   )
 
@@ -1004,52 +1051,54 @@ let copy_table_hash_reg : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -
   )
 
 let copy_table_probe_reg :
-  mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m slot mask h id tag ca cb cc inner px py pz i0 k -> match k < copytable_near + copytable_far with
+  mut (vec u64) -> ref (vec u32) -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / state, diverge :=
+  | tab ns mask h id tag ca cb cc inner px py pz i0 k -> match k < copytable_near + copytable_far with
     | false -> id
     | true -> (
       let i := match decide_bool (k = copytable_near) with
         | true -> h >> 20
         | false -> i0;
-      let s := slot + (i & mask) * 8;
-      let x := ld64 m s;
-      match x with
-        | 0 -> (
-          st64 m s (((h >> 32) << 32) | u64 (id + 1));
-          id
+      let idx := u32 ((i & mask) & 0xffffffff);
+      match true with
+        | _ when idx < vec.len tab -> (
+          let x := tab[idx];
+          match x with
+            | 0 -> (
+              tab[idx] := ((h >> 32) << 32) | u64 (id + 1);
+              id
+            )
+            | _ -> (
+              let hit := match decide_bool ((x >> 32) = (h >> 32)) with
+                | false -> none_
+                | true -> (
+                  let r := u32 (x & 0xffffffff) - 1;
+                  match decide_bool (r = id) with
+                    | true -> r
+                    | false -> match same_row_reg ns tag r ca cb cc inner px py pz with
+                      | true -> r
+                      | false -> none_
+                );
+              match decide_bool (hit = none_) with
+                | false -> hit
+                | true -> copy_table_probe_reg tab ns mask h id tag ca cb cc inner px py pz (i + 1) (k + 1)
+            )
         )
-        | _ -> (
-          let hit := match decide_bool ((x >> 32) = (h >> 32)) with
-            | false -> none_
-            | true -> (
-              let r := u32 (x & 0xffffffff) - 1;
-              match decide_bool (r = id) with
-                | true -> r
-                | false -> match same_row_reg m.nodes tag r ca cb cc inner px py pz with
-                  | true -> r
-                  | false -> none_
-            );
-          match decide_bool (hit = none_) with
-            | false -> hit
-            | true -> copy_table_probe_reg m slot mask h id tag ca cb cc inner px py pz (i + 1) (k + 1)
-        )
+        | _ -> id
     )
 
 let copy_in_table_reg :
-  mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 / state, diverge :=
   | m tag id hang ca cb cc inner px py pz -> (
     let h := copy_table_hash_reg tag ca cb cc inner px py pz;
     let near_ := match decide_bool (hang = variable_class) with
       | true -> h >> 24
       | false -> u64 hang >> 2;
-    let slot := ld64 m (gv_g_copies + copytable_slot);
-    let mask := ld64 m (gv_g_copies + copytable_mask);
     let i := near_ + (h & u64 (copytable_near - 1));
-    copy_table_probe_reg m slot mask h id tag ca cb cc inner px py pz i 0
+    copy_table_probe_reg m.copy_tab m.nodes m.copy_mask h id tag ca cb cc inner px py pz i 0
   )
 
 let copy_of_reg_link :
-  mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 / state, diverge :=
   | m tag id hang ca cb cc inner px py pz mine foff -> (
     let q := rn_get m.nodes hang foff;
     match q with
@@ -1072,7 +1121,7 @@ let copy_of_reg_link :
   )
 
 let copy_of_reg :
-  mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 / state, diverge :=
   | m tag id hang ca cb cc inner px py pz -> match decide_bool (hang = variable_class) with
     | true -> copy_in_table_reg m tag id hang ca cb cc inner px py pz
     | false -> (
@@ -2609,29 +2658,40 @@ let worker_keep_once_hash : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, 
       worker_keep_once_hash m us n (i + 1) (h1 ^ (h1 >> 32))
     )
 
+// Native listtable helpers (is_lists=true -> m.lists_tab, false -> m.params_tab)
+let lt_get : mut ram -> bool -> u32 -> u64 :=
+  | m true i when i < vec.len m.lists_tab -> m.lists_tab[i]
+  | m false i when i < vec.len m.params_tab -> m.params_tab[i]
+  | _ _ _ -> 0
+
+let lt_set : mut ram -> bool -> u32 -> u64 -> () / state :=
+  | m true i v when i < vec.len m.lists_tab -> (m.lists_tab[i] := v;)
+  | m false i v when i < vec.len m.params_tab -> (m.params_tab[i] := v;)
+  | _ _ _ _ -> ()
+
 // keep_once's second loop, from k; own is 0 until a copy of the list is made
-let worker_keep_once_try : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self slots mask us n h k own -> match k < listtable_tries with
+let worker_keep_once_try : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self is_lists mask us n h k own -> match k < listtable_tries with
     | false -> (match own with
       | 0 -> worker_keep_list m self us n
       | _ -> own)
     | true -> (
-      let s := slots + 8 * ((h + u64 k) & mask);
-      let p := ld64 m s;
+      let idx := u32 (((h + u64 k) & mask) & 0xffffffff);
+      let p := lt_get m is_lists idx;
       match p with
         | 0 -> (
           let mine := match own with
             | 0 -> worker_keep_list m self us n
             | _ -> own;
-          st64 m s mine;
+          lt_set m is_lists idx mine;
           mine
         )
-        | _ -> worker_keep_once_same m self slots mask us n h k own p
+        | _ -> worker_keep_once_same m self is_lists mask us n h k own p
     )
 
 // the comparison with the list p in the slot  (reader.cpp:899)
-let worker_keep_once_same : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self slots mask us n h k own p -> (
+let worker_keep_once_same : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+  | m self is_lists mask us n h k own p -> (
     let count := ld32 m p;
     let same := match decide_bool (u64 count = n) with
       | false -> false
@@ -2650,71 +2710,71 @@ let worker_keep_once_same : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 ->
         );
     match same with
       | true -> p
-      | false -> worker_keep_once_try m self slots mask us n h (k + 1) own
+      | false -> worker_keep_once_try m self is_lists mask us n h (k + 1) own
   )
 
 // const u32* Worker::keep_once(const ListTable* table, const u32* us, size_t n)  (reader.cpp:889)
 let {pub} worker_keep_once : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self table us n -> (
     let h := worker_keep_once_hash m us n 0 n;
-    let slots := ld64 m (table + listtable_slot);
-    let mask := ld64 m (table + listtable_mask);
-    worker_keep_once_try m self slots mask us n h 0 0
+    let is_lists := decide_bool (table = gv_g_lists);
+    let mask := match is_lists with | true -> m.lists_mask | false -> m.params_mask;
+    worker_keep_once_try m self is_lists mask us n h 0 0
   )
 
 // Fast register-only keep_once for n == 0
-let worker_keep_once_0_try : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self slots mask k -> match k < listtable_tries with
+let worker_keep_once_0_try : mut ram -> u64 -> bool -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self is_lists mask k -> match k < listtable_tries with
     | false -> (
       let p := arena_alloc m (self + worker_arena) 4;
       st32 m p 0;
       p
     )
     | true -> (
-      let s := slots + 8 * (u64 k & mask);
-      let p := ld64 m s;
+      let idx := u32 ((u64 k & mask) & 0xffffffff);
+      let p := lt_get m is_lists idx;
       match p with
         | 0 -> (
           let mine := arena_alloc m (self + worker_arena) 4;
           st32 m mine 0;
-          st64 m s mine;
+          lt_set m is_lists idx mine;
           mine
         )
         | _ -> match ld32 m p with
           | 0 -> p
-          | _ -> worker_keep_once_0_try m self slots mask (k + 1)
+          | _ -> worker_keep_once_0_try m self is_lists mask (k + 1)
     )
 
 let {pub} worker_keep_once_0 : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self table -> (
-    let slots := ld64 m (table + listtable_slot);
-    let mask := ld64 m (table + listtable_mask);
-    worker_keep_once_0_try m self slots mask 0
+    let is_lists := decide_bool (table = gv_g_lists);
+    let mask := match is_lists with | true -> m.lists_mask | false -> m.params_mask;
+    worker_keep_once_0_try m self is_lists mask 0
   )
 
 // Fast register-only keep_once for n == 1
-let worker_keep_once_1_try : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self slots mask want h k -> match k < listtable_tries with
+let worker_keep_once_1_try : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self is_lists mask want h k -> match k < listtable_tries with
     | false -> (
       let p := arena_alloc m (self + worker_arena) 8;
       st64 m p want;
       p
     )
     | true -> (
-      let s := slots + 8 * ((h + u64 k) & mask);
-      let p := ld64 m s;
+      let idx := u32 (((h + u64 k) & mask) & 0xffffffff);
+      let p := lt_get m is_lists idx;
       match p with
         | 0 -> (
           let mine := arena_alloc m (self + worker_arena) 8;
           st64 m mine want;
-          st64 m s mine;
+          lt_set m is_lists idx mine;
           mine
         )
         | _ -> (
           let got := ld64 m p;
           match decide_bool (got = want) with
             | true -> p
-            | false -> worker_keep_once_1_try m self slots mask want h (k + 1)
+            | false -> worker_keep_once_1_try m self is_lists mask want h (k + 1)
         )
     )
 
@@ -2722,14 +2782,14 @@ let {pub} worker_keep_once_1 : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, stat
   | m self table u0 -> (
     let h1 := (1 ^ u64 u0) * 0x9E3779B97F4A7C15;
     let h := h1 ^ (h1 >> 32);
-    let slots := ld64 m (table + listtable_slot);
-    let mask := ld64 m (table + listtable_mask);
-    worker_keep_once_1_try m self slots mask (1 | (u64 u0 << 32)) h 0
+    let is_lists := decide_bool (table = gv_g_lists);
+    let mask := match is_lists with | true -> m.lists_mask | false -> m.params_mask;
+    worker_keep_once_1_try m self is_lists mask (1 | (u64 u0 << 32)) h 0
   )
 
 // Fast register-only keep_once for n == 2
-let worker_keep_once_2_try : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self slots mask w0 u1 h k -> match k < listtable_tries with
+let worker_keep_once_2_try : mut ram -> u64 -> bool -> u64 -> u64 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+  | m self is_lists mask w0 u1 h k -> match k < listtable_tries with
     | false -> (
       let p := arena_alloc m (self + worker_arena) 12;
       st64 m p w0;
@@ -2737,25 +2797,25 @@ let worker_keep_once_2_try : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -
       p
     )
     | true -> (
-      let s := slots + 8 * ((h + u64 k) & mask);
-      let p := ld64 m s;
+      let idx := u32 (((h + u64 k) & mask) & 0xffffffff);
+      let p := lt_get m is_lists idx;
       match p with
         | 0 -> (
           let mine := arena_alloc m (self + worker_arena) 12;
           st64 m mine w0;
           st32 m (mine + 8) u1;
-          st64 m s mine;
+          lt_set m is_lists idx mine;
           mine
         )
         | _ -> (
           let g0 := ld64 m p;
           match decide_bool (g0 = w0) with
-            | false -> worker_keep_once_2_try m self slots mask w0 u1 h (k + 1)
+            | false -> worker_keep_once_2_try m self is_lists mask w0 u1 h (k + 1)
             | true -> (
               let g1 := ld32 m (p + 8);
               match decide_bool (g1 = u1) with
                 | true -> p
-                | false -> worker_keep_once_2_try m self slots mask w0 u1 h (k + 1)
+                | false -> worker_keep_once_2_try m self is_lists mask w0 u1 h (k + 1)
             )
         )
     )
@@ -2765,9 +2825,9 @@ let {pub} worker_keep_once_2 : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 / allo
     let h1 := (2 ^ u64 u0) * 0x9E3779B97F4A7C15;
     let h2 := ((h1 ^ (h1 >> 32)) ^ u64 u1) * 0x9E3779B97F4A7C15;
     let h := h2 ^ (h2 >> 32);
-    let slots := ld64 m (table + listtable_slot);
-    let mask := ld64 m (table + listtable_mask);
-    worker_keep_once_2_try m self slots mask (2 | (u64 u0 << 32)) u1 h 0
+    let is_lists := decide_bool (table = gv_g_lists);
+    let mask := match is_lists with | true -> m.lists_mask | false -> m.params_mask;
+    worker_keep_once_2_try m self is_lists mask (2 | (u64 u0 << 32)) u1 h 0
   )
 
 // const Str* Worker::keep_str(const u8* s, size_t n)  (reader.cpp:904)
