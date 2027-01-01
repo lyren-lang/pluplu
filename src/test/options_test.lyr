@@ -12,6 +12,7 @@ let env.core.effect.(attempt, diverge, fail, log, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u64)
 let env.core.result.(err, ok)
+let env.std.(fs)
 let env.std.host.(exit, failure, success)
 let env.std.io.(println)
 
@@ -37,7 +38,7 @@ let number : mut ram -> u64 -> () / io, log, alloc, state, diverge, fail escape 
     println (made (with attempt ("${v}")))
   )
 
-let test_options : mut ram -> () / io, log, process, alloc, state, diverge, fail escape :=
+let test_options : mut ram -> () / fs.read, io, log, process, alloc, state, diverge, fail escape :=
   | m -> (
     read_environment m;
     show m gv_g_fast;
@@ -63,7 +64,7 @@ let test_options : mut ram -> () / io, log, process, alloc, state, diverge, fail
     numbers m env_feed 0xffffffff 0
   )
 
-let main : () -> exit / io, log, process, alloc, state, diverge :=
+let main : () -> exit / fs.read, io, log, process, alloc, state, diverge :=
   | () -> match with attempt (ram_new ()) with
     | ok fresh -> (
       let m := mut fresh;

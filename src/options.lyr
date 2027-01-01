@@ -4,13 +4,14 @@ let env.package.machine.(
   cstr, escape, ld64, ld8, ram, st64, stack_release, stack_top, stb,
 )
 let env.core.bool.(bool, false, true)
-let env.core.effect.(diverge, fail, state)
+let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
-let env.core.num.(u32, u64)
-let env.core.array.(slice)
+let env.core.num.(u8, u32, u64)
+let env.core.array.(slice, vec)
 let env.core.option.(some)
 let env.core.result.(ok)
 let env.core.text.(str, string)
+let env.std.(fs)
 let env.std.host.(variable)
 
 // After the allocator's free lists and before the literal table.
@@ -114,33 +115,77 @@ let {pub} setting_or : mut ram -> u64 -> u64 -> u64 / fail escape :=
     | 0 -> fallback
     | _ -> ld64 m (dst + 8)
 
-let {pub} read_environment : mut ram -> () / process, alloc, state, diverge, fail escape :=
-  | m -> (
-    stb m gv_g_fast (flag "PLU_FAST" true);
-    stb m gv_g_both (flag "PLU_BOTH" false);
-    stb m gv_g_trace (present "PLU_TRACE");
-    stb m gv_want_large_pages_off (present "PLU_SMALL_PAGES");
-    stb m env_search (present "PLU_SEARCH");
-    stb m env_pool (present "PLU_POOL");
-    let parts := first_byte "PLU_PARTS";
-    stb m env_parts (parts < 256);
-    stb m env_share (match parts with | 49 -> true | _ -> false);
-    let how := first_byte "PLU_COLD";
-    stb m env_force_cold (how < 256);
-    stb m env_cold (match how with | 48 -> false | _ -> true);
-    stb m env_look (match how with | 256 -> false | _ when (49 < how) ∧ (how < 128) -> true | _ -> false);
-    stb m env_skip_names (match how with | 50 -> true | _ -> false);
-    read_numbers m "PLU_LARGE" env_large 1;
-    read_numbers m "PLU_STEPS" env_steps 1;
-    read_numbers m "PLU_VALUE_CAP" env_cap 1;
-    read_numbers m "PLU_CHUNK" env_chunk 1;
-    read_numbers m "PLU_PIECE" env_piece 1;
-    read_numbers m "PLU_FEED" env_feed 2;
-    read_numbers m "PLU_PB" env_pb 3;
-    read_numbers m "PLU_VALUES" env_values 3;
-    read_numbers m "PLU_EVC" env_evc 6;
-    let general := match variable "PLU_READER" with
-      | ok (some s) when string.view s = "general" -> true
-      | _ -> false;
-    stb m gv_g_general_only general
+let has_plu_env_scan : ref (slice u8) -> u32 -> bool -> bool / diverge :=
+  | b i at_start when i < slice.len b -> match at_start with
+    | true when (i < 0xfffffffc) ∧ (i + 3 < slice.len b) -> (
+      match (b[i] ^ 80) | (b[i + 1] ^ 76) | (b[i + 2] ^ 85) | (b[i + 3] ^ 95) with
+        | 0 -> true
+        | _ -> has_plu_env_scan b (i + 1) (match b[i] with | 0 -> true | _ -> false)
+    )
+    | _ -> has_plu_env_scan b (i + 1) (match b[i] with | 0 -> true | _ -> false)
+  | _ _ _ -> false
+
+// Read /proc/self/environ once to skip 20 per-variable /proc/self/environ opens when no PLU_* var is set.
+let any_plu_env : () -> bool / fs.read, alloc, state, diverge :=
+  | () -> (
+    let buf := mut (vec.empty ());
+    match with attempt (fs.read_into "/proc/self/environ" buf) with
+      | ok (ok _) -> has_plu_env_scan (vec.view buf) 0 true
+      | _ -> true
   )
+
+let {pub} read_environment : mut ram -> () / fs.read, process, alloc, state, diverge, fail escape :=
+  | m -> match any_plu_env () with
+    | false -> (
+      stb m gv_g_fast true;
+      stb m gv_g_both false;
+      stb m gv_g_trace false;
+      stb m gv_want_large_pages_off false;
+      stb m env_search false;
+      stb m env_pool false;
+      stb m env_parts false;
+      stb m env_share false;
+      stb m env_force_cold false;
+      stb m env_cold true;
+      stb m env_look false;
+      stb m env_skip_names false;
+      st64 m env_large 0;
+      st64 m env_steps 0;
+      st64 m env_cap 0;
+      st64 m env_chunk 0;
+      st64 m env_piece 0;
+      st64 m env_feed 0;
+      st64 m env_pb 0;
+      st64 m env_values 0;
+      st64 m env_evc 0;
+      stb m gv_g_general_only false
+    )
+    | true -> (
+      stb m gv_g_fast (flag "PLU_FAST" true);
+      stb m gv_g_both (flag "PLU_BOTH" false);
+      stb m gv_g_trace (present "PLU_TRACE");
+      stb m gv_want_large_pages_off (present "PLU_SMALL_PAGES");
+      stb m env_search (present "PLU_SEARCH");
+      stb m env_pool (present "PLU_POOL");
+      let parts := first_byte "PLU_PARTS";
+      stb m env_parts (parts < 256);
+      stb m env_share (match parts with | 49 -> true | _ -> false);
+      let how := first_byte "PLU_COLD";
+      stb m env_force_cold (how < 256);
+      stb m env_cold (match how with | 48 -> false | _ -> true);
+      stb m env_look (match how with | 256 -> false | _ when (49 < how) ∧ (how < 128) -> true | _ -> false);
+      stb m env_skip_names (match how with | 50 -> true | _ -> false);
+      read_numbers m "PLU_LARGE" env_large 1;
+      read_numbers m "PLU_STEPS" env_steps 1;
+      read_numbers m "PLU_VALUE_CAP" env_cap 1;
+      read_numbers m "PLU_CHUNK" env_chunk 1;
+      read_numbers m "PLU_PIECE" env_piece 1;
+      read_numbers m "PLU_FEED" env_feed 2;
+      read_numbers m "PLU_PB" env_pb 3;
+      read_numbers m "PLU_VALUES" env_values 3;
+      read_numbers m "PLU_EVC" env_evc 6;
+      let general := match variable "PLU_READER" with
+        | ok (some s) when string.view s = "general" -> true
+        | _ -> false;
+      stb m gv_g_general_only general
+    )

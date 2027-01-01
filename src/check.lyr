@@ -1560,16 +1560,9 @@ let {pub} rows_ahead : mut ram -> u32 -> u32 -> u64 -> u64 -> bool / alloc, stat
     )
 
 // void fetch_rows(u32 t, u32 ntasks)  (check.cpp:556)
-let {pub} fetch_rows : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m t ntasks -> (
-    let top := stack_top m;
-    let from := stack_alloc m 4;
-    let to := stack_alloc m 4;
-    let _ := rows_ahead m t ntasks from to;
-    // What is left of fetch_rows in C++ is __builtin_prefetch of the rows and of
-    // the declaration, which is nothing here.
-    stack_release m top
-  )
+// Software prefetch no-op with native m.nodes.
+let {pub} fetch_rows : mut ram -> u32 -> u32 -> () :=
+  | _ _ _ -> ()
 
 // void fetch_parts(u32 t, u32 ntasks)  (check.cpp:563)
 // Software prefetch no-op with native m.nodes.
