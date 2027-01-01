@@ -159,6 +159,10 @@ let {pub} ram := (
   fk_shard_v : u64,     // native FK::step_hard
   fk_sstop_v : u64,     // native FK::step_stop
   fk_lout_v : u64,      // native FK::left_out
+  fk_shown_v : u32,     // native FK::shown
+  fk_format_v : u32,    // native FK::format
+  fk_eager_v : bool,    // native FK::eager_reduce
+  fk_probing_v : bool,  // native FK::probing
   fk_frame : vec u32,   // native upward-growing FK frame stack (bvar a = fk_frame[top - 1 - a])
   fk_fsp_v : u32,       // current FK frame stack pointer (index of next free slot)
   fk_gm_c : vec u64,    // native FK eq_yes[0]
@@ -363,6 +367,10 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_shard_v := 0,
       fk_sstop_v := 0,
       fk_lout_v := 0,
+      fk_shown_v := 0,
+      fk_format_v := 32,
+      fk_eager_v := false,
+      fk_probing_v := false,
       fk_frame := vec.empty (),
       fk_fsp_v := 16,
       fk_gm_c := vec.empty (),

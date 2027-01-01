@@ -861,7 +861,8 @@ let {pub} fkc_save :
   mut ram ->
   ((vec u64, vec u64, vec u64, vec u64, vec u64, vec u64, vec u32),
    (u64, u32),
-   (u64, u64, u64, u64)) / alloc, state, diverge, fail escape :=
+   (u64, u64, u64, u64),
+   (u32, u32, bool, bool)) / alloc, state, diverge, fail escape :=
   | m -> (
     let shut := mut (vec.empty ());
     let named := mut (vec.empty ());
@@ -879,17 +880,20 @@ let {pub} fkc_save :
     copy_loose m.fk_loose_v 0 loose;
     ((shut, named, cvc, llc, lvc, eq_last, loose),
      (m.fk_drops, m.fk_lmask),
-     (m.fk_steps_v, m.fk_shard_v, m.fk_sstop_v, m.fk_lout_v))
+     (m.fk_steps_v, m.fk_shard_v, m.fk_sstop_v, m.fk_lout_v),
+     (m.fk_shown_v, m.fk_format_v, m.fk_eager_v, m.fk_probing_v))
   )
 
 let {pub} fkc_restore :
   mut ram ->
   ((vec u64, vec u64, vec u64, vec u64, vec u64, vec u64, vec u32),
    (u64, u32),
-   (u64, u64, u64, u64)) -> () / alloc, state, diverge, fail escape :=
+   (u64, u64, u64, u64),
+   (u32, u32, bool, bool)) -> () / alloc, state, diverge, fail escape :=
   | m ((shut, named, cvc, llc, lvc, eq_last, loose),
        (drops, lmask),
-       (steps, shard, sstop, lout)) -> (
+       (steps, shard, sstop, lout),
+       (shown, fmt, eager, probing)) -> (
     vec.truncate 0 m.fk_shut_v;
     vec.truncate 0 m.fk_named_v;
     vec.truncate 0 m.fk_cvc_v;
@@ -910,4 +914,8 @@ let {pub} fkc_restore :
     m.fk_shard_v := shard;
     m.fk_sstop_v := sstop;
     m.fk_lout_v := lout;
+    m.fk_shown_v := shown;
+    m.fk_format_v := fmt;
+    m.fk_eager_v := eager;
+    m.fk_probing_v := probing;
   )

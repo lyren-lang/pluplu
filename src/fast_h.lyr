@@ -171,6 +171,10 @@ let {pub} fk_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     // `new FK()` (check.cpp:299) clears the whole object first: that is every member
     // whose initialiser is zero, and those without one.
     memset m self 0 fk_sizeof;
+    m.fk_format_v := 32;
+    m.fk_shown_v := 0;
+    m.fk_eager_v := false;
+    m.fk_probing_v := false;
     st32 m (self + fk_format) 32;
     arena_ctor m (self + fk_arena) 262144;
     names_ctor m (self + fk_names);

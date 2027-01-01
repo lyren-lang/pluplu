@@ -3650,5 +3650,5 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     let universe := lit m "universe";
     let pre := names_priv m (self + fk_names) universe;
     fk_reset_session_canon m self pre 0;
-    stb m (self + fk_eager_reduce) false
+    m.fk_eager_v := false;
   )

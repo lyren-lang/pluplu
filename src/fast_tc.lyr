@@ -698,7 +698,7 @@ let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
     let ext := ld64 m (info + decl_ext);
     let nall := ld32 m ext;
     let ctors := ext + (1 + u64 nall) * 4;
-    let format := ld32 m (self + fk_format);
+    let format := m.fk_format_v;
     let fmt := i32_of_u32 format;
     let old_ := fmt < 32;
     (match old_ with
@@ -1145,7 +1145,7 @@ let fast_tc1_show : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, d
     | true -> (
       let k := fast_tc_row_tag m row;
       match decide_bool (k = t_app) with
-        | true -> st32 m (self + fk_shown) x
+        | true -> (m.fk_shown_v := x;)
         | false -> ()
     )
 
@@ -1177,11 +1177,11 @@ let {pub} fk_type_valued : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool ->
           | true -> (
             let rt := fast_tc_row_tag m row;
             match decide_bool (rt = t_app) with
-              | true -> (st32 m (self + fk_shown) x; true)
+              | true -> (m.fk_shown_v := x; true)
               | false -> false
           );
         let ar := fast_tc1_typed m self true row top cx;
-        (match did_show with | true -> st32 m (self + fk_shown) 0 | false -> ());
+        (match did_show with | true -> (m.fk_shown_v := 0;) | false -> ());
         (match all with
           | true -> fast_tc1_note_type m self x ar
           | false -> ());
@@ -1268,10 +1268,10 @@ let fast_tc1_check_arg_row :
         let did_show := match all with
           | false -> false
           | true -> match decide_bool (t = t_app) with
-            | true -> (st32 m (self + fk_shown) x; true)
+            | true -> (m.fk_shown_v := x; true)
             | false -> false;
         let ar1 := fk_type_row_chk m self true row top cx;
-        (match did_show with | true -> st32 m (self + fk_shown) 0 | false -> ());
+        (match did_show with | true -> (m.fk_shown_v := 0;) | false -> ());
         (match all with
           | true -> fast_tc1_note_type m self x ar1
           | false -> ());
@@ -1315,10 +1315,10 @@ let {pub} fk_match_arg : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, stat
     let eager := fast_tc_is_eager_reduce m row;
     let ok_ := match eager with
       | true -> (
-        let saved := ldb m (self + fk_eager_reduce);
-        stb m (self + fk_eager_reduce) true;
+        let saved := m.fk_eager_v;
+        m.fk_eager_v := true;
         let r := fk_def_eq m self ar d;
-        stb m (self + fk_eager_reduce) saved;
+        m.fk_eager_v := saved;
         r
       )
       | false -> fk_def_eq m self ar d;
@@ -1456,8 +1456,8 @@ let fast_tc1_type_app : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / all
   | m self chk row top cx -> (
     let whole := match chk with
       | true -> (
-        let sh := ld32 m (self + fk_shown);
-        (match sh with | 0 -> () | _ -> st32 m (self + fk_shown) 0);
+        let sh := m.fk_shown_v;
+        (match sh with | 0 -> () | _ -> (m.fk_shown_v := 0;));
         sh
       )
       | false -> u32 0;
@@ -1470,15 +1470,16 @@ let fast_tc1_type_app : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / all
         // The rows of the arguments, last first, on the native frame stack.
         let ar := fkf_alloc m n;
         fast_tc1_spine_all m ar row 0 n;
-        let mine := m.fk_fsp_v;
-        fast_tc1_type_app_rest m self chk top cx whole save ar mine n fn
+        fast_tc1_type_app_rest m self chk top cx whole save n fn
       )
   )
 
 // (fast_tc.cpp:503-572)
 let fast_tc1_type_app_rest :
-  mut ram -> u64 -> bool -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self chk top cx whole save ar mine n fn -> (
+  mut ram -> u64 -> bool -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self chk top cx whole save n fn -> (
+    let ar := save + n;
+    let mine := ar;
     // The values of the arguments, last first as the rows are. There may be more
     // behind them: those that the value of the function has itself.
     let vals := match whole with
@@ -2828,7 +2829,7 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
     let stk0 := vec_len m (self + fk_stk);
     let open0 := fkm_open_len m;
     let fsp0 := m.fk_fsp_v;
-    let eager0 := ldb m (self + fk_eager_reduce);
+    let eager0 := m.fk_eager_v;
     let limit := ld64 m (self + fk_step_limit);
     (match budget < limit - from with
       | true -> (m.fk_sstop_v := from + budget;)
@@ -2836,7 +2837,7 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
     (match budget + whnf_slack < hard0 - from with
       | true -> (m.fk_shard_v := from + budget + whnf_slack;)
       | false -> ());
-    stb m (self + fk_probing) true;
+    m.fk_probing_v := true;
     stb m (self + fk_cut) false;
     let here := attempt_begin m (self + fk_run_out);
     let (r, thrown) := match with attempt (fk_guess_body m self which a b) with
@@ -2852,11 +2853,11 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
         st32 m (self + fk_stk + vec_n) stk0;
         m.fk_fsp_v := fsp0;
         fk_close_locals m self open0;
-        stb m (self + fk_eager_reduce) eager0;
+        m.fk_eager_v := eager0;
         let n := ld64 m (self + fk_st + faststats_thrown);
         st64 m (self + fk_st + faststats_thrown) (n + 1)
       ));
-    stb m (self + fk_probing) false;
+    m.fk_probing_v := false;
     m.fk_sstop_v := 0xffffffffffffffff;
     m.fk_shard_v := hard0;
     let ended := match 0 ≤ r with
@@ -2883,7 +2884,7 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
 // template <class F> int FK::guess(u64 key, u64 budget, F&& f)  (fast_tc.cpp:1015)
 let fk_guess_of : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
   | m self key budget which a b -> (
-    let probing := ldb m (self + fk_probing);
+    let probing := m.fk_probing_v;
     match probing with
       | true -> (
         let f := fk_guess_f m self which a b;
@@ -2928,7 +2929,7 @@ let {pub} fk_probe_call : mut ram -> u64 -> u32 -> u32 -> u64 -> i32 / alloc, st
       | true -> 0
       | false -> (
         // Where nothing can reduce there is no other way, so nothing to save.
-        let probing := ldb m (self + fk_probing);
+        let probing := m.fk_probing_v;
         let direct := match probing with
           | true -> true
           | false -> (
@@ -3154,7 +3155,7 @@ let fk_step_on_budget_go_v : mut ram -> u64 -> u32 -> u32 -> bool -> bool -> u32
 
 let fk_step_on_budget_run_v : mut ram -> u64 -> u32 -> u32 -> u64 -> bool -> bool -> (i32, u32) / alloc, state, diverge, fail escape :=
   | m self v u0 budget field_ far -> (
-    let probing := ldb m (self + fk_probing);
+    let probing := m.fk_probing_v;
     match probing with
       | true -> (1, fk_step_on_budget_go_v m self v u0 field_ far)
       | false -> (
@@ -3162,7 +3163,7 @@ let fk_step_on_budget_run_v : mut ram -> u64 -> u32 -> u32 -> u64 -> bool -> boo
         let stk0 := vec_len m (self + fk_stk);
         let open0 := fkm_open_len m;
         let fsp0 := m.fk_fsp_v;
-        let eager0 := ldb m (self + fk_eager_reduce);
+        let eager0 := m.fk_eager_v;
         let steps := m.fk_steps_v;
         (match budget < hard0 - steps with
           | true -> (m.fk_shard_v := steps + budget;)
@@ -3174,7 +3175,7 @@ let fk_step_on_budget_run_v : mut ram -> u64 -> u32 -> u32 -> u64 -> bool -> boo
             st32 m (self + fk_stk + vec_n) stk0;
             m.fk_fsp_v := fsp0;
             fk_close_locals m self open0;
-            stb m (self + fk_eager_reduce) eager0;
+            m.fk_eager_v := eager0;
             let waited := ld64 m (self + fk_st + faststats_waited);
             st64 m (self + fk_st + faststats_waited) (waited + 1);
             (i32 0 - 1, u32 0)
@@ -3223,7 +3224,7 @@ let fk_step_or_settle_from : mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> u64 
     let go_on := match pt with
       | 0 -> false
       | _ -> (
-        let probing := ldb m (self + fk_probing);
+        let probing := m.fk_probing_v;
         match probing with
           | true -> false
           | false -> (
@@ -3520,7 +3521,7 @@ let fk_def_eq_core_bools : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, d
                   | false -> (
                     let closed_ := match fk_is_open m t with
                       | false -> true
-                      | true -> ldb m (self + fk_eager_reduce);
+                      | true -> m.fk_eager_v;
                     match closed_ with
                       | false -> false
                       | true -> (
@@ -3556,7 +3557,7 @@ let fk_def_eq_core_reflect : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state
     let op := fk_is_open m t;
     let closed_ := match op with
       | false -> true
-      | true -> ldb m (self + fk_eager_reduce);
+      | true -> m.fk_eager_v;
     let want := match closed_ with
       | false -> false
       | true -> (
@@ -3767,7 +3768,7 @@ let fk_def_eq_core_eta : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, div
 // lines 1673 to 1676
 let fk_def_eq_core_string : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t_n s_n -> (
-    let format := ld32 m (self + fk_format);
+    let format := m.fk_format_v;
     let fm := i32_of_u32 format;
     let expand := match fm < 32 with
       | false -> false
@@ -4330,7 +4331,7 @@ let fk_lazy_delta_round : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, st
       );
     let compute := match closed_both with
       | true -> true
-      | false -> ldb m (self + fk_eager_reduce);
+      | false -> m.fk_eager_v;
     // 4: go on to the switch; 5: to reduce_nat
     let first := match compute with
       | false -> 4
@@ -4352,7 +4353,7 @@ let fk_lazy_delta_compute : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, 
     let ot := fk_is_nat_op m self a;
     let b := ld32 m s_n;
     let os := fk_is_nat_op m self b;
-    let eager := ldb m (self + fk_eager_reduce);
+    let eager := m.fk_eager_v;
     let one := match eager with
       | true -> false
       | false -> (match ot with
@@ -4692,7 +4693,7 @@ let {pub} fk_try_eta : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, dive
     match lam with
       | true -> fk_try_eta_lam m self t s
       | false -> (
-        let format := ld32 m (self + fk_format);
+        let format := m.fk_format_v;
         let fm := i32_of_u32 format;
         match 31 < fm with
           | false -> false
@@ -5062,7 +5063,7 @@ let {pub} fk_def_eq_unit_like : mut ram -> u64 -> u32 -> u32 -> bool / alloc, st
   | m self t s -> (
     let ty := fk_type_of m self t;
     let t_type := fk_whnf m self ty;
-    let format := ld32 m (self + fk_format);
+    let format := m.fk_format_v;
     let fm := i32_of_u32 format;
     match fm < 32 with
       | true -> fk_def_eq_unit_like_old m self t_type s
@@ -5302,7 +5303,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     m.fk_sstop_v := all;
     let in_all := fk_steps_in_all m self;
     m.fk_shard_v := in_all;
-    stb m (self + fk_probing) false;
+    m.fk_probing_v := false;
     probebudget_begin m (self + fk_probe) 0;
     fkm_clear m 2;
     fkm_clear m 3;
@@ -5311,8 +5312,8 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     vec_clear m (self + fk_stk);
     vec_clear m (self + fk_far_stk);
     m.fk_fsp_v := fkf_bottom;
-    stb m (self + fk_eager_reduce) false;
-    st32 m (self + fk_shown) 0;
+    m.fk_eager_v := false;
+    m.fk_shown_v := 0;
     st64 m (self + fk_run_out) 0;
     let here := attempt_begin m g_escape;
     let why := match with attempt (fk_check_decl_body m self d) with

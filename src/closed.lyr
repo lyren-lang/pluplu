@@ -1091,7 +1091,7 @@ let cm_iota_induct : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge,
     (match ind with | 0 -> stop m | _ -> ());
     let kind := ld8 m (ind + decl_kind);
     (match decide_bool (u32 kind = u32 dk_induct) with | true -> () | false -> stop m);
-    let raw := ld32 m (cm.k + fk_format);
+    let raw := m.fk_format_v;
     let least : i32 := 32;
     (match least ≤ i32_of_u32 raw with
       | false -> ()
@@ -2136,7 +2136,7 @@ let fk_closed_bool_value : mut ram -> u64 -> u32 -> bool / fail escape :=
       | false -> false
       | true -> match fk_is_open m v with
         | true -> false
-        | false -> match ldb m (self + fk_probing) with
+        | false -> match m.fk_probing_v with
           | true -> false
           | false -> (
             let hard := m.fk_shard_v;

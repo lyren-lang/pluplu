@@ -765,6 +765,7 @@ let {pub} new_fast_kernel : mut ram -> u64 -> () / alloc, state, diverge, fail e
     st64 m (w + workerstate_f) f;
     fk_init m f;
     let format := ld32 m (gv_g + store_format);
+    m.fk_format_v := format;
     st32 m (f + fk_format) format;
     let quot := ldb m gv_g_quot_init;
     stb m (f + fk_quot_init) quot

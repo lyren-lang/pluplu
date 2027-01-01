@@ -451,7 +451,7 @@ let to_ctor_when_structure_expand : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -
 // if (format < 32) { ... }  (fast_whnf.cpp:128-134); true: give e back
 let to_ctor_when_structure_old : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self rec_ -> (
-    let format := ld32 m (self + fk_format);
+    let format := m.fk_format_v;
     match i32_of_u32 format < 32 with
       | false -> false
       | true -> (
@@ -971,7 +971,7 @@ let ind_prepare : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> option rec_info 
       | 0 -> none
       | _ -> match ld8 m (induct + decl_kind) with
         | kind when kind = dk_induct -> (
-          let format := ld32 m (self + fk_format);
+          let format := m.fk_format_v;
           let iflags := ld8 m (induct + decl_flags);
           match (32 ≤ i32_of_u32 format) ∧ decide_bool (iflags & if_large_elim = 0) with
             | true -> none
@@ -1218,7 +1218,7 @@ let {pub} fk_reduce_proj_core : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / all
     match decide_bool (tg = v_str) with
       | false -> reduce_proj_core_rest m self c sname idx
       | true -> (
-        let format := ld32 m (self + fk_format);
+        let format := m.fk_format_v;
         match i32_of_u32 format < 32 with
           | true -> (
             // Lean 4.37: the literal as `String.ofList [..]`, then as any structure.
