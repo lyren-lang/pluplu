@@ -2003,24 +2003,24 @@ let t_byte : ref (vec u8) -> u32 -> u8 :=
   | t q when q < vec.len t -> t[q]
   | _ _ -> 0
 
-// Parse unsigned u32 decimal from native m.t[q..]. Returns (next_q, val); next_q == q means failure.
-let t_num_tail : ref (vec u8) -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
-  | t q acc digits when q < vec.len t -> (
+// Parse unsigned u32 decimal from native m.t[q..]. Returns (next_q, val); next_q == q0 means failure.
+let t_num_tail : ref (vec u8) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | t q0 q acc digits when q < vec.len t -> (
     let d := u32 t[q] - 48;
     match d < 10 with
       | false -> (q, acc)
       | true -> match digits < 9 with
-        | true -> t_num_tail t (q + 1) (acc * 10 + d) (digits + 1)
+        | true -> t_num_tail t q0 (q + 1) (acc * 10 + d) (digits + 1)
         | false -> match digits with
           | 9 -> (
             let v64 := u64 acc * 10 + u64 d;
             match v64 ≤ 0xffffffff with
-              | false -> (0xffffffff, 0)
-              | true -> t_num_tail t (q + 1) (u32 (v64 & 0xffffffff)) 10
+              | false -> (q0, 0)
+              | true -> t_num_tail t q0 (q + 1) (u32 (v64 & 0xffffffff)) 10
           )
-          | _ -> (0xffffffff, 0)
+          | _ -> (q0, 0)
   )
-  | _ q acc _ -> (q, acc)
+  | _ _ q acc _ -> (q, acc)
 
 let t_num_short : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
   | t q when (q < 0xfffffffe) ∧ (q + 1 < vec.len t) -> (
@@ -2038,12 +2038,7 @@ let t_num_short : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
           let d1 := u32 t[q + 1] - 48;
           match d1 < 10 with
             | false -> (q + 1, d0)
-            | true -> (
-              let (nq, v) := t_num_tail t (q + 2) (d0 * 10 + d1) 2;
-              match nq with
-                | 0xffffffff -> (q, 0)
-                | _ -> (nq, v)
-            )
+            | true -> t_num_tail t q (q + 2) (d0 * 10 + d1) 2
         )
   )
   | _ q -> (q, 0)
@@ -2084,12 +2079,7 @@ let t_num : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
                           let d5 := u32 t[q + 5] - 48;
                           match d5 < 10 with
                             | false -> (q + 5, v5)
-                            | true -> (
-                              let (nq, v) := t_num_tail t (q + 6) (v5 * 10 + d5) 6;
-                              match nq with
-                                | 0xffffffff -> (q, 0)
-                                | _ -> (nq, v)
-                            )
+                            | true -> t_num_tail t q (q + 6) (v5 * 10 + d5) 6
                         )
                     )
                 )

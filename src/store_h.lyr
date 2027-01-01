@@ -4,9 +4,10 @@ let env.package.const_closed.(row)
 let env.package.const_store_h.(dk_induct, f_copy, if_eta, if_projections, if_rec, if_reflexive, sup_shift)
 let env.package.globals.(gv_g)
 let env.package.lay_store_h.(
-  decl_ext, decl_flags, decl_kind, decl_n2, nameent_len_kind, node_a, node_b, node_c, node_w, row_a, row_b,
-  row_c, row_rep, row_w, rows_p, store_decl_of_name, store_nodes, task_begun, task_careful, task_early,
-  task_large,
+  decl_ext, decl_flags, decl_kind, decl_n2, levelent_a, levelent_b, levelent_kind, levelent_sizeof,
+  nameent_len_kind, node_a, node_b, node_c, node_w, row_a, row_b, row_c, row_rep, row_w, rows_p,
+  store_decl_of_name, store_level_flags, store_levels, store_nlevels, store_nnames, store_nodes,
+  task_begun, task_careful, task_early, task_large,
 )
 let env.package.machine.(
   escape, ld32, ld64, ld8, no_memory, ram, st32, st8,
@@ -16,7 +17,7 @@ let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
-let env.core.num.(u32, u64)
+let env.core.num.(u8, u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
 let env.alloc.vec.(reserve)
@@ -338,11 +339,71 @@ let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / fail escape :=
 let {pub} rows_fetch : mut ram -> u64 -> u64 -> () :=
   | _ _ _ -> ()
 
-// u32 Store::decl_at(u32 name)  (store.h:219)
-let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / fail escape :=
+let store_decl_at_slow : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self name -> (
     let decl_of_name := ld64 m (self + store_decl_of_name);
     ld32 m (decl_of_name + u64 name * 4)
+  )
+
+// u32 Store::decl_at(u32 name)  (store.h:219)
+let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / fail escape :=
+  | m self name -> match decide_bool (self = gv_g) with
+    | true -> match true with
+      | _ when name < vec.len m.don_v -> (
+        let d := m.don_v[name];
+        match d with
+          | 0xffffffff -> store_decl_at_slow m self name
+          | _ -> d
+      )
+      | _ -> store_decl_at_slow m self name
+    | false -> store_decl_at_slow m self name
+
+let sync_don_loop : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m don i n when i < n -> (
+    let v := ld32 m (don + u64 i * 4);
+    (match i < vec.len m.don_v with
+      | true -> (m.don_v[i] := v;)
+      | false -> match vec.push v m.don_v with | ok _ -> () | err _ -> fail no_memory);
+    sync_don_loop m don (i + 1) n
+  )
+  | _ _ _ _ -> ()
+
+let sync_levels_loop : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ls fs i n when i < n -> (
+    let e := ls + u64 i * levelent_sizeof;
+    let k := ld32 m (e + levelent_kind);
+    let a := ld32 m (e + levelent_a);
+    let b := ld32 m (e + levelent_b);
+    let f := ld8 m (fs + u64 i);
+    (match vec.push k m.levels_v with | ok _ -> () | err _ -> fail no_memory);
+    (match vec.push a m.levels_v with | ok _ -> () | err _ -> fail no_memory);
+    (match vec.push b m.levels_v with | ok _ -> () | err _ -> fail no_memory);
+    (match vec.push f m.lflags_v with | ok _ -> () | err _ -> fail no_memory);
+    sync_levels_loop m ls fs (i + 1) n
+  )
+  | _ _ _ _ _ -> ()
+
+let {pub} store_sync_native : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let don := ld64 m (gv_g + store_decl_of_name);
+    let nnames := ld32 m (gv_g + store_nnames);
+    (match decide_bool (don = 0) with
+      | true -> ()
+      | false -> (
+        (match reserve nnames m.don_v with | ok _ -> () | err _ -> fail no_memory);
+        sync_don_loop m don 0 nnames
+      ));
+    let ls := ld64 m (gv_g + store_levels);
+    let fs := ld64 m (gv_g + store_level_flags);
+    let nlevels := ld32 m (gv_g + store_nlevels);
+    let have := vec.len m.lflags_v;
+    match decide_bool (ls = 0) ∨ decide_bool (fs = 0) ∨ (nlevels ≤ have) with
+      | true -> ()
+      | false -> (
+        (match reserve (nlevels * 3) m.levels_v with | ok _ -> () | err _ -> fail no_memory);
+        (match reserve nlevels m.lflags_v with | ok _ -> () | err _ -> fail no_memory);
+        sync_levels_loop m ls fs have nlevels
+      )
   )
 
 // u32 if_flag(u32 w, u32 flag, u32 x)  (store.h:286)

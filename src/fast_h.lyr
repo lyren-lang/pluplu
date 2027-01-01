@@ -1145,7 +1145,7 @@ let {pub} fk_is_nat_lit_ext : mut ram -> u64 -> u32 -> bool / fail escape :=
       | false -> match decide_bool (t = v_const) with
         | false -> false
         | true -> (
-          let zero := ld32 m (gv_wk + wellknown_nat_zero);
+          let zero := m.wk_v[17];
           decide_bool (val_get_u64 m v 6 = u64 zero)
         )
   )
@@ -1281,7 +1281,7 @@ let {pub} fk_is_nat_zero : mut ram -> u64 -> u32 -> bool / fail escape :=
       | false -> match decide_bool (t = v_const) with
         | false -> false
         | true -> (
-          let zero := ld32 m (gv_wk + wellknown_nat_zero);
+          let zero := m.wk_v[17];
           decide_bool (val_get_u64 m v 6 = u64 zero)
         )
   )

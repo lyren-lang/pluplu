@@ -85,7 +85,7 @@ let env.package.lay_wk_h.(
   wellknown_bytearray_getasnat, wellknown_bytearray_size, wellknown_nat_add, wellknown_nat_beq,
   wellknown_nat_ble, wellknown_nat_div, wellknown_nat_gcd, wellknown_nat_land, wellknown_nat_lor,
   wellknown_nat_mod, wellknown_nat_mul, wellknown_nat_pow, wellknown_nat_shiftleft,
-  wellknown_nat_shiftright, wellknown_nat_sub, wellknown_nat_succ, wellknown_nat_xor,
+  wellknown_nat_shiftright, wellknown_nat_sub, wellknown_nat_succ, wellknown_nat_xor, wellknown_nat_zero,
 )
 let env.package.level.(
   levels_import, levels_init, levels_normalize, levels_reset, levels_undef_param, names_num, names_priv,
@@ -103,6 +103,7 @@ let env.package.reader_1.(newest)
 let env.package.store_h.(
   first_copy_1, if_flag, node_sup, node_tag, row_at, row_get_a, row_get_b, row_get_c, row_get_const_levels,
   row_get_hi, row_get_rep, row_get_u64, row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at,
+  store_sync_native,
 )
 let env.package.vec_h.(vec_collect_3, vec_collect_4, vec_hash_words, vec_spread)
 let env.core.array.(slice, vec)
@@ -774,120 +775,68 @@ let may_be_native_find : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
         | false -> may_be_native_find m fs n name (i + 1)
     )
 
-// const u32 fs[] = {WK.Nat_add, ..., WK.Nat_shiftRight};  (fast_eval.cpp:286-287 and 294-296)
-let may_be_native_ops : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m fs -> (
-    let x0 := ld32 m (gv_wk + wellknown_nat_add);
-    st32 m (fs + 0) x0;
-    let x1 := ld32 m (gv_wk + wellknown_nat_sub);
-    st32 m (fs + 4) x1;
-    let x2 := ld32 m (gv_wk + wellknown_nat_mul);
-    st32 m (fs + 8) x2;
-    let x3 := ld32 m (gv_wk + wellknown_nat_pow);
-    st32 m (fs + 12) x3;
-    let x4 := ld32 m (gv_wk + wellknown_nat_gcd);
-    st32 m (fs + 16) x4;
-    let x5 := ld32 m (gv_wk + wellknown_nat_mod);
-    st32 m (fs + 20) x5;
-    let x6 := ld32 m (gv_wk + wellknown_nat_div);
-    st32 m (fs + 24) x6;
-    let x7 := ld32 m (gv_wk + wellknown_nat_beq);
-    st32 m (fs + 28) x7;
-    let x8 := ld32 m (gv_wk + wellknown_nat_ble);
-    st32 m (fs + 32) x8;
-    let x9 := ld32 m (gv_wk + wellknown_nat_land);
-    st32 m (fs + 36) x9;
-    let x10 := ld32 m (gv_wk + wellknown_nat_lor);
-    st32 m (fs + 40) x10;
-    let x11 := ld32 m (gv_wk + wellknown_nat_xor);
-    st32 m (fs + 44) x11;
-    let x12 := ld32 m (gv_wk + wellknown_nat_shiftleft);
-    st32 m (fs + 48) x12;
-    let x13 := ld32 m (gv_wk + wellknown_nat_shiftright);
-    st32 m (fs + 52) x13
+let wk_sync_native : mut ram -> () / state, fail escape :=
+  | m -> (
+    m.wk_v[0] := ld32 m (gv_wk + wellknown_nat_add);
+    m.wk_v[1] := ld32 m (gv_wk + wellknown_nat_sub);
+    m.wk_v[2] := ld32 m (gv_wk + wellknown_nat_mul);
+    m.wk_v[3] := ld32 m (gv_wk + wellknown_nat_pow);
+    m.wk_v[4] := ld32 m (gv_wk + wellknown_nat_gcd);
+    m.wk_v[5] := ld32 m (gv_wk + wellknown_nat_mod);
+    m.wk_v[6] := ld32 m (gv_wk + wellknown_nat_div);
+    m.wk_v[7] := ld32 m (gv_wk + wellknown_nat_beq);
+    m.wk_v[8] := ld32 m (gv_wk + wellknown_nat_ble);
+    m.wk_v[9] := ld32 m (gv_wk + wellknown_nat_land);
+    m.wk_v[10] := ld32 m (gv_wk + wellknown_nat_lor);
+    m.wk_v[11] := ld32 m (gv_wk + wellknown_nat_xor);
+    m.wk_v[12] := ld32 m (gv_wk + wellknown_nat_shiftleft);
+    m.wk_v[13] := ld32 m (gv_wk + wellknown_nat_shiftright);
+    m.wk_v[14] := ld32 m (gv_wk + wellknown_nat_succ);
+    m.wk_v[15] := ld32 m (gv_wk + wellknown_bytearray_size);
+    m.wk_v[16] := ld32 m (gv_wk + wellknown_bytearray_getasnat);
+    m.wk_v[17] := ld32 m (gv_wk + wellknown_nat_zero);
+    let f0 : u32 := match ldb m (gv_p + prelude_nat_ok) with | true -> 1 | false -> 0;
+    let f1 : u32 := match ldb m (gv_p + prelude_ba_size) with | true -> 2 | false -> 0;
+    let f2 : u32 := match ldb m (gv_p + prelude_ba_get) with | true -> 4 | false -> 0;
+    m.wk_flags := f0 | f1 | f2;
   )
+
+let wk_find_14 : mut ram -> u32 -> u32 -> u32 / diverge :=
+  | m name i when i < 14 -> (
+    match decide_bool (m.wk_v[i] = name) with
+      | true -> i
+      | false -> wk_find_14 m name (i + 1)
+  )
+  | _ _ i -> i
 
 // bool may_be_native(u32 name)  (fast_eval.cpp:285)
 let {pub} may_be_native : mut ram -> u32 -> bool / fail escape :=
-  | m name -> (
-    let n0 := ld32 m (gv_wk + wellknown_nat_add);
-    let n1 := ld32 m (gv_wk + wellknown_nat_sub);
-    let n2 := ld32 m (gv_wk + wellknown_nat_mul);
-    let n3 := ld32 m (gv_wk + wellknown_nat_pow);
-    let n4 := ld32 m (gv_wk + wellknown_nat_gcd);
-    let n5 := ld32 m (gv_wk + wellknown_nat_mod);
-    let n6 := ld32 m (gv_wk + wellknown_nat_div);
-    let n7 := ld32 m (gv_wk + wellknown_nat_beq);
-    let n8 := ld32 m (gv_wk + wellknown_nat_ble);
-    let n9 := ld32 m (gv_wk + wellknown_nat_land);
-    let n10 := ld32 m (gv_wk + wellknown_nat_lor);
-    let n11 := ld32 m (gv_wk + wellknown_nat_xor);
-    let n12 := ld32 m (gv_wk + wellknown_nat_shiftleft);
-    let n13 := ld32 m (gv_wk + wellknown_nat_shiftright);
-    let n14 := ld32 m (gv_wk + wellknown_nat_succ);
-    let n15 := ld32 m (gv_wk + wellknown_bytearray_size);
-    let n16 := ld32 m (gv_wk + wellknown_bytearray_getasnat);
-    decide_bool (
-      (name = n0) ∨ (name = n1) ∨ (name = n2) ∨ (name = n3) ∨ (name = n4) ∨ (name = n5)
-      ∨ (name = n6) ∨ (name = n7) ∨ (name = n8) ∨ (name = n9) ∨ (name = n10) ∨ (name = n11)
-      ∨ (name = n12) ∨ (name = n13) ∨ (name = n14) ∨ (name = n15) ∨ (name = n16)
-    )
-  )
-
-// the three tests after the loop  (fast_eval.cpp:300-303)
-let native_op_other : mut ram -> u32 -> u32 / fail escape :=
-  | m name -> (
-    let succ := ld32 m (gv_wk + wellknown_nat_succ);
-    match decide_bool (name = succ) with
-      | true -> op_succ
-      | false -> (
-        let size := ld32 m (gv_wk + wellknown_bytearray_size);
-        match decide_bool (name = size) with
-          | true -> (
-            let has := ldb m (gv_p + prelude_ba_size);
-            match has with
-              | true -> op_size
-              | false -> op_none
-          )
-          | false -> (
-            let get_ := ld32 m (gv_wk + wellknown_bytearray_getasnat);
-            match decide_bool (name = get_) with
-              | true -> (
-                let has := ldb m (gv_p + prelude_ba_get);
-                match has with
-                  | true -> op_get
-                  | false -> op_none
-              )
-              | false -> op_none
-          )
-      )
+  | m name -> decide_bool (
+    (name = m.wk_v[0]) ∨ (name = m.wk_v[1]) ∨ (name = m.wk_v[2]) ∨ (name = m.wk_v[3])
+    ∨ (name = m.wk_v[4]) ∨ (name = m.wk_v[5]) ∨ (name = m.wk_v[6]) ∨ (name = m.wk_v[7])
+    ∨ (name = m.wk_v[8]) ∨ (name = m.wk_v[9]) ∨ (name = m.wk_v[10]) ∨ (name = m.wk_v[11])
+    ∨ (name = m.wk_v[12]) ∨ (name = m.wk_v[13]) ∨ (name = m.wk_v[14]) ∨ (name = m.wk_v[15])
+    ∨ (name = m.wk_v[16])
   )
 
 // u32 native_op(u32 name)  (fast_eval.cpp:293)
 let {pub} native_op : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m name -> (
-    let top := stack_top m;
-    let fs := stack_alloc m (14 * 4);
-    may_be_native_ops m fs;
-    let nat_ok := ldb m (gv_p + prelude_nat_ok);
-    match nat_ok with
-      | false -> (
-        stack_release m top;
-        op_none
-      )
-      | true -> (
-        let i := may_be_native_find m fs 14 name 0;
-        stack_release m top;
-        match i < 14 with
-          | true -> (
-            let has := prelude_op m gv_p i;
-            match has with
-              | true -> op_add + i
+  | m name -> match m.wk_flags & 1 with
+    | 0 -> op_none
+    | _ -> (
+      let i := wk_find_14 m name 0;
+      match i < 14 with
+        | true -> match (m.p_ids[0] >> (i & 31)) & 1 with
+          | 0 -> op_none
+          | _ -> op_add + i
+        | false -> match decide_bool (name = m.wk_v[14]) with
+          | true -> op_succ
+          | false -> match decide_bool (name = m.wk_v[15]) with
+            | true -> match m.wk_flags & 2 with | 0 -> op_none | _ -> op_size
+            | false -> match decide_bool (name = m.wk_v[16]) with
+              | true -> match m.wk_flags & 4 with | 0 -> op_none | _ -> op_get
               | false -> op_none
-          )
-          | false -> native_op_other m name
-      )
-  )
+    )
 
 // u32 const_hash(u64 name_list)  (fast_eval.cpp:309)
 let {pub} const_hash : mut ram -> u64 -> u32 :=
@@ -1795,25 +1744,27 @@ let fk_lvl_under : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, 
 // Lv FK::lvl(u32 gid, u32 sub)  (fast_eval.cpp:563)
 let {pub} fk_lvl : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self gid sub -> (
-    let levels := ld64 m (gv_g + store_levels);
-    let e := levels + u64 gid * levelent_sizeof;
-    let kind := ld32 m (e + levelent_kind);
+    let li := gid * 3;
+    let (kind, a, f) := match true with
+      | _ when (gid < vec.len m.lflags_v) ∧ (li < 0xfffffffe) ∧ (li + 1 < vec.len m.levels_v) ->
+        (m.levels_v[li], m.levels_v[li + 1], m.lflags_v[gid])
+      | _ -> (
+        let levels := ld64 m (gv_g + store_levels);
+        let e := levels + u64 gid * levelent_sizeof;
+        let flags := ld64 m (gv_g + store_level_flags);
+        (ld32 m (e + levelent_kind), ld32 m (e + levelent_a), ld8 m (flags + u64 gid))
+      );
     match decide_bool (kind = l_param) with
       | true -> (
         let s := vec_at m (self + fk_subs) fksub_sizeof sub;
-        let a := ld32 m (e + levelent_a);
         fk_lvl_param m self s a 0
       )
-      | false -> (
-        let flags := ld64 m (gv_g + store_level_flags);
-        let f := ld8 m (flags + u64 gid);
-        match decide_bool (u32 (f & lv_param) = 0) with
-          | true -> (
-            let l := levels_import m (self + fk_l) gid;
-            levels_normalize m (self + fk_l) l
-          )
-          | false -> fk_lvl_under m self gid sub
-      )
+      | false -> match decide_bool (u32 (f & lv_param) = 0) with
+        | true -> (
+          let l := levels_import m (self + fk_l) gid;
+          levels_normalize m (self + fk_l) l
+        )
+        | false -> fk_lvl_under m self gid sub
   )
 
 // for (u32 i = 0; i < n; i++) out[i] = lvl(gl[1 + i], sub);  (fast_eval.cpp:601)
@@ -3481,6 +3432,8 @@ let {pub} fk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     st64 m (self + fk_fsp) 0;
     m.fk_fsp_v := fkf_bottom;
     m.fk_decls_p := ld64 m (gv_g + store_decls);
+    wk_sync_native m;
+    store_sync_native m;
     vec.truncate 0 m.fk_rec;
     fk_init_caches m self k
   )
@@ -3602,6 +3555,8 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     st64 m (st + faststats_resets) (resets + 1);
     st32 m (self + fk_tasks_seen) 0;
     m.fk_decls_p := ld64 m (gv_g + store_decls);
+    wk_sync_native m;
+    store_sync_native m;
     vec.truncate 0 m.fk_rec;
     fk_reset_open m self;
     let t := self + fk_tier;
