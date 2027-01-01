@@ -45,7 +45,8 @@ let env.package.fk_frame.(
 )
 let env.package.fk_map.(fkm_clear, fkm_open_clear)
 let env.package.fk_intern.(
-  fk_block_idx, fk_hash_key, fk_near_closed, fk_near_open, fk_nl_clear, fk_nl_get_id, fk_nl_get_n, fk_nl_put,
+  fk_block_idx, fk_hash_1, fk_hash_2, fk_hash_key, fk_near_closed, fk_near_closed_1, fk_near_closed_2,
+  fk_near_open, fk_near_open_1, fk_near_open_2, fk_nl_clear, fk_nl_get_id, fk_nl_get_n, fk_nl_put,
   fk_nl_reserve, fk_nl_reset, fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get,
   fk_tab_init_native, fk_tab_set, fk_tab_zero_native,
 )
@@ -631,10 +632,44 @@ let fk_has_key : mut ram -> u32 -> vkey -> bool :=
     | false -> val_has m.fk_o ((id ^ open_) << 1) x
 
 let {pub} fk_intern_1 : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self w q0 newest -> fk_intern_key m self (key_of w 1 q0 0 0 0) newest
+  | m self w q0 newest -> (
+    let h := fk_hash_1 w q0;
+    match newest < open_ with
+      | true -> (match ph < newest with
+        | false -> fk_far_key m self false h (key_of w 1 q0 0 0 0)
+        | true -> (
+          let line := newest >> (line_shift & 31);
+          match fk_near_closed_1 m line h w q0 with
+            | 0 -> fk_intern_key_grow m self false line h (key_of w 1 q0 0 0 0) newest
+            | id -> id
+        ))
+      | false -> (
+        let line := (newest ^ open_) >> (line_shift & 31);
+        match fk_near_open_1 m line h w q0 with
+          | 0 -> fk_intern_key_grow m self true line h (key_of w 1 q0 0 0 0) newest
+          | id -> id
+      )
+  )
 
 let {pub} fk_intern_2 : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self w q0 q1 newest -> fk_intern_key m self (key_of w 2 q0 q1 0 0) newest
+  | m self w q0 q1 newest -> (
+    let h := fk_hash_2 w q0 q1;
+    match newest < open_ with
+      | true -> (match ph < newest with
+        | false -> fk_far_key m self false h (key_of w 2 q0 q1 0 0)
+        | true -> (
+          let line := newest >> (line_shift & 31);
+          match fk_near_closed_2 m line h w q0 q1 with
+            | 0 -> fk_intern_key_grow m self false line h (key_of w 2 q0 q1 0 0) newest
+            | id -> id
+        ))
+      | false -> (
+        let line := (newest ^ open_) >> (line_shift & 31);
+        match fk_near_open_2 m line h w q0 q1 with
+          | 0 -> fk_intern_key_grow m self true line h (key_of w 2 q0 q1 0 0) newest
+          | id -> id
+      )
+  )
 
 let fk_intern_3 : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q0 q1 q2 newest -> fk_intern_key m self (key_of w 3 q0 q1 q2 0) newest

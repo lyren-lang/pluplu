@@ -4,7 +4,7 @@
 //   +3      : n
 //   +4..+15 : id[0..11]
 let env.package.const_fast_h.(id_bits, id_mask, nearline_places, open_)
-let env.package.fk_val.(val_put, vkey)
+let env.package.fk_val.(val_put, val_put_1, val_put_2, vkey)
 let env.package.machine.(
   ctz64, escape, no_memory, ram,
 )
@@ -56,6 +56,18 @@ let mum : u64 -> u64 -> u64 :=
   | a b -> (
     let p := u128 a * u128 b;
     u64 (p & 0xffffffffffffffff) ^ u64 (p >> 64)
+  )
+
+let {pub} fk_hash_1 : u32 -> u64 -> u32 :=
+  | w q0 -> (
+    let h := mum (q0 ^ 0x243F6A8885A308D3) ((u64 w << 32) ^ 0x13198A2E03707344);
+    u32 (mum h 0xA4093822299F31D0 >> 32)
+  )
+
+let {pub} fk_hash_2 : u32 -> u64 -> u64 -> u32 :=
+  | w q0 q1 -> (
+    let h := mum (q0 ^ 0x243F6A8885A308D3) (q1 ^ (u64 w << 32) ^ 0x13198A2E03707344);
+    u32 (mum h 0xA4093822299F31D0 >> 32)
   )
 
 // vec::hash_words of such a key
@@ -419,6 +431,90 @@ let {pub} fk_near_open : mut ram -> u32 -> u32 -> vkey -> u32 / state, diverge :
             | _ -> got0;
           (match got ^ id with
             | 0 -> (m.fk_on_lim := room + u64 (3 + x.k);)
+            | _ -> ());
+          got
+        )
+  )
+
+let {pub} fk_near_closed_1 : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 / state, diverge :=
+  | m line h w q0 -> (
+    let room := m.fk_cn_lim;
+    let id := u32 (room & 0xffffffff);
+    let i := (id & (open_ - 1)) << 1;
+    match u32 (room >> 32) < id + 9 with
+      | true -> 0
+      | false -> match val_put_1 m.fk_c i w q0 with
+        | false -> 0
+        | true -> (
+          let (got0, n) := near_place m.fk_nl_c m.fk_c (line_base line) h id 1;
+          let got := match got0 with
+            | 0 -> near_block m.fk_bk_c m.fk_c n h id 1
+            | _ -> got0;
+          (match got ^ id with
+            | 0 -> (m.fk_cn_lim := room + 4;)
+            | _ -> ());
+          got
+        )
+  )
+
+let {pub} fk_near_open_1 : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 / state, diverge :=
+  | m line h w q0 -> (
+    let room := m.fk_on_lim;
+    let id := u32 (room & 0xffffffff);
+    let i := (id & (open_ - 1)) << 1;
+    match u32 (room >> 32) < id + 9 with
+      | true -> 0
+      | false -> match val_put_1 m.fk_o i w q0 with
+        | false -> 0
+        | true -> (
+          let (got0, n) := near_place m.fk_nl_o m.fk_o (line_base line) h id 1;
+          let got := match got0 with
+            | 0 -> near_block m.fk_bk_o m.fk_o n h id 1
+            | _ -> got0;
+          (match got ^ id with
+            | 0 -> (m.fk_on_lim := room + 4;)
+            | _ -> ());
+          got
+        )
+  )
+
+let {pub} fk_near_closed_2 : mut ram -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 / state, diverge :=
+  | m line h w q0 q1 -> (
+    let room := m.fk_cn_lim;
+    let id := u32 (room & 0xffffffff);
+    let i := (id & (open_ - 1)) << 1;
+    match u32 (room >> 32) < id + 10 with
+      | true -> 0
+      | false -> match val_put_2 m.fk_c i w q0 q1 with
+        | false -> 0
+        | true -> (
+          let (got0, n) := near_place m.fk_nl_c m.fk_c (line_base line) h id 2;
+          let got := match got0 with
+            | 0 -> near_block m.fk_bk_c m.fk_c n h id 2
+            | _ -> got0;
+          (match got ^ id with
+            | 0 -> (m.fk_cn_lim := room + 5;)
+            | _ -> ());
+          got
+        )
+  )
+
+let {pub} fk_near_open_2 : mut ram -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 / state, diverge :=
+  | m line h w q0 q1 -> (
+    let room := m.fk_on_lim;
+    let id := u32 (room & 0xffffffff);
+    let i := (id & (open_ - 1)) << 1;
+    match u32 (room >> 32) < id + 10 with
+      | true -> 0
+      | false -> match val_put_2 m.fk_o i w q0 q1 with
+        | false -> 0
+        | true -> (
+          let (got0, n) := near_place m.fk_nl_o m.fk_o (line_base line) h id 2;
+          let got := match got0 with
+            | 0 -> near_block m.fk_bk_o m.fk_o n h id 2
+            | _ -> got0;
+          (match got ^ id with
+            | 0 -> (m.fk_on_lim := room + 5;)
             | _ -> ());
           got
         )

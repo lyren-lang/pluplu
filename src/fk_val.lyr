@@ -17,6 +17,7 @@ let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
 let env.core.result.(err, ok)
+let env.core.simd.(simd)
 let env.std.(vec)
 let env.alloc.vec.(reserve)
 
@@ -140,6 +141,32 @@ let {pub} val_has : ref (vec u32) -> u32 -> vkey -> bool :=
       | _ -> false
   )
   | _ _ _ -> false
+
+let {pub} val_put_1 : mut (vec u32) -> u32 -> u32 -> u64 -> bool / state :=
+  | xs i w q0 when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) -> (
+    let e := mut xs[i..i + 16];
+    e[0] := w;
+    e[1] := 0;
+    simd.store (simd.splat 4 (u32 0)) e[2..6];
+    e[6] := u32 (q0 & 0xffffffff);
+    e[7] := u32 (q0 >> 32);
+    true
+  )
+  | _ _ _ _ -> false
+
+let {pub} val_put_2 : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> bool / state :=
+  | xs i w q0 q1 when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len xs) -> (
+    let e := mut xs[i..i + 16];
+    e[0] := w;
+    e[1] := 0;
+    simd.store (simd.splat 4 (u32 0)) e[2..6];
+    e[6] := u32 (q0 & 0xffffffff);
+    e[7] := u32 (q0 >> 32);
+    e[8] := u32 (q1 & 0xffffffff);
+    e[9] := u32 (q1 >> 32);
+    true
+  )
+  | _ _ _ _ _ -> false
 
 // The record of a new value: all four words, as the next one overwrites what is too much.
 let {pub} val_put : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> bool / state :=

@@ -677,6 +677,43 @@ let loose_lookup_slow : mut ram -> bool -> u64 -> u32 -> u64 -> (u32, u32) / sta
     (had, base)
   )
 
+let loose_base_hi : u64 -> u64 -> u32 -> u32 :=
+  | hi own mask -> (
+    let h0 := (own ^ 0x243F6A8885A308D3) * 0x9E3779B97F4A7C15;
+    let h1 := ((hi + (own << 7)) ^ 0x13198A2E03707344) * 0xBF58476D1CE4E5B9;
+    let q := h0 ^ h1;
+    (((u32 (q >> 32) & mask) & 0x07ffffff) << 4) + loose_lead
+  )
+
+let loose_take_val_hi : mut (vec u32) -> u32 -> u64 -> u64 -> u32 / state :=
+  | xs base hi own when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
+    let e := mut xs[base..base + 16];
+    match (u64 e[0] | (u64 e[1] << 32)) ^ own with
+      | 0 -> match (u64 e[6] | (u64 e[7] << 32)) ^ hi with
+        | 0 -> e[2]
+        | _ -> (
+          e[2] := 0;
+          e[3] := 0;
+          e[6] := u32 (hi & 0xffffffff);
+          e[7] := u32 (hi >> 32);
+          0
+        )
+      | _ -> (
+        let z := simd.splat 8 (u32 0);
+        e[0] := u32 (own & 0xffffffff);
+        e[1] := u32 (own >> 32);
+        e[2] := 0;
+        e[3] := 0;
+        e[4] := 0;
+        e[5] := 0;
+        e[6] := u32 (hi & 0xffffffff);
+        e[7] := u32 (hi >> 32);
+        simd.store z e[8..16];
+        0
+      )
+  )
+  | _ _ _ _ -> 0
+
 let loose_take_val_c : mut (vec u32) -> u32 -> cells4 -> u64 -> u32 / state :=
   | xs base c own when (base < 0xfffffff0) ∧ (base + 16 ≤ vec.len xs) -> (
     let e := mut xs[base..base + 16];
@@ -690,14 +727,13 @@ let loose_take_val_c : mut (vec u32) -> u32 -> cells4 -> u64 -> u32 / state :=
           0
         )
       | _ -> (
-        let z := simd.splat 4 (u32 0);
+        let z := simd.splat 8 (u32 0);
         e[0] := u32 (own & 0xffffffff);
         e[1] := u32 (own >> 32);
         e[2] := 0;
         e[3] := 0;
         simd.store c e[4..8];
-        simd.store z e[8..12];
-        simd.store z e[12..16];
+        simd.store z e[8..16];
         0
       )
   )
@@ -785,45 +821,78 @@ let frame_abc : ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> (bool, cells4, cell
   )
   | _ _ _ _ _ -> (false, simd.splat 4 (u32 0), simd.splat 4 (u32 0), simd.splat 4 (u32 0))
 
-// Specialized value lookup (typ = false): call-free fast path with 1/2/3-vector checks.
+// Specialized value lookup (typ = false): call-free fast path with scalar 1/2-var + 1/2/3-vector checks.
 let {pub} fkc_loose_lookup_val : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / state, diverge :=
   | m mask top r sub -> (
     let own := u64 r | (u64 sub << 32);
-    match mask < 16 with
-      | true -> (
-        let (ok, c) := frame_c m.fk_frame (top - 4) (u32 (mask & 15) << 2);
-        match ok with
-          | true -> (
-            let base := loose_base_h c own m.fk_lmask;
-            (loose_take_val_c m.fk_loose_v base c own, base)
-          )
-          | false -> loose_lookup_slow m false mask top own
-      )
-      | false -> match mask < 256 with
+    match mask < 4 with
+      | true -> match mask with
+        | 1 -> (
+          let i := top - 1;
+          match true with
+            | _ when (1 ≤ top) ∧ (i < vec.len m.fk_frame) -> (
+              let hi := u64 m.fk_frame[i] << 32;
+              let base := loose_base_hi hi own m.fk_lmask;
+              (loose_take_val_hi m.fk_loose_v base hi own, base)
+            )
+            | _ -> loose_lookup_slow m false mask top own
+        )
+        | 3 -> (
+          let lo := top - 2;
+          match true with
+            | _ when (2 ≤ top) ∧ (2 ≤ vec.len m.fk_frame) ∧ (lo ≤ vec.len m.fk_frame - 2) -> (
+              let hi := u64 m.fk_frame[lo] | (u64 m.fk_frame[lo + 1] << 32);
+              let base := loose_base_hi hi own m.fk_lmask;
+              (loose_take_val_hi m.fk_loose_v base hi own, base)
+            )
+            | _ -> loose_lookup_slow m false mask top own
+        )
+        | 2 -> (
+          let i := top - 2;
+          match true with
+            | _ when (2 ≤ top) ∧ (i < vec.len m.fk_frame) -> (
+              let hi := u64 m.fk_frame[i];
+              let base := loose_base_hi hi own m.fk_lmask;
+              (loose_take_val_hi m.fk_loose_v base hi own, base)
+            )
+            | _ -> loose_lookup_slow m false mask top own
+        )
+        | _ -> loose_lookup_slow m false mask top own
+      | false -> match mask < 16 with
         | true -> (
-          let (ok, b, c) := frame_bc m.fk_frame (top - 8)
-            (u32 (mask & 15) << 2) (u32 ((mask >> 4) & 15) << 2);
+          let (ok, c) := frame_c m.fk_frame (top - 4) (u32 (mask & 15) << 2);
           match ok with
             | true -> (
-              let h := c + (b << 15) + (b << 4);
-              let base := loose_base_h h own m.fk_lmask;
-              (loose_take_val_bc m.fk_loose_v base b c own, base)
+              let base := loose_base_h c own m.fk_lmask;
+              (loose_take_val_c m.fk_loose_v base c own, base)
             )
             | false -> loose_lookup_slow m false mask top own
         )
-        | false -> match mask < 4096 with
+        | false -> match mask < 256 with
           | true -> (
-            let (ok, a, b, c) := frame_abc m.fk_frame (top - 12)
-              (u32 (mask & 15) << 2) (u32 ((mask >> 4) & 15) << 2) (u32 ((mask >> 8) & 15) << 2);
+            let (ok, b, c) := frame_bc m.fk_frame (top - 8)
+              (u32 (mask & 15) << 2) (u32 ((mask >> 4) & 15) << 2);
             match ok with
               | true -> (
-                let h := (a ^ c) + (b << 15) + (b << 4);
+                let h := c + (b << 15) + (b << 4);
                 let base := loose_base_h h own m.fk_lmask;
-                (loose_take_val_abc m.fk_loose_v base a b c own, base)
+                (loose_take_val_bc m.fk_loose_v base b c own, base)
               )
               | false -> loose_lookup_slow m false mask top own
           )
-          | false -> loose_lookup_slow m false mask top own
+          | false -> match mask < 4096 with
+            | true -> (
+              let (ok, a, b, c) := frame_abc m.fk_frame (top - 12)
+                (u32 (mask & 15) << 2) (u32 ((mask >> 4) & 15) << 2) (u32 ((mask >> 8) & 15) << 2);
+              match ok with
+                | true -> (
+                  let h := (a ^ c) + (b << 15) + (b << 4);
+                  let base := loose_base_h h own m.fk_lmask;
+                  (loose_take_val_abc m.fk_loose_v base a b c own, base)
+                )
+                | false -> loose_lookup_slow m false mask top own
+            )
+            | false -> loose_lookup_slow m false mask top own
   )
 
 // What the cache has for a row as a value or as a type, and where its entry starts.
