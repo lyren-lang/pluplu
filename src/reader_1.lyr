@@ -1621,6 +1621,7 @@ let store_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     st32 m (self + store_node_cap) 0;
     st64 m (self + store_names) 0;
     st32 m (self + store_nnames) 0;
+    m.nnames_v := 0;
     st32 m (self + store_name_cap) 0;
     st64 m (self + store_levels) 0;
     st32 m (self + store_nlevels) 0;

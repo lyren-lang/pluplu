@@ -6,7 +6,7 @@ let env.core.mem.(alloc, mut)
 let env.core.num.(u32, u64, u128)
 let env.package.base.(arena_release_to, genmap_clear)
 let env.package.base_h.(
-  arena_mark, genmap_find, genmap_has, genmap_put, genmap_slot, vec_at, vec_clear, vec_ctor, vec_data,
+  arena_mark, genmap_get, genmap_has, genmap_put, genmap_slot, vec_at, vec_clear, vec_ctor, vec_data,
   vec_dtor, vec_get32, vec_len, vec_push32, vec_resize,
 )
 let env.package.bignum.(
@@ -1020,9 +1020,9 @@ let {pub} rk_infer_type_core : mut ram -> u64 -> u32 -> bool -> u32 / clock, all
     let cache := match infer_only with
       | true -> self + rk_c_infer + genmap_sizeof
       | false -> self + rk_c_infer;
-    let hit := genmap_find m cache k;
-    match hit with
-      | 0 -> (
+    let (ok_, hr) := genmap_get m cache k;
+    match ok_ with
+      | false -> (
         let r := rk_infer_type_core_switch m self e (w & 15) (u32 (wa >> 32)) infer_only;
         let top := stack_top m;
         let found := stack_alloc m 1;
@@ -1035,10 +1035,9 @@ let {pub} rk_infer_type_core : mut ram -> u64 -> u32 -> bool -> u32 / clock, all
         stack_leave m;
         r
       )
-      | _ -> (
-        let r := ld32 m hit;
+      | true -> (
         stack_leave m;
-        r
+        hr
       )
   )
 
@@ -1326,9 +1325,9 @@ let rk_major_induct_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, s
 let {pub} rk_major_induct : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self rec_ -> (
     let name := ld32 m (rec_ + decl_name);
-    let hit := genmap_find m (self + rk_c_major) (u64 name);
-    match hit with
-      | 0 -> (
+    let (ok_, hr) := genmap_get m (self + rk_c_major) (u64 name);
+    match ok_ with
+      | false -> (
         let t := rk_ci_type m self rec_;
         let n1 := ld32 m (rec_ + decl_n1);
         let n3 := ld32 m (rec_ + decl_n3);
@@ -1340,7 +1339,7 @@ let {pub} rk_major_induct : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, 
         genmap_put m (self + rk_c_major) (u64 name2) r;
         r
       )
-      | _ -> ld32 m hit
+      | true -> hr
   )
 
 // E RK::to_cnstr_when_K(const Decl* induct, u32 nparams, E e, bool cheap_rec, bool cheap_proj)  (ref_tc.cpp:505)
@@ -1667,9 +1666,9 @@ let rk_inductive_reduce_rec_rhs : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> 
         // lifting. The key includes the rule even for a nullary constructor.
         let off := u32 (((rule - rules) >> 2) & 0xffffffff);
         let key := (u64 fixed << 32) | u64 off;
-        let old := genmap_find m (self + rk_c_rule) key;
-        let rhs := match old with
-          | 0 -> (
+        let (ok_, old_v) := genmap_get m (self + rk_c_rule) key;
+        let rhs := match ok_ with
+          | false -> (
             let body := rk_inductive_reduce_rec_body m self rec_ rule rec_fn nfixed nfields;
             let p := vec_at m (self + rk_stk) 4 base;
             let r0 := rstore_instantiate_core m (self + rk_s) body nfields p nfixed true;
@@ -1685,7 +1684,7 @@ let rk_inductive_reduce_rec_rhs : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> 
             genmap_put m (self + rk_c_rule) key r1;
             r1
           )
-          | _ -> ld32 m old;
+          | true -> old_v;
         let p := vec_at m (self + rk_stk) 4 fields;
         rstore_instantiate_rev m (self + rk_s) rhs p nfields
       )
@@ -2495,9 +2494,9 @@ let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> u32 -> bool -> bool -> b
     let st := self + rk_s;
     let k32 := rstore_key m st e;
     let k := u64 k32;
-    let hit := genmap_find m (self + rk_c_whnf_core) k;
-    match hit with
-      | 0 -> (
+    let (ok_, hv) := genmap_get m (self + rk_c_whnf_core) k;
+    match ok_ with
+      | false -> (
         match t with
           | 12 -> (   // T_FVAR
             // zeta
@@ -2533,7 +2532,7 @@ let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> u32 -> bool -> bool -> b
           )
           | _ -> fail (bug m "ref_tc.cpp:920: whnf_core")
       )
-      | _ -> ld32 m hit
+      | true -> hv
   )
 
 // the case T_APP (ref_tc.cpp:894-917). (true, r): whnf_core_cached returns r at once;
@@ -2671,9 +2670,9 @@ let rk_unfold_definition_core_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u6
     let st := self + rk_s;
     let k32 := rstore_key m st e;
     let k := u64 k32;
-    let hit := genmap_find m (self + rk_c_unfold) k;
-    match hit with
-      | 0 -> (
+    let (ok_, hv) := genmap_get m (self + rk_c_unfold) k;
+    match ok_ with
+      | false -> (
         let result := match len ≤ 8 with
           | true -> (
             let top := stack_top m;
@@ -2706,9 +2705,8 @@ let rk_unfold_definition_core_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u6
         stack_release m top2;
         true
       )
-      | _ -> (
-        let x := ld32 m hit;
-        st32 m dst x;
+      | true -> (
+        st32 m dst hv;
         true
       )
   )
@@ -2768,9 +2766,9 @@ let rk_unfold_definition_core_lets : mut ram -> u64 -> u32 -> u64 -> u64 -> bool
     let st := self + rk_s;
     let stk := self + rk_stk;
     let key32 := rstore_key m st e;
-    let hit := genmap_find m (self + rk_c_unfold) (u64 key32);
-    match hit with
-      | 0 -> (
+    let (ok_, hv) := genmap_get m (self + rk_c_unfold) (u64 key32);
+    match ok_ with
+      | false -> (
         let base := vec_len m stk;
         let val_ := ld32 m (d + decl_value);
         let row := rk_unfold_definition_core_do m self base val_;
@@ -2784,9 +2782,8 @@ let rk_unfold_definition_core_lets : mut ram -> u64 -> u32 -> u64 -> u64 -> bool
         genmap_put m (self + rk_c_unfold) (u64 key32) out_;
         true
       )
-      | _ -> (
-        let x := ld32 m hit;
-        st32 m dst x;
+      | true -> (
+        st32 m dst hv;
         true
       )
   )

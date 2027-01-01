@@ -1623,6 +1623,7 @@ let {pub} add_wellknown_names : mut ram -> () / alloc, state, diverge, fail esca
       )
       | false -> ());
     st32 m (gv_g + store_nnames) (nnames + wk_room);
+    m.nnames_v := nnames + wk_room;
     let now := ld32 m (gv_g + store_nnames);
     name_wellknown m (now - wk_room) true
   )
@@ -3064,6 +3065,7 @@ let reader_begin_checking_start : mut ram -> u64 -> u64 -> () / alloc, state, di
     stb m gv_g_meanwhile true;
     let name_cap := ld32 m (gv_g + store_name_cap);
     st32 m (gv_g + store_nnames) name_cap;
+    m.nnames_v := name_cap;
     let level_cap := ld32 m (gv_g + store_level_cap);
     st32 m (gv_g + store_nlevels) level_cap;
     let rows_there := ld64 m (self + reader_rows_there);

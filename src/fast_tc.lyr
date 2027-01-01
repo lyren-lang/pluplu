@@ -3,7 +3,7 @@
 // function takes it as `chk`.
 let env.package.base.(arena_release_to, genmap_clear)
 let env.package.base_h.(
-  arena_mark, genmap_find, genmap_has, genmap_put, genmap_slot, vec_clear, vec_data, vec_get32, vec_get64,
+  arena_mark, genmap_get, genmap_has, genmap_put, genmap_slot, vec_clear, vec_data, vec_get32, vec_get64,
   vec_len, vec_pop32, vec_push32,
 )
 let env.package.bignum.(bn_pred)
@@ -4834,9 +4834,9 @@ let {pub} fk_is_unit_like : mut ram -> u64 -> u32 -> bool / alloc, state, diverg
     let known_ := match op with
       | true -> self + fk_unit_like + genmap_sizeof
       | false -> self + fk_unit_like;
-    let hit := genmap_find m known_ (u64 t);
-    match hit with
-      | 0 -> (
+    let (ok_, h) := genmap_get m known_ (u64 t);
+    match ok_ with
+      | false -> (
         let r := fk_is_unit_like_core m self t;
         let v := match r with
           | true -> u32 1
@@ -4844,12 +4844,9 @@ let {pub} fk_is_unit_like : mut ram -> u64 -> u32 -> bool / alloc, state, diverg
         genmap_put m known_ (u64 t) v;
         r
       )
-      | _ -> (
-        let h := ld32 m hit;
-        match h with
-          | 0 -> false
-          | _ -> true
-      )
+      | true -> match h with
+        | 0 -> false
+        | _ -> true
   )
 
 // A type `A1 -> ... -> An -> I As` where I is a structure with eta whose
@@ -5368,6 +5365,7 @@ let {pub} fk_check_block : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, 
         let accepted := ld64 m (self + fk_st + faststats_accepted);
         let (done_, ok_) := fk_check_block_steps m self early n first count 0 true 0;
         st32 m (self + fk_hidden_n) 0;
+        m.fk_hidden_n_v := 0;
         st64 m (self + fk_st + faststats_decls) decls;
         st64 m (self + fk_st + faststats_accepted) accepted;
         (match ok_ with
@@ -5412,6 +5410,8 @@ let fk_check_block_steps :
           | true -> none_ - at_
           | false -> left_;
         st32 m (self + fk_hidden_n) hidden;
+        m.fk_hidden_at_v := at_;
+        m.fk_hidden_n_v := hidden;
         let count := ld32 m (n + u64 done_ * 4);
         let (ok2, spent2) := fk_check_block_decls m self early at_ count 0 true spent_;
         let count2 := ld32 m (n + u64 done_ * 4);

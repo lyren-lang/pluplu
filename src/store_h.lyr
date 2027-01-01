@@ -464,6 +464,7 @@ let {pub} store_sync_native : mut ram -> () / alloc, state, diverge, fail escape
       ));
     let don := ld64 m (gv_g + store_decl_of_name);
     let nnames := ld32 m (gv_g + store_nnames);
+    m.nnames_v := nnames;
     (match decide_bool (don = 0) with
       | true -> ()
       | false -> (

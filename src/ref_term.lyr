@@ -2,7 +2,7 @@
 // A function whose body fails with todo is not ported yet.
 let env.package.base.(arena_reset, genmap_clear, hash_bytes, idtable_clear)
 let env.package.base_h.(
-  genmap_find, genmap_put, hash3, idtable_add, idtable_first, idtable_next, idtable_old, idtable_old_cap,
+  genmap_get, genmap_put, hash3, idtable_add, idtable_first, idtable_next, idtable_old, idtable_old_cap,
   idtable_old_sizeof, idtable_peek, idtable_place, idtable_regrow, idtable_regrown, vec_append, vec_at,
   vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32, vec_len, vec_new, vec_push, vec_push32, vec_reserve,
   vec_resize, vec_set32,
@@ -1220,9 +1220,9 @@ let rstore_inst_open_binder :
 let {pub} rstore_inst_open : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let key := (u64 offset << 32) | u64 e;
-    let hit := genmap_find m (self + rstore_memo_inst) key;
-    match hit with
-      | 0 -> (
+    let (ok_, v) := genmap_get m (self + rstore_memo_inst) key;
+    match ok_ with
+      | false -> (
         let p := ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof;
         let wa := ld64 m p;
         let bc := ld64 m (p + 8);
@@ -1231,7 +1231,7 @@ let {pub} rstore_inst_open : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc,
         genmap_put m (self + rstore_memo_inst) key got;
         got
       )
-      | _ -> ld32 m hit
+      | true -> v
   )
 
 // the lambda arg (ref_term.cpp:389-393)
@@ -1411,16 +1411,16 @@ let rstore_lift_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, a
         | false -> e)
       | false -> (
         let key := (u64 offset << 32) | u64 e;
-        let hit := genmap_find m (self + rstore_memo_lift) key;
-        match hit with
-          | 0 -> (
+        let (ok_, v) := genmap_get m (self + rstore_memo_lift) key;
+        match ok_ with
+          | false -> (
             let bc := ld64 m (p + 8);
             let got := rstore_lift_rec_switch m self e offset w xa
               (u32 (bc & 0xffffffff)) (u32 (bc >> 32));
             genmap_put m (self + rstore_memo_lift) key got;
             got
           )
-          | _ -> ld32 m hit
+          | true -> v
       )
   )
 
@@ -1519,16 +1519,16 @@ let rstore_lower_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, 
         | false -> e)
       | false -> (
         let key := (u64 offset << 32) | u64 e;
-        let hit := genmap_find m (self + rstore_memo_lower) key;
-        match hit with
-          | 0 -> (
+        let (ok_, v) := genmap_get m (self + rstore_memo_lower) key;
+        match ok_ with
+          | false -> (
             let bc := ld64 m (p + 8);
             let got := rstore_lower_rec_switch m self e offset w xa
               (u32 (bc & 0xffffffff)) (u32 (bc >> 32));
             genmap_put m (self + rstore_memo_lower) key got;
             got
           )
-          | _ -> ld32 m hit
+          | true -> v
       )
   )
 
@@ -1618,22 +1618,19 @@ let rstore_has_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, s
       | true -> decide_bool (xa = ni)
       | false -> (
         let key := (u64 offset << 32) | u64 e;
-        let hit := genmap_find m (self + rstore_memo_has) key;
-        match hit with
-          | 0 -> (
+        let (ok_, v) := genmap_get m (self + rstore_memo_has) key;
+        match ok_ with
+          | false -> (
             let r := rstore_has_rec_switch m self t xa xb xc offset;
-            let v := match r with
+            let v1 := match r with
               | true -> u32 1
               | false -> u32 0;
-            genmap_put m (self + rstore_memo_has) key v;
+            genmap_put m (self + rstore_memo_has) key v1;
             r
           )
-          | _ -> (
-            let v := ld32 m hit;
-            match v with
-              | 0 -> false
-              | _ -> true
-          )
+          | true -> match v with
+            | 0 -> false
+            | _ -> true
       )
   )
 
@@ -1727,16 +1724,16 @@ let rstore_abs_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, st
       )
       | false -> (
         let key := (u64 offset << 32) | u64 e;
-        let hit := genmap_find m (self + rstore_memo_abs) key;
-        match hit with
-          | 0 -> (
+        let (ok_, v) := genmap_get m (self + rstore_memo_abs) key;
+        match ok_ with
+          | false -> (
             let bc := ld64 m (p + 8);
             let got := rstore_abs_rec_switch m self e offset w xa
               (u32 (bc & 0xffffffff)) (u32 (bc >> 32));
             genmap_put m (self + rstore_memo_abs) key got;
             got
           )
-          | _ -> ld32 m hit
+          | true -> v
       )
   )
 
@@ -2029,16 +2026,16 @@ let rstore_lp_rec_body : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, div
           | false -> rstore_mk_sort m self l
       )
       | false -> (
-        let hit := genmap_find m (self + rstore_memo_lp) (u64 e);
-        match hit with
-          | 0 -> (
+        let (ok_, v) := genmap_get m (self + rstore_memo_lp) (u64 e);
+        match ok_ with
+          | false -> (
             let bc := ld64 m (p + 8);
             let got := rstore_lp_rec_switch m self e w xa
               (u32 (bc & 0xffffffff)) (u32 (bc >> 32));
             genmap_put m (self + rstore_memo_lp) (u64 e) got;
             got
           )
-          | _ -> ld32 m hit
+          | true -> v
       )
   )
 
@@ -2237,15 +2234,15 @@ let rstore_import_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / c
 // E RStore::import(u32 gid)  (ref_term.cpp:740)
 let {pub} rstore_import : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
   | m self gid -> (
-    let hit := genmap_find m (self + rstore_imp) (u64 gid);
-    match hit with
-      | 0 -> (
+    let (ok_, v) := genmap_get m (self + rstore_imp) (u64 gid);
+    match ok_ with
+      | false -> (
         stack_enter m;
         let r := rstore_import_switch m self gid;
         genmap_put m (self + rstore_imp) (u64 gid) r;
         stack_leave m;
         r
       )
-      | _ -> ld32 m hit
+      | true -> v
   )
 

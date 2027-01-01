@@ -2,7 +2,7 @@
 // A function whose body fails with todo is not ported yet.
 let env.package.base.(genmap_clear)
 let env.package.base_h.(
-  arena_ctor, genmap_ctor, genmap_dtor, genmap_find, genmap_put, idtable_ctor, idtable_dtor, vec_at,
+  arena_ctor, genmap_ctor, genmap_dtor, genmap_get, genmap_put, idtable_ctor, idtable_dtor, vec_at,
   vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32, vec_get64, vec_len, vec_push64,
 )
 let env.package.const_base_h.(none_)
@@ -468,13 +468,10 @@ let {pub} overlay_find : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
   | m self name -> match ld32 m (self + overlay_ds + vec_n) with
     | 0 -> 0
     | _ -> (
-      let p := genmap_find m (self + overlay_by_name) (u64 name);
-      match p with
-        | 0 -> 0
-        | _ -> (
-          let i := ld32 m p;
-          vec_get64 m (self + overlay_ds) (i - 1)
-        )
+      let (ok_, i) := genmap_get m (self + overlay_by_name) (u64 name);
+      match ok_ with
+        | false -> 0
+        | true -> vec_get64 m (self + overlay_ds) (i - 1)
     )
 
 // void Overlay::copy_from(Overlay* o)  (ref.h:234)

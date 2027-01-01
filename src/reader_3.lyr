@@ -756,6 +756,7 @@ let export_counts : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :
     let run1 := ld32 m (r + reader_run + 4);
     let run2 := ld32 m (r + reader_run + 8);
     st32 m (gv_g + store_nnames) run0;
+    m.nnames_v := run0;
     st32 m (gv_g + store_nlevels) run1;
     st32 m (gv_g + store_nnodes) run2;
     st64 m (gv_g + store_nlines) lines;

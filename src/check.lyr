@@ -2328,6 +2328,8 @@ let early_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fa
     let first := ld32 m (task + task_first);
     st32 m (fk + fk_hidden_at) first;
     st32 m (fk + fk_hidden_n) (0xFFFFFFFF - first);
+    m.fk_hidden_at_v := first;
+    m.fk_hidden_n_v := 0xFFFFFFFF - first;
     let fk2 := ld64 m (w + workerstate_f);
     let decls := ld64 m (gv_g + store_decls);
     let ok_ := fk_check_decl m fk2 (decls + u64 first * decl_sizeof);

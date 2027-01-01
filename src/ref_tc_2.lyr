@@ -4,7 +4,7 @@ let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(i32, u32, u64)
 let env.package.base_h.(
-  genmap_find, genmap_has, genmap_put, genmap_slot, vec_at, vec_ctor, vec_data, vec_dtor, vec_get32,
+  genmap_get, genmap_has, genmap_put, genmap_slot, vec_at, vec_ctor, vec_data, vec_dtor, vec_get32,
   vec_len, vec_pop32, vec_push32, vec_resize,
 )
 let env.package.bignum.(bn_pred)
@@ -664,14 +664,17 @@ let {pub} rk_whnf : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge,
       | _ -> (
         stack_enter m;
         let k := rstore_key m (self + rk_s) e;
-        let hit := genmap_find m (self + rk_c_whnf) (u64 k);
-        let top := stack_top m;
-        let pv := stack_alloc m 4;
-        let found := stack_alloc m 1;
-        let r := match hit with
-          | 0 -> rk_whnf_loop m self k e pv found
-          | _ -> ld32 m hit;
-        stack_release m top;
+        let (ok_, hv) := genmap_get m (self + rk_c_whnf) (u64 k);
+        let r := match ok_ with
+          | true -> hv
+          | false -> (
+            let top := stack_top m;
+            let pv := stack_alloc m 4;
+            let found := stack_alloc m 1;
+            let r1 := rk_whnf_loop m self k e pv found;
+            stack_release m top;
+            r1
+          );
         stack_leave m;
         r
       )
@@ -1811,19 +1814,16 @@ let rk_is_unit_like_store : mut ram -> u64 -> u32 -> bool -> () / alloc, state, 
 let {pub} rk_is_unit_like : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
   | m self t -> (
     let k := rstore_key m (self + rk_s) t;
-    let hit := genmap_find m (self + rk_c_unit_like) (u64 k);
-    match hit with
-      | 0 -> (
+    let (ok_, v) := genmap_get m (self + rk_c_unit_like) (u64 k);
+    match ok_ with
+      | false -> (
         let r := rk_is_unit_like_core m self t;
         rk_is_unit_like_store m self k r;
         r
       )
-      | _ -> (
-        let v := ld32 m hit;
-        match v with
-          | 0 -> false
-          | _ -> true
-      )
+      | true -> match v with
+        | 0 -> false
+        | _ -> true
   )
 
 // while (S.tag(I) == T_PI) of is_unit_like_core (ref_tc.cpp:1733)

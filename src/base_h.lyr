@@ -355,6 +355,77 @@ let genmap_find_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 / diver
       | _ -> 0
   )
 
+let genmap_get_near : ref (slice u64) -> u32 -> u32 -> u32 -> u64 -> u32 -> (bool, u32) / diverge :=
+  | s tw mask gen k i -> (
+    let idx := tw + (i << 1);
+    match true with
+      | _ when (idx < 0x7ffffff0) ∧ (idx + 1 < slice.len s) -> (
+        let sk := s[idx];
+        let sgen := s[idx + 1];
+        match u32 (sgen & 0xffffffff) ^ gen with
+          | 0 -> (match sk ^ k with
+            | 0 -> (true, u32 (sgen >> 32))
+            | _ -> genmap_get_near s tw mask gen k ((i + 1) & mask))
+          | _ -> (false, 0)
+      )
+      | _ -> (false, 0)
+  )
+
+let genmap_get_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> (bool, u32) / diverge, fail escape :=
+  | m t mask gen k i -> (
+    let s := t + u64 i * genmapslot_sizeof;
+    let (sk, sgen) := ld64x2 m s;
+    match u32 (sgen & 0xffffffff) ^ gen with
+      | 0 -> (match sk ^ k with
+        | 0 -> (true, u32 (sgen >> 32))
+        | _ -> genmap_get_from m t mask gen k ((i + 1) & mask))
+      | _ -> (false, 0)
+  )
+
+let {pub} genmap_get : mut ram -> u64 -> u64 -> (bool, u32) / diverge, fail escape :=
+  | m self k -> (
+    let s := vec.view m.w;
+    let si := ((self - 64) >> 3) + 8192;
+    let sk := u32 (si & 0xffffffff);
+    match true with
+      | _ when (si < 0x7ffffff0) ∧ (sk < 0x7ffffff0) ∧ (sk + 2 < slice.len s) -> (
+        let t := s[sk];
+        match t with
+          | 0 -> (false, 0)
+          | _ -> (
+            let mask := u32 (s[sk + 1] & 0xffffffff);
+            let gen := u32 (s[sk + 2] & 0xffffffff);
+            let h := mix64_val k;
+            let i0 := u32 (h & 0xffffffff) & mask;
+            let tw := ((t - 64) >> 3) + 8192;
+            let tw32 := u32 (tw & 0xffffffff);
+            let idx0 := tw32 + (i0 << 1);
+            match true with
+              | _ when (tw < 0x7ffffff0) ∧ (idx0 < 0x7ffffff0) ∧ (idx0 + 1 < slice.len s) -> (
+                let k0 := s[idx0];
+                let g0 := s[idx0 + 1];
+                match u32 (g0 & 0xffffffff) ^ gen with
+                  | 0 -> (match k0 ^ k with
+                    | 0 -> (true, u32 (g0 >> 32))
+                    | _ -> genmap_get_near s tw32 mask gen k ((i0 + 1) & mask))
+                  | _ -> (false, 0)
+              )
+              | _ -> genmap_get_from m t mask gen k i0
+          )
+      )
+      | _ -> (
+        let (t, sizes) := ld64x2 m (self + genmap_t);
+        match t with
+          | 0 -> (false, 0)
+          | _ -> (
+            let gen := ld32 m (self + genmap_gen);
+            let mask := u32 (sizes & 0xffffffff);
+            let h := mix64_val k;
+            genmap_get_from m t mask gen k (u32 (h & 0xffffffff) & mask)
+          )
+      )
+  )
+
 // u32* GenMap::slot(u64 k, bool* found)  (base.h:303)
 // The table with room for one more, and mask | count << 32.
 let genmap_room : mut ram -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
@@ -531,7 +602,28 @@ let {pub} genmap_put : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverg
         let tw := ((t - 64) >> 3) + 8192;
         let nwords := ((sizes & 0xffffffff) + 1) << 1;
         match (tw < wlen) ∧ (nwords ≤ wlen - tw) ∧ (sk + 1 < vec.len m.w) with
-          | true -> genmap_put_near m.w sk (u32 (tw & 0xffffffff)) sizes gen k v i0
+          | true -> (
+            let tw32 := u32 (tw & 0xffffffff);
+            let idx0 := tw32 + (i0 << 1);
+            let idx1 := idx0 + 1;
+            match true with
+              | _ when (idx0 < vec.len m.w) ∧ (idx1 < vec.len m.w) ∧ (sk + 1 < vec.len m.w) -> (
+                let cur_k := m.w[idx0];
+                let sgen := m.w[idx1];
+                match u32 (sgen & 0xffffffff) ^ gen with
+                  | 0 -> (match cur_k ^ k with
+                    | 0 -> (match true with | _ when idx1 < vec.len m.w -> (m.w[idx1] := u64 gen | (u64 v << 32);) | _ -> ())
+                    | _ -> genmap_put_near m.w sk tw32 sizes gen k v ((i0 + 1) & u32 (sizes & 0xffffffff)))
+                  | _ -> match true with
+                    | _ when (idx0 < vec.len m.w) ∧ (idx1 < vec.len m.w) ∧ (sk + 1 < vec.len m.w) -> (
+                      m.w[idx0] := k;
+                      m.w[idx1] := u64 gen | (u64 v << 32);
+                      m.w[sk + 1] := sizes + 0x100000000;
+                    )
+                    | _ -> ()
+              )
+              | _ -> genmap_put_near m.w sk tw32 sizes gen k v i0
+          )
           | false -> genmap_put_from m self t sizes gen k v i0
       )
       | _ -> (

@@ -191,6 +191,9 @@ let {pub} ram := (
   lists_mask : u64,     // native reader g_lists mask
   params_tab : vec u64, // native reader g_params ListTable slots
   params_mask : u64,    // native reader g_params mask
+  nnames_v : u32,       // native mirror of G.nnames
+  fk_hidden_at_v : u32, // native mirror of FK::hidden_at
+  fk_hidden_n_v : u32,  // native mirror of FK::hidden_n
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -216,13 +219,21 @@ let stack_block : u64 := 65536
 // a set of clauses that the type of the item chooses from, and the direct compiler
 // does not take a call of it (next_coda: unsupported clauses), so the unit would
 // go to the generator and its limits. n is a multiple of 16 in zeros64.
+let zeros64_loop : u32 -> slice u64 64 -> mut (vec u64) -> bool / alloc, state, diverge :=
+  | 0 _ _ -> true
+  | n tile xs -> match vec.append tile xs with
+    | ok _ -> zeros64_loop (n - 64) tile xs
+    | err _ -> false
+
 let zeros64 : u32 -> mut (vec u64) -> bool / alloc, state, diverge :=
-  | 0 _ -> true
   | n xs -> (
-    let tile : array u64 16 := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    match vec.append tile[0..16] xs with
-      | ok _ -> zeros64 (n - 16) xs
-      | err _ -> false
+    let tile : array u64 64 := [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    zeros64_loop n tile[0..64] xs
   )
 
 // Entries of pt up to n: none for the near addresses that have no page yet, so that
@@ -420,6 +431,9 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       lists_mask := 0,
       params_tab := vec.empty (),
       params_mask := 0,
+      nnames_v := 0,
+      fk_hidden_at_v := 0,
+      fk_hidden_n_v := 0,
     ));
     (match has_room w_room m.w with
       | true -> ()

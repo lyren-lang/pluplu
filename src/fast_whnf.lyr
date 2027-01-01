@@ -9,7 +9,7 @@ let env.core.result.(err, ok)
 let env.std.(vec)
 let env.package.base.(arena_release_to)
 let env.package.base_h.(
-  arena_mark, genmap_find, genmap_put, vec_data, vec_get32, vec_get64, vec_len, vec_pop32, vec_push32,
+  arena_mark, genmap_get, genmap_put, vec_data, vec_get32, vec_get64, vec_len, vec_pop32, vec_push32,
 )
 let env.package.bignum.(
   bn_add, bn_and, bn_cmp, bn_div, bn_from_u64, bn_gcd, bn_mod, bn_mul, bn_or, bn_pow, bn_pred, bn_shl,
@@ -300,9 +300,9 @@ let major_induct_of : mut ram -> u32 -> u32 / diverge :=
 let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self rec_ -> (
     let name := decl_get_name m rec_;
-    let hit := genmap_find m (self + fk_c_major) (u64 name);
-    match hit with
-      | 0 -> (
+    let (ok_h, hit_v) := genmap_get m (self + fk_c_major) (u64 name);
+    match ok_h with
+      | false -> (
         let t0 := decl_get_type m rec_;
         let major_idx := fast_whnf_major_idx m rec_;
         let (ok_, t) := major_induct_skip m t0 0 major_idx;
@@ -317,7 +317,7 @@ let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge
         genmap_put m (self + fk_c_major) (u64 name) r;
         r
       )
-      | _ -> ld32 m hit
+      | true -> hit_v
   )
 
 // const u32* ctors = induct->ext + 1 + induct->ext[0];  (fast_whnf.cpp:101, 136)
@@ -1047,7 +1047,7 @@ let {pub} fk_ind_reduce : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, d
       | 0 -> 0
       | _ -> (
         let rec_ := m.fk_decls_p + u64 (di - 1) * decl_sizeof;
-        let hidden := ld64 m (self + fk_hidden_at);
+        let hidden := u64 m.fk_hidden_at_v | (u64 m.fk_hidden_n_v << 32);
         let i := rec_slot rec_;
         match true with
           | _ when (i < vec.len m.fk_rec) ∧ (self = m.fk_rec[i].owner)
@@ -1139,7 +1139,7 @@ let reduce_rec_at : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool ->
     | 0 -> reduce_quot_first m self v
     | _ -> (
       let rec_ := m.fk_decls_p + u64 (di - 1) * decl_sizeof;
-      let hidden := ld64 m (self + fk_hidden_at);
+      let hidden := u64 m.fk_hidden_at_v | (u64 m.fk_hidden_n_v << 32);
       let i := rec_slot rec_;
       match true with
         | _ when (i < vec.len m.fk_rec) ∧ (self = m.fk_rec[i].owner)

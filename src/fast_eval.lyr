@@ -3,7 +3,7 @@ let env.package.base.(
   arena_reset, genmap_clear, hash_bytes, reserve_pages,
 )
 let env.package.base_h.(
-  genmap_find, genmap_put, load64, vec_append, vec_at, vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32,
+  genmap_get, genmap_put, load64, vec_append, vec_at, vec_clear, vec_ctor, vec_data, vec_dtor, vec_get32,
   vec_get64, vec_len, vec_new, vec_push, vec_push32, vec_push64, vec_reserve, vec_resize, vec_set32,
 )
 let env.package.bignum.(bn_from_u64, bn_hash)
@@ -2010,10 +2010,10 @@ let {pub} fk_frame_width : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
           | _ -> 64 - clz64 mm
       )
       | false -> (
-        let w := genmap_find m (self + fk_widths) (u64 row);
-        match w with
-          | 0 -> fk_frame_width_wide m self row
-          | _ -> ld32 m w
+        let (ok_, w) := genmap_get m (self + fk_widths) (u64 row);
+        match ok_ with
+          | false -> fk_frame_width_wide m self row
+          | true -> w
       )
   )
 
@@ -2989,17 +2989,49 @@ let fk_eval_app_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 
       | true -> fk_eval_app_more m self row top cx fn5 xb4 a0 a1 a2 a3 n3
   )
 
-// V FK::eval_app(u32 row, const V* top, u64 cx)  (fast_eval.cpp:948)
-// Zero-stack_alloc register fast paths for n=1, n=2, n=3!
-let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> (
+// Cold v_app head helpers so fk_mk_app_value is not inlined 3x into fk_value_miss_app.
+let fk_eval_app_vapp1 : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self h a0 -> (
+    let save := m.fk_fsp_v;
+    let args := fkf_push1 m a0;
+    let r := fk_mk_app_value m self h args 1;
+    m.fk_fsp_v := save;
+    r
+  )
+
+let fk_eval_app_vapp2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self h a0 a1 -> (
+    let save := m.fk_fsp_v;
+    let args := fkf_push2 m a0 a1;
+    let r := fk_mk_app_value m self h args 2;
+    m.fk_fsp_v := save;
+    r
+  )
+
+let fk_eval_app_vapp3 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self h a0 a1 a2 -> (
+    let save := m.fk_fsp_v;
+    let args := fkf_push3 m a0 a1 a2;
+    let r := fk_mk_app_value m self h args 3;
+    m.fk_fsp_v := save;
+    r
+  )
+
+// value_miss for an application, fused with fk_eval_app body (zero-stack_alloc register fast paths for n=1,2,3).
+let {pub} fk_value_miss_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row top cx slot -> (
+    let before := m.fk_lout_v;
+    (match m.depth < m.most with
+      | true -> (m.depth := m.depth + 1;)
+      | false -> stack_enter_slow m);
+    m.fk_steps_v := m.fk_steps_v + 1;
     let (_, fn1, xb0) := row_get_wab m row;
     let (wxb0, ixb0) := row_get_wa m xb0;
     let a0 := match wxb0 & 15 with
       | 0 -> fkf_get m top ixb0   // T_BVAR
       | _ -> fk_eval_more m self wxb0 xb0 top cx;
     let (w1, fn2, xb1) := row_get_wab m fn1;
-    match decide_bool ((w1 & 15) = t_app) with
+    let v := match decide_bool ((w1 & 15) = t_app) with
       | false -> (
         let h := match w1 & 15 with
           | 0 -> fkf_get m top fn2   // T_BVAR
@@ -3016,13 +3048,7 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
             m.fk_fsp_v := save;
             r
           )
-          | 4 -> (
-            let save := m.fk_fsp_v;
-            let args := fkf_push1 m a0;
-            let r := fk_mk_app_value m self h args 1;
-            m.fk_fsp_v := save;
-            r
-          )
+          | 4 -> fk_eval_app_vapp1 m self h a0
           | _ -> (
             let newest := match h < a0 with | true -> a0 | false -> h;
             let word := v_app | (hw & vf_head) | (u32 1 << (vsub_shift & 31));
@@ -3052,13 +3078,7 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
                 m.fk_fsp_v := save;
                 r
               )
-              | 4 -> (
-                let save := m.fk_fsp_v;
-                let args := fkf_push2 m a0 a1;
-                let r := fk_mk_app_value m self h args 2;
-                m.fk_fsp_v := save;
-                r
-              )
+              | 4 -> fk_eval_app_vapp2 m self h a0 a1
               | _ -> (
                 let n1 := match h < a0 with | true -> a0 | false -> h;
                 let newest := match n1 < a1 with | true -> a1 | false -> n1;
@@ -3089,13 +3109,7 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
                     m.fk_fsp_v := save;
                     r
                   )
-                  | 4 -> (
-                    let save := m.fk_fsp_v;
-                    let args := fkf_push3 m a0 a1 a2;
-                    let r := fk_mk_app_value m self h args 3;
-                    m.fk_fsp_v := save;
-                    r
-                  )
+                  | 4 -> fk_eval_app_vapp3 m self h a0 a1 a2
                   | _ -> (
                     let n1 := match h < a0 with | true -> a0 | false -> h;
                     let n2 := match n1 < a1 with | true -> a1 | false -> n1;
@@ -3106,7 +3120,13 @@ let fk_eval_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, div
               )
               | true -> fk_eval_app_rest m self row top cx fn4 xb3 a0 a1 a2
           )
-      )
+      );
+    m.depth := m.depth - 1;
+    let mk := match decide_bool (m.fk_lout_v = before) with
+      | true -> u32 0
+      | false -> fk_part;
+    fkc_loose_finish_val m slot (v | mk);
+    v
   )
 
 // V FK::value_miss(u32 row, const V* top, u64 cx, slot)  (fast_eval.cpp:996)
@@ -3158,22 +3178,7 @@ let fk_init_u64_zeros : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail
     vec.truncate want xs
   )
 
-// value_miss for an application, nearly all of them (fused with fk_eval_app body).
-let {pub} fk_value_miss_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx slot -> (
-    let before := m.fk_lout_v;
-    (match m.depth < m.most with
-      | true -> (m.depth := m.depth + 1;)
-      | false -> stack_enter_slow m);
-    m.fk_steps_v := m.fk_steps_v + 1;
-    let v := fk_eval_app m self row top cx;
-    m.depth := m.depth - 1;
-    let mk := match decide_bool (m.fk_lout_v = before) with
-      | true -> u32 0
-      | false -> fk_part;
-    fkc_loose_finish_val m slot (v | mk);
-    v
-  )
+// value_miss for an application is fused above with fk_eval_app.
 
 // the while of eval_app_long (fast_eval.cpp:1016): the head row and n
 let fk_eval_app_long_head : mut ram -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
@@ -3559,6 +3564,8 @@ let {pub} fk_start_over : mut ram -> u64 -> () / alloc, state, diverge, fail esc
     st64 m (self + fk_stack_limit) limit;
     st32 m (self + fk_hidden_n) 0;
     st32 m (self + fk_hidden_at) 0;
+    m.fk_hidden_n_v := 0;
+    m.fk_hidden_at_v := 0;
     fk_reset_session m self
   )
 

@@ -968,28 +968,23 @@ let {pub} fk_body_reads0 : mut ram -> u64 -> u32 -> bool :=
   )
 
 // const Decl* FK::find(u32 name)  (fast.h:693)
-let {pub} fk_find : mut ram -> u64 -> u32 -> u64 / fail escape :=
-  | m self name -> (
-    let nnames := ld32 m (gv_g + store_nnames);
-    match name < nnames with
-      | false -> 0
-      | true -> (
-        let di := store_decl_at m gv_g name;
-        let hidden_at := ld32 m (self + fk_hidden_at);
-        let hidden_n := ld32 m (self + fk_hidden_n);
-        match decide_bool (di = none_) with
+let {pub} fk_find : mut ram -> u64 -> u32 -> u64 :=
+  | m _ name -> match true with
+    | _ when (name < m.nnames_v) ∧ (name < vec.len m.don_v) -> (
+      let di := m.don_v[name];
+      match decide_bool (di = none_) with
+        | true -> 0
+        | false -> match (di - m.fk_hidden_at_v) < m.fk_hidden_n_v with
           | true -> 0
-          | false -> match (di - hidden_at) < hidden_n with
-            | true -> 0
-            | false -> (
-              let d := m.fk_decls_p + u64 di * decl_sizeof;
-              let safety := decl_get_safety m d;
-              match decide_bool (safety = safe) with
-                | true -> d
-                | false -> 0
-            )
-      )
-  )
+          | false -> (
+            let d := m.fk_decls_p + u64 di * decl_sizeof;
+            let safety := decl_get_safety m d;
+            match decide_bool (safety = safe) with
+              | true -> d
+              | false -> 0
+          )
+    )
+    | _ -> 0
 
 // const Decl* FK::get(u32 name)  (fast.h:700)
 let {pub} fk_get : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
@@ -1322,6 +1317,16 @@ let fk_had_serves : mut ram -> u32 -> u32 -> bool :=
     | false -> true
     | true -> decide_bool ((had & fk_unchecked) = 0)
 
+// Cold miss path for fk_cached_k_w / fk_cached_far_keyed so cache hits never allocate loose_kept.
+let fk_cached_miss_wait :
+  mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self kind mask top r sub row cx slot -> (
+    let blank : loose_kept := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let k := mut blank;
+    fkc_loose_wait m k mask top r sub;
+    fk_cached_miss_k m self kind row top cx slot k
+  )
+
 // template <Kind K> V FK::cached(u32 row, const V* top, u64 cx), K as a parameter  (fast.h:944)
 let fk_cached_k_w :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
@@ -1331,16 +1336,14 @@ let fk_cached_k_w :
       let r := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
       let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
       let (had, slot) := fkc_loose_lookup m true mask top r sub;
-      let serves := fk_had_serves m kind had;
-      let hit := match had with | 0 -> false | _ -> serves;
+      let hit := match had with
+        | 0 -> false
+        | _ -> match kind with
+          | 2 -> decide_bool ((had & fk_unchecked) = 0)
+          | _ -> true;
       match hit with
         | true -> had & id_mask
-        | false -> (
-          let blank : loose_kept := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-          let k := mut blank;
-          fkc_loose_wait m k mask top r sub;
-          fk_cached_miss_k m self kind row top cx slot k
-        )
+        | false -> fk_cached_miss_wait m self kind mask top r sub row cx slot
     )
     | false -> (
       let mask := fk_near_bits m w;
@@ -1351,16 +1354,14 @@ let fk_cached_k_w :
           let r := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
           let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff));
           let (had, slot) := fkc_loose_lookup m true mask top r sub;
-          let serves := fk_had_serves m kind had;
-          let hit := match had with | 0 -> false | _ -> serves;
+          let hit := match had with
+            | 0 -> false
+            | _ -> match kind with
+              | 2 -> decide_bool ((had & fk_unchecked) = 0)
+              | _ -> true;
           match hit with
             | true -> had & id_mask
-            | false -> (
-              let blank : loose_kept := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-              let k := mut blank;
-              fkc_loose_wait m k mask top r sub;
-              fk_cached_miss_k m self kind row top cx slot k
-            )
+            | false -> fk_cached_miss_wait m self kind mask top r sub row cx slot
         )
     )
 
@@ -1424,12 +1425,7 @@ let fk_cached_far_keyed :
                 fk_count_hit m self;
                 had & id_mask
               )
-              | false -> (
-                let blank : loose_kept := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-                let k := mut blank;
-                fkc_loose_wait m k mask top r sub;
-                fk_cached_miss_k m self kind row top cx slot k
-              )
+              | false -> fk_cached_miss_wait m self kind mask top r sub row cx slot
           )
       )
   )
