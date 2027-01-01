@@ -11,6 +11,7 @@ let env.core.bool.(bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
+let env.core.option.(none, some)
 let env.core.result.(err, ok)
 let env.core.simd.(simd)
 let env.std.(vec)
@@ -307,3 +308,34 @@ let {pub} fkf_restore : mut ram -> (vec u32, u32, u64, u64) -> () / alloc, state
     m.fk_cn_lim := cn;
     m.fk_on_lim := on;
   )
+
+// Native FK::stk helpers (m.fk_stk_v : vec u32)
+let {pub} fks_push : mut ram -> u32 -> () / alloc, state, fail escape :=
+  | m v -> match vec.push v m.fk_stk_v with
+    | ok _ -> ()
+    | err _ -> fail no_memory
+
+let {pub} fks_pop : mut ram -> u32 / state :=
+  | m -> match vec.pop m.fk_stk_v with
+    | some v -> v
+    | none -> 0
+
+let {pub} fks_len : mut ram -> u32 :=
+  | m -> vec.len m.fk_stk_v
+
+let {pub} fks_get : mut ram -> u32 -> u32 :=
+  | m i -> match true with
+    | _ when i < vec.len m.fk_stk_v -> m.fk_stk_v[i]
+    | _ -> 0
+
+let {pub} fks_trunc : mut ram -> u32 -> () / state :=
+  | m n -> vec.truncate n m.fk_stk_v
+
+let {pub} fks_copy_rev_to_frame : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | m fsp base n i -> match i < n with
+    | false -> ()
+    | true -> (
+      let x := fks_get m (base + i);
+      fkf_set m fsp (n - 1 - i) x;
+      fks_copy_rev_to_frame m fsp base n (i + 1)
+    )

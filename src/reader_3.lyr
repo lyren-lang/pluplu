@@ -52,7 +52,7 @@ let env.package.lay_store_h.(
   times_ready_at_first, times_room, times_when_read,
 )
 let env.package.machine.(
-  ctz32, decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
+  ctz32, ctz64, decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
   ld64, ld8, ldb, lit, made, memcpy, memset, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr,
   st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32,
   u64_of_i64, unknown, xfree, xmalloc,
@@ -2044,172 +2044,149 @@ let t_num_short : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
   )
   | _ q -> (q, 0)
 
+let t_eight_digits : u64 -> u32 :=
+  | x -> (
+    let one : u64 := 0x000000FF000000FF;
+    let y := x * 10 + (x >> 8);
+    let low := (y & one) * 0x000F424000000064;
+    let high := ((y >> 16) & one) * 0x0000271000000001;
+    u32 (((low + high) >> 32) & 0xffffffff)
+  )
+
 let t_num : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
-  | t q when (q < 0xfffffffa) ∧ (q + 5 < vec.len t) -> (
-    let d0 := u32 t[q] - 48;
-    match d0 < 10 with
-      | false -> (q, 0)
-      | true -> match d0 with
-        | 0 -> (
-          let d1 := u32 t[q + 1] - 48;
-          match d1 < 10 with
-            | true -> (q, 0)
-            | false -> (q + 1, 0)
-        )
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let raw := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    let x := raw ^ 0x3030303030303030;
+    let no := ((x + 0x7676767676767676) | x) & 0x8080808080808080;
+    let bits := (match no with | 0 -> u32 64 | _ -> ctz64 no) & 0xfffffff8;
+    match bits with
+      | 0 -> (q, 0)
+      | _ -> match x & 0xff with
+        | 0 -> (match bits with
+          | 8 -> (q + 1, 0)
+          | _ -> (q, 0))
         | _ -> (
-          let d1 := u32 t[q + 1] - 48;
-          match d1 < 10 with
-            | false -> (q + 1, d0)
-            | true -> (
-              let v2 := d0 * 10 + d1;
-              let d2 := u32 t[q + 2] - 48;
-              match d2 < 10 with
-                | false -> (q + 2, v2)
-                | true -> (
-                  let v3 := v2 * 10 + d2;
-                  let d3 := u32 t[q + 3] - 48;
-                  match d3 < 10 with
-                    | false -> (q + 3, v3)
-                    | true -> (
-                      let v4 := v3 * 10 + d3;
-                      let d4 := u32 t[q + 4] - 48;
-                      match d4 < 10 with
-                        | false -> (q + 4, v4)
-                        | true -> (
-                          let v5 := v4 * 10 + d4;
-                          let d5 := u32 t[q + 5] - 48;
-                          match d5 < 10 with
-                            | false -> (q + 5, v5)
-                            | true -> t_num_tail t q (q + 6) (v5 * 10 + d5) 6
-                        )
-                    )
-                )
-            )
+          let v := t_eight_digits (x << ((64 - bits) & 63));
+          match bits < 64 with
+            | true -> (q + (bits >> 3), v)
+            | false -> t_num_tail t q (q + 8) v 8
         )
   )
   | t q -> t_num_short t q
 
-// Specialized 2-arg (0 stack spill) literal matchers for hottest NDJSON tokens
+// Specialized 2-arg SIMD literal matchers for hottest NDJSON tokens (1 load + 1-2 u64 XORs).
 let t_is_app_start : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff5) ∧ (q + 10 < vec.len t) -> (
-    match (t[q] ^ 112) | (t[q + 1] ^ 112) | (t[q + 2] ^ 34) | (t[q + 3] ^ 58)
-        | (t[q + 4] ^ 123) | (t[q + 5] ^ 34) | (t[q + 6] ^ 97) | (t[q + 7] ^ 114)
-        | (t[q + 8] ^ 103) | (t[q + 9] ^ 34) | (t[q + 10] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x7261227b3a227070) | ((simd.lane 1 w & 0xffffff) ^ 0x3a2267) with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_fn : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffffa) ∧ (q + 5 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 102) | (t[q + 3] ^ 110)
-        | (t[q + 4] ^ 34) | (t[q + 5] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match (lo & 0xffffffffffff) ^ 0x3a226e66222c with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_ie : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff9) ∧ (q + 6 < vec.len t) -> (
-    match (t[q] ^ 125) | (t[q + 1] ^ 44) | (t[q + 2] ^ 34) | (t[q + 3] ^ 105)
-        | (t[q + 4] ^ 101) | (t[q + 5] ^ 34) | (t[q + 6] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match (lo & 0xffffffffffffff) ^ 0x3a226569222c7d with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_binder_start : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff3) ∧ (q + 12 < vec.len t) -> (
-    match (t[q] ^ 34) | (t[q + 1] ^ 98) | (t[q + 2] ^ 105) | (t[q + 3] ^ 110)
-        | (t[q + 4] ^ 100) | (t[q + 5] ^ 101) | (t[q + 6] ^ 114) | (t[q + 7] ^ 73)
-        | (t[q + 8] ^ 110) | (t[q + 9] ^ 102) | (t[q + 10] ^ 111) | (t[q + 11] ^ 34)
-        | (t[q + 12] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x497265646e696222) | ((simd.lane 1 w & 0xffffffffff) ^ 0x3a226f666e) with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_body : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff9) ∧ (q + 6 < vec.len t) -> (
-    match (t[q] ^ 34) | (t[q + 1] ^ 98) | (t[q + 2] ^ 111) | (t[q + 3] ^ 100)
-        | (t[q + 4] ^ 121) | (t[q + 5] ^ 34) | (t[q + 6] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match (lo & 0xffffffffffffff) ^ 0x3a2279646f6222 with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_name : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff8) ∧ (q + 7 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 110) | (t[q + 3] ^ 97)
-        | (t[q + 4] ^ 109) | (t[q + 5] ^ 101) | (t[q + 6] ^ 34) | (t[q + 7] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match lo ^ 0x3a22656d616e222c with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_type : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff8) ∧ (q + 7 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 116) | (t[q + 3] ^ 121)
-        | (t[q + 4] ^ 112) | (t[q + 5] ^ 101) | (t[q + 6] ^ 34) | (t[q + 7] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match lo ^ 0x3a2265707974222c with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_forall_start : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff7) ∧ (q + 8 < vec.len t) -> (
-    match (t[q] ^ 111) | (t[q + 1] ^ 114) | (t[q + 2] ^ 97) | (t[q + 3] ^ 108)
-        | (t[q + 4] ^ 108) | (t[q + 5] ^ 69) | (t[q + 6] ^ 34) | (t[q + 7] ^ 58)
-        | (t[q + 8] ^ 123) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x3a22456c6c61726f) | ((simd.lane 1 w & 0xff) ^ 0x7b) with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_const_start : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff2) ∧ (q + 13 < vec.len t) -> (
-    match (t[q] ^ 111) | (t[q + 1] ^ 110) | (t[q + 2] ^ 115) | (t[q + 3] ^ 116)
-        | (t[q + 4] ^ 34) | (t[q + 5] ^ 58) | (t[q + 6] ^ 123) | (t[q + 7] ^ 34)
-        | (t[q + 8] ^ 110) | (t[q + 9] ^ 97) | (t[q + 10] ^ 109) | (t[q + 11] ^ 101)
-        | (t[q + 12] ^ 34) | (t[q + 13] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x227b3a2274736e6f) | ((simd.lane 1 w & 0xffffffffffff) ^ 0x3a22656d616e) with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_us : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff9) ∧ (q + 6 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 117) | (t[q + 3] ^ 115)
-        | (t[q + 4] ^ 34) | (t[q + 5] ^ 58) | (t[q + 6] ^ 91) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match (lo & 0xffffffffffffff) ^ 0x5b3a227375222c with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_lam_start : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff8) ∧ (q + 7 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 108) | (t[q + 3] ^ 97)
-        | (t[q + 4] ^ 109) | (t[q + 5] ^ 34) | (t[q + 6] ^ 58) | (t[q + 7] ^ 123) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match lo ^ 0x7b3a226d616c222c with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_str_pre : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff2) ∧ (q + 13 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 115) | (t[q + 3] ^ 116)
-        | (t[q + 4] ^ 114) | (t[q + 5] ^ 34) | (t[q + 6] ^ 58) | (t[q + 7] ^ 123)
-        | (t[q + 8] ^ 34) | (t[q + 9] ^ 112) | (t[q + 10] ^ 114) | (t[q + 11] ^ 101)
-        | (t[q + 12] ^ 34) | (t[q + 13] ^ 58) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x7b3a22727473222c) | ((simd.lane 1 w & 0xffffffffffff) ^ 0x3a2265727022) with
       | 0 -> true
       | _ -> false
   )
   | _ _ -> false
 
 let t_is_str_open : ref (vec u8) -> u32 -> bool :=
-  | t q when (q < 0xfffffff8) ∧ (q + 7 < vec.len t) -> (
-    match (t[q] ^ 44) | (t[q + 1] ^ 34) | (t[q + 2] ^ 115) | (t[q + 3] ^ 116)
-        | (t[q + 4] ^ 114) | (t[q + 5] ^ 34) | (t[q + 6] ^ 58) | (t[q + 7] ^ 34) with
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match lo ^ 0x223a22727473222c with
       | 0 -> true
       | _ -> false
   )

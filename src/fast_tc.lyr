@@ -29,7 +29,7 @@ let env.package.const_vec_h.(vec_at_once)
 let env.package.const_wk_h.(wki_bytearray, wki_count, wki_nat, wki_string)
 let env.package.fast_eval.(
   fast_fail, fk_dom_miss, fk_eval_miss, fk_forget_reads, fk_grow_frame, fk_inst, fk_intern, fk_intern_1, fk_intern_2,
-  fk_lvl, fk_mk_app_fwd, fk_mk_closure, fk_mk_levels, fk_mk_nat_bn, fk_mk_sub, fk_open_frame,
+  fk_lvl, fk_mk_app, fk_mk_app_fwd, fk_mk_closure, fk_mk_levels, fk_mk_nat_bn, fk_mk_sub, fk_open_frame,
   fk_reset_open, fk_reset_session, fk_sub_of, fk_value, fk_words,
 )
 let env.package.fast_h.(
@@ -51,6 +51,7 @@ let env.package.fk_cache.(
 )
 let env.package.fk_frame.(
   fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push1, fkf_set, fkf_bottom,
+  fks_copy_rev_to_frame, fks_len, fks_pop, fks_push, fks_trunc,
 )
 let env.package.fk_map.(
   fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
@@ -1844,7 +1845,7 @@ let fk_type_pi_binders : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> (u32, u3
       | true -> (
         let (ar, s) := fk_check_type_pair m self ba t cx;
         let lv := val_get_u32 m s 6;
-        vec_push32 m (self + fk_stk) lv;
+        fks_push m lv;
         fk_open_local m self ar
       )
       | false -> (
@@ -1854,7 +1855,7 @@ let fk_type_pi_binders : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> (u32, u3
             let ty := fk_typed_true m self ba t cx;
             let s := fk_ensure_sort m self ty;
             let lv := val_get_u32 m s 6;
-            vec_push32 m (self + fk_stk) lv
+            fks_push m lv
           ));
         match reads with
           | true -> (
@@ -1873,11 +1874,11 @@ let fk_type_pi_binders : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> (u32, u3
 // while (stk.n > base) l = L.mk_imax(stk.pop(), l);  (fast_tc.cpp:661)
 let fk_type_pi_imax : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self base l -> (
-    let n := vec_len m (self + fk_stk);
+    let n := fks_len m;
     match base < n with
       | false -> l
       | true -> (
-        let d := vec_pop32 m (self + fk_stk);
+        let d := fks_pop m;
         let l2 := levels_mk_imax m (self + fk_l) d l;
         fk_type_pi_imax m self base l2
       )
@@ -1889,7 +1890,7 @@ let fk_type_pi_push : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, 
     | false -> ()
     | true -> (
       let (_, a, next_r) := row_get_wab m r;
-      vec_push32 m (self + fk_stk) a;
+      fks_push m a;
       fk_type_pi_push m self next_r (k + 1) depth
     )
 
@@ -1899,7 +1900,7 @@ let fk_type_pi_out : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, 
     | 0 -> l
     | _ -> (
       let k2 := k - 1;
-      let d := vec_pop32 m (self + fk_stk);
+      let d := fks_pop m;
       let ty := fk_typed m self d (t0_ + k2) (cx0 + u64 k2 * fk_cell);
       let s := fk_ensure_sort m self ty;
       let lv := val_get_u32 m s 6;
@@ -1913,7 +1914,7 @@ let fk_type_pi_of : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / alloc, 
     stack_enter m;
     let save := m.fk_fsp_v;
     let open0 := fkm_open_len m;
-    let base := vec_len m (self + fk_stk);
+    let base := fks_len m;
     let depth := fast_tc_2_count_binders m t_pi row 0;
     let t0_ := fk_grow_frame m self top cx depth;
     let cx0 := cx;
@@ -2828,7 +2829,7 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
     st64 m (self + fk_st + faststats_probes) (probes + 1);
     let from := m.fk_steps_v;
     let hard0 := m.fk_shard_v;
-    let stk0 := vec_len m (self + fk_stk);
+    let stk0 := fks_len m;
     let open0 := fkm_open_len m;
     let fsp0 := m.fk_fsp_v;
     let eager0 := m.fk_eager_v;
@@ -2852,7 +2853,7 @@ let fk_guess_run : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / al
       | true -> (
         // What was found out on the way stands: every fact is noted when it is
         // complete. Only the work in progress is dropped.
-        st32 m (self + fk_stk + vec_n) stk0;
+        fks_trunc m stk0;
         m.fk_fsp_v := fsp0;
         fk_close_locals m self open0;
         m.fk_eager_v := eager0;
@@ -3162,7 +3163,7 @@ let fk_step_on_budget_run_v : mut ram -> u64 -> u32 -> u32 -> u64 -> bool -> boo
       | true -> (1, fk_step_on_budget_go_v m self v u0 field_ far)
       | false -> (
         let hard0 := m.fk_shard_v;
-        let stk0 := vec_len m (self + fk_stk);
+        let stk0 := fks_len m;
         let open0 := fkm_open_len m;
         let fsp0 := m.fk_fsp_v;
         let eager0 := m.fk_eager_v;
@@ -3174,7 +3175,7 @@ let fk_step_on_budget_run_v : mut ram -> u64 -> u32 -> u32 -> u64 -> bool -> boo
         let res := match with attempt (fk_step_on_budget_go_v m self v u0 field_ far) with
           | ok rv -> (i32 1, rv)
           | err e when e = left here -> (
-            st32 m (self + fk_stk + vec_n) stk0;
+            fks_trunc m stk0;
             m.fk_fsp_v := fsp0;
             fk_close_locals m self open0;
             m.fk_eager_v := eager0;
@@ -4577,25 +4578,32 @@ let fk_try_eta_rec_apply_v : mut ram -> u64 -> u32 -> u32 -> u64 -> i32 / alloc,
       | false -> ());
     let ty := fk_type_of m self s;
     let s_type := fk_whnf m self ty;
-    let base := vec_len m (self + fk_stk);
+    let base := fks_len m;
     let open0 := fkm_open_len m;
     let ok_ := fk_try_eta_rec_open m self n_exps 0 s_type;
     let res := match ok_ with
       | false -> 0 - 1
       | true -> (
-        let d := vec_data m (self + fk_stk);
-        let app := fk_mk_app_fwd m self s (d + u64 base * 4) (u32 (n_exps & 0xffffffff));
+        let cnt := u32 (n_exps & 0xffffffff);
+        let save1 := m.fk_fsp_v;
+        let fsp1 := fkf_alloc m cnt;
+        fks_copy_rev_to_frame m fsp1 base cnt 0;
+        let app := fk_mk_app m self s fsp1 cnt;
+        m.fk_fsp_v := save1;
         let rv := fk_ind_reduce m self app false;
         match rv with
           | 0 -> 0 - 1
           | _ -> (
-            let d2 := vec_data m (self + fk_stk);
-            let tx := fk_mk_app_fwd m self t (d2 + u64 base * 4) (u32 (n_exps & 0xffffffff));
+            let save2 := m.fk_fsp_v;
+            let fsp2 := fkf_alloc m cnt;
+            fks_copy_rev_to_frame m fsp2 base cnt 0;
+            let tx := fk_mk_app m self t fsp2 cnt;
+            m.fk_fsp_v := save2;
             let eq := fk_def_eq m self tx rv;
             match eq with | true -> 1 | false -> 0
           )
       );
-    st32 m (self + fk_stk + vec_n) base;
+    fks_trunc m base;
     fk_close_locals m self open0;
     res
   )
@@ -4611,7 +4619,7 @@ let fk_try_eta_rec_open : mut ram -> u64 -> u64 -> u64 -> u32 -> bool / alloc, s
         | true -> (
           let d := fk_dom m self s_type;
           let x := fk_open_local m self d;
-          vec_push32 m (self + fk_stk) x;
+          fks_push m x;
           let body := fk_inst m self s_type x;
           let next_ := fk_whnf m self body;
           fk_try_eta_rec_open m self n_exps (i + 1) next_
@@ -4735,15 +4743,21 @@ let fk_try_eta_struct_typed :
           | false -> fk_try_eta_struct_fields m self t s induct nparams open0
           | true -> (
             // s is a constructor application, so its type is already a telescope.
-            let base := vec_len m (self + fk_stk);
+            let base := fks_len m;
             fk_try_eta_struct_open m self s_type;
-            let d := vec_data m (self + fk_stk);
-            let n := vec_len m (self + fk_stk);
-            let t2 := fk_mk_app_fwd m self t (d + u64 base * 4) (n - base);
-            let d2 := vec_data m (self + fk_stk);
-            let n2 := vec_len m (self + fk_stk);
-            let s2 := fk_mk_app_fwd m self s (d2 + u64 base * 4) (n2 - base);
-            st32 m (self + fk_stk + vec_n) base;
+            let cnt := fks_len m - base;
+            let save1 := m.fk_fsp_v;
+            let fsp1 := fkf_alloc m cnt;
+            fks_copy_rev_to_frame m fsp1 base cnt 0;
+            let t2 := fk_mk_app m self t fsp1 cnt;
+            m.fk_fsp_v := save1;
+            let cnt2 := fks_len m - base;
+            let save2 := m.fk_fsp_v;
+            let fsp2 := fkf_alloc m cnt2;
+            fks_copy_rev_to_frame m fsp2 base cnt2 0;
+            let s2 := fk_mk_app m self s fsp2 cnt2;
+            m.fk_fsp_v := save2;
+            fks_trunc m base;
             fk_try_eta_struct_fields m self t2 s2 induct nparams open0
           )
       )
@@ -4758,7 +4772,7 @@ let fk_try_eta_struct_open : mut ram -> u64 -> u32 -> () / alloc, state, diverge
       | true -> (
         let d := fk_dom m self s_type;
         let x := fk_open_local m self d;
-        vec_push32 m (self + fk_stk) x;
+        fks_push m x;
         let next_ := fk_inst m self s_type x;
         fk_try_eta_struct_open m self next_
       )
@@ -5247,7 +5261,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     fkm_clear m 3;
     fkm_open_clear m;
     fkm_clear m 4;
-    vec_clear m (self + fk_stk);
+    fks_trunc m 0;
     vec_clear m (self + fk_far_stk);
     m.fk_fsp_v := fkf_bottom;
     m.fk_eager_v := false;

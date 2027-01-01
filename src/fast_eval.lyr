@@ -41,7 +41,7 @@ let env.package.fk_cache.(
 )
 let env.package.fk_frame.(
   fkf_alloc, fkf_collect_to_ram, fkf_collect_to_ram_raw, fkf_copy_cells, fkf_get, fkf_need,
-  fkf_push, fkf_push1, fkf_push2, fkf_push3, fkf_set, fkf_spread_val, fkf_bottom,
+  fkf_push, fkf_push1, fkf_push2, fkf_push3, fkf_set, fkf_spread_val, fkf_bottom, fks_trunc,
 )
 let env.package.fk_map.(fkm_clear, fkm_open_clear)
 let env.package.fk_intern.(
@@ -3702,7 +3702,7 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     fkm_clear m 0;
     genmap_clear m (self + fk_unit_like);
     genmap_clear m (self + fk_c_major);
-    vec_clear m (self + fk_stk);
+    fks_trunc m 0;
     fk_clear_closed_caches m self;
     // The field rows depend on which constructors are there.
     (match m.fk_fr_used with

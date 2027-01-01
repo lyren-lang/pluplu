@@ -48,7 +48,10 @@ let env.package.fast_h.(
   fk_tick, fk_type_of, fk_whnf_core, fk_wk,
 )
 let env.package.fast_tc.(fk_close_locals, fk_def_eq, fk_is_proof, fk_open_local)
-let env.package.fk_frame.(fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push3, fkf_set)
+let env.package.fk_frame.(
+  fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push3, fkf_set,
+  fks_get, fks_len, fks_pop, fks_push, fks_trunc,
+)
 let env.package.fk_map.(fkm_open_len)
 let env.package.fk_val.(
   val_get_u32, val_get_u64, val_get_w_core, val_get_w_done, val_get_w_pass_a, val_get_wa, val_get_wab, val_get_wdab, val_set_u32,
@@ -1305,7 +1308,7 @@ let dropping_second_follow : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc,
           | false -> (f, ph)
           | true -> (
             fk_tick m k;
-            vec_push32 m (k + fk_stk) f;
+            fks_push m f;
             dropping_second_walk m k g
           )
       )
@@ -1314,11 +1317,11 @@ let dropping_second_follow : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc,
 // while (k.stk.n > base) { ... }  (fast_whnf.cpp:351-354)
 let dropping_second_links : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m k base target -> (
-    let n := vec_len m (k + fk_stk);
+    let n := fks_len m;
     match base < n with
       | false -> ()
       | true -> (
-        let link := vec_pop32 m (k + fk_stk);
+        let link := fks_pop m;
         let kept := fk_keep m k link target;
         val_set_u32 m link 3 kept;
         dropping_second_links m k base target
@@ -1328,7 +1331,7 @@ let dropping_second_links : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, d
 // V dropping_second(FK* k, V f)  (fast_whnf.cpp:326)
 let {pub} dropping_second : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m k f -> (
-    let base := vec_len m (k + fk_stk);
+    let base := fks_len m;
     let (f2, target0) := dropping_second_walk m k f;
     let pass := val_get_u32 m f2 3;
     let target := match pass with
@@ -2801,7 +2804,7 @@ let fk_reduce_list_links : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, s
   | m self f alpha v -> (
     fk_tick m self;
     let a2 := fk_arg m self v 2;
-    vec_push32 m (self + fk_stk) a2;
+    fks_push m a2;
     let xs := fk_arg m self v 1;
     let p := fk_whnf_core m self xs false;
     let linked := fk_reduce_list_link m self f alpha p;
@@ -2830,11 +2833,11 @@ let fk_reduce_list_links : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, s
 let fk_reduce_list_build :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f alpha i xs -> (
-    let n := vec_len m (self + fk_stk);
+    let n := fks_len m;
     match i < n with
       | false -> xs
       | true -> (
-        let h := vec_get32 m (self + fk_stk) i;
+        let h := fks_get m i;
         let xs_ := fk_reduce_list_cons m self f alpha h xs;
         fk_reduce_list_build m self f alpha (i + 1) xs_
       )
@@ -2844,11 +2847,11 @@ let fk_reduce_list_build :
 let fk_reduce_list_push :
   mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f alpha base_ tail_ -> (
-    let n := vec_len m (self + fk_stk);
+    let n := fks_len m;
     match base_ < n with
       | false -> tail_
       | true -> (
-        let x := vec_pop32 m (self + fk_stk);
+        let x := fks_pop m;
         let save := m.fk_fsp_v;
         let args := fkf_push3 m x tail_ alpha;
         let r := fk_mk_app m self f args 3;
@@ -2863,7 +2866,7 @@ let fk_reduce_list_concat :
   | m self v f alpha out_ -> (
     // Each push onto an array hides another concat behind a projection.
     // Keep the elements last first, with one unfolding to see each link.
-    let base_ := vec_len m (self + fk_stk);
+    let base_ := fks_len m;
     let xs0 := fk_reduce_list_links m self f alpha v;
     let xs := fk_whnf m self xs0;
     let nil_name := m.wk_v[21];
@@ -2872,7 +2875,7 @@ let fk_reduce_list_concat :
       | true -> (
         // All the way from nil: build each cons just once.
         let r := fk_reduce_list_build m self f alpha base_ xs;
-        st32 m (self + fk_stk + vec_n) base_;
+        fks_trunc m base_;
         st32 m out_ r;
         true
       )
@@ -2890,7 +2893,7 @@ let fk_reduce_list_concat :
             true
           )
           | false -> (
-            st32 m (self + fk_stk + vec_n) base_;
+            fks_trunc m base_;
             false
           )
       )

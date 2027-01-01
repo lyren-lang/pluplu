@@ -194,6 +194,7 @@ let {pub} ram := (
   nnames_v : u32,       // native mirror of G.nnames
   fk_hidden_at_v : u32, // native mirror of FK::hidden_at
   fk_hidden_n_v : u32,  // native mirror of FK::hidden_n
+  fk_stk_v : vec u32,   // native FK::stk
 )
 
 // The low addresses hold the variables that are global in C++, each at an
@@ -434,6 +435,7 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       nnames_v := 0,
       fk_hidden_at_v := 0,
       fk_hidden_n_v := 0,
+      fk_stk_v := vec.empty (),
     ));
     (match has_room w_room m.w with
       | true -> ()
@@ -1854,23 +1856,26 @@ let {pub} file_ld8 : mut ram -> u64 -> u8 :=
       | _ -> 0
   )
 
-let {pub} file_ld64u : mut ram -> u64 -> u64 :=
-  | m off -> (
-    let i := u32 (off & 0xffffffff);
-    match true with
-      | _ when (off < 0xfffffff8) ∧ (i + 7 < vec.len m.t) -> (
-        let b0 := u64 m.t[i];
-        let b1 := u64 m.t[i + 1];
-        let b2 := u64 m.t[i + 2];
-        let b3 := u64 m.t[i + 3];
-        let b4 := u64 m.t[i + 4];
-        let b5 := u64 m.t[i + 5];
-        let b6 := u64 m.t[i + 6];
-        let b7 := u64 m.t[i + 7];
-        b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56)
-      )
-      | _ -> 0
+let file_ld64u_vec : ref (vec u8) -> u32 -> u64 :=
+  | t i when (i < 0xfffffff0) ∧ (i + 16 ≤ vec.len t) ->
+    simd.lane 0 (simd.lanes u64 (simd.load t[i..i + 16]))
+  | t i when (i < 0xfffffff8) ∧ (i + 7 < vec.len t) -> (
+    let b0 := u64 t[i];
+    let b1 := u64 t[i + 1];
+    let b2 := u64 t[i + 2];
+    let b3 := u64 t[i + 3];
+    let b4 := u64 t[i + 4];
+    let b5 := u64 t[i + 5];
+    let b6 := u64 t[i + 6];
+    let b7 := u64 t[i + 7];
+    b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56)
   )
+  | _ _ -> 0
+
+let {pub} file_ld64u : mut ram -> u64 -> u64 :=
+  | m off -> match off < 0xfffffff8 with
+    | true -> file_ld64u_vec m.t (u32 (off & 0xffffffff))
+    | false -> 0
 
 let file_memchr_tail : ref (vec u8) -> u32 -> u8 -> u32 -> u64 / diverge :=
   | t i c end_ when (i < end_) ∧ (i < vec.len t) -> (
