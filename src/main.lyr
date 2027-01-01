@@ -182,7 +182,7 @@ let tell_times_counts : mut ram -> bool -> u64 -> u64 -> u64 -> () / alloc, stat
   )
 
 // b.field - a.field
-let tell_times_diff : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let tell_times_diff : mut ram -> u64 -> u64 -> u64 -> u64 / fail escape :=
   | m a b off -> (
     let x := ld64 m (b + off);
     let y := ld64 m (a + off);
@@ -412,7 +412,7 @@ let main_strtol : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   )
 
 // !strcmp(a, text)
-let main_is : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+let main_is : mut ram -> u64 -> u64 -> bool / diverge, fail escape :=
   | m a text -> (
     let c := strcmp m a text;
     match c with
@@ -688,7 +688,7 @@ let main_run : mut ram -> u64 -> f64 -> i32 / clock, fs.read, alloc, state, dive
   )
 
 // check = !show && !print_closure && !print_pins && !digest && !read_only  (main.cpp:126)
-let main_checks : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+let main_checks : mut ram -> u64 -> bool / fail escape :=
   | m l -> (
     let show := ld64 m (l + main_show);
     let print_closure := ld64 m (l + main_print_closure);

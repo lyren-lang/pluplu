@@ -121,7 +121,7 @@ let {pub} workerstate_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail 
   )
 
 // u64 cpu_ns()  (check.cpp:77)
-let {pub} cpu_ns : mut ram -> u64 / alloc, state, diverge, fail escape :=
+let {pub} cpu_ns : mut ram -> u64 :=
   | _ -> 0   // clock_gettime(CLOCK_THREAD_CPUTIME_ID): no per-thread CPU clock in the host API
 
 // the body of the `if` in the loop of note_why (check.cpp:86-88)
@@ -174,14 +174,14 @@ let {pub} note_why : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, s
   | m tab n why k ns -> note_why_from m tab n why k ns 0
 
 // &G.tasks[t]
-let g_task : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let g_task : mut ram -> u32 -> u64 / fail escape :=
   | m t -> (
     let tasks := ld64 m (gv_g + store_tasks);
     tasks + u64 t * task_sizeof
   )
 
 // &G.decls[i]
-let g_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let g_decl : mut ram -> u32 -> u64 / fail escape :=
   | m i -> (
     let decls := ld64 m (gv_g + store_decls);
     decls + u64 i * decl_sizeof

@@ -75,7 +75,7 @@ let env.core.text.(str, string)
 let env.std.(vec)
 
 // const Decl* safe_decl(u32 name)  (prelude.cpp:12)
-let {pub} prelude_safe_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} prelude_safe_decl : mut ram -> u32 -> u64 / fail escape :=
   | m name -> match name with
     | 0xffffffff -> 0
     | _ -> (
@@ -155,7 +155,7 @@ let {pub} level_value : mut ram -> u32 -> u64 -> i32 -> bool / alloc, state, div
   )
 
 // bool level_is_param(u32 l, u32 p)  (prelude.cpp:51)
-let {pub} level_is_param : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} level_is_param : mut ram -> u32 -> u32 -> bool / fail escape :=
   | m l p -> (
     let nl := ld32 m (gv_g + store_nlevels);
     match l < nl with
@@ -641,7 +641,7 @@ let {pub} oflist_shape : mut ram -> bool / alloc, state, diverge, fail escape :=
       )
   )
 
-let prelude_single_ctor_check : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let prelude_single_ctor_check : mut ram -> u64 -> u32 -> u32 -> u64 / fail escape :=
   | m c name fields -> (
     let ck := ld8 m (c + decl_kind);
     let cn := ld32 m (c + decl_n1);

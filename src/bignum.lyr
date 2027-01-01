@@ -18,20 +18,9 @@ let env.core.num.(i32, u8, u32, u64, u128)
 let env.core.option.(none, some)
 let env.core.simd.(simd)
 let env.core.text.(str, string)
-let env.std.(vec)
+let env.std.(num.u64, vec)
 let env.std.cpu
 let env.std.cpu.(avx2, has)
-
-// Fast 4-instruction De Bruijn CTZ for nonzero power-of-2 u64 (static .rodata table, offset 37)
-let ctz_debruijn_str : str := "%&U'^VA(b_WOKB6)c\\`IZXP;RLFC=71*dT]@aNJ5[HY:QE<0S?M4G9D/>38.2-,+"
-
-let ctz_pow2 : ref (slice u8) -> u64 -> u32 :=
-  | tbl x -> (
-    let idx := u32 (((x * 0x03f79d71b4cb0a89) >> 58) & 63);
-    match true with
-      | _ when idx < slice.len tbl -> u32 (tbl[idx] - 37)
-      | _ -> 0
-  )
 
 // Near-word header helpers for BN (bn_n at +0, bn_nz at +4 -> single u64 at +0)
 let bn_ld_hdr : mut ram -> u64 -> u64 / fail escape :=
@@ -324,7 +313,7 @@ let bn_pages2 : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, state, 
   )
 
 // Far-page fallback for (a) of length n: returns (ai, cnt)
-let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / fail escape :=
   | m a n -> (
     let aoff := a - 64;
     let avp := u32 ((aoff >> 16) & 0xffffffff);
@@ -340,7 +329,7 @@ let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge,
   )
 
 // Resolve one page chunk (or full contiguous near span) for (a) of length n
-let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fail escape :=
+let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / fail escape :=
   | m a n -> (
     let wlen := u64 (vec.len m.w);
     let ai := ((a - 64) >> 3) + 8192;
@@ -1179,15 +1168,15 @@ let mul_shifts_idx_fallback :
 
 // Specialized register-resident mul_shifts for bn == 2 (zero reads of b inside loop).
 let mul_shifts_idx_bn2 :
-  mut (slice u64) -> ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> bool / state, diverge :=
-  | w tbl idx_i idx_end r_p a_p b0 b1 width end_ when (idx_i < idx_end) ∧ (idx_i < slice.len w) -> (
+  mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> bool / state, diverge :=
+  | w idx_i idx_end r_p a_p b0 b1 width end_ when (idx_i < idx_end) ∧ (idx_i < slice.len w) -> (
     let i := w[idx_i];
     let i32 := u32 (i & 0xffffffff);
     let apos := a_p + i32;
     let ai_val := match true with | _ when apos < slice.len w -> w[apos] | _ -> u64 0;
     match ai_val & (ai_val - 1) with
       | 0 -> (
-        let s := ctz_pow2 tbl ai_val;
+        let s := u64.trailing_zeros ai_val;
         let bit := (i << 6) + u64 s;
         match bit < end_ with
           | true -> false
@@ -1207,24 +1196,24 @@ let mul_shifts_idx_bn2 :
                   )
               )
               | _ -> ());
-            mul_shifts_idx_bn2 w tbl (idx_i + 1) idx_end r_p a_p b0 b1 width (bit + width)
+            mul_shifts_idx_bn2 w (idx_i + 1) idx_end r_p a_p b0 b1 width (bit + width)
           )
       )
       | _ -> false
   )
-  | _ _ _ _ _ _ _ _ _ _ -> true
+  | _ _ _ _ _ _ _ _ _ -> true
 
 // Single-span near-word sparse-indexed mul_shifts (scalar carry loop for bn < 16, AVX2 for bn >= 16).
 let mul_shifts_idx_near_avx2 :
-  has avx2 -> mut (slice u64) -> ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / state, diverge :=
-  | avx w tbl idx_i idx_end r_p a_p b_p bn32 width end_ when (idx_i < idx_end) ∧ (idx_i < slice.len w) -> (
+  has avx2 -> mut (slice u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / state, diverge :=
+  | avx w idx_i idx_end r_p a_p b_p bn32 width end_ when (idx_i < idx_end) ∧ (idx_i < slice.len w) -> (
     let i := w[idx_i];
     let i32 := u32 (i & 0xffffffff);
     let apos := a_p + i32;
     let ai_val := match true with | _ when apos < slice.len w -> w[apos] | _ -> u64 0;
     match ai_val & (ai_val - 1) with
       | 0 -> (
-        let s := ctz_pow2 tbl ai_val;
+        let s := u64.trailing_zeros ai_val;
         let bit := (i << 6) + u64 s;
         match bit < end_ with
           | true -> false
@@ -1242,23 +1231,22 @@ let mul_shifts_idx_near_avx2 :
                     match true with | _ when rtop < slice.len w -> (w[rtop] := top;) | _ -> ()
                   )
               ));
-            mul_shifts_idx_near_avx2 avx w tbl (idx_i + 1) idx_end r_p a_p b_p bn32 width (bit + width)
+            mul_shifts_idx_near_avx2 avx w (idx_i + 1) idx_end r_p a_p b_p bn32 width (bit + width)
           )
       )
       | _ -> false
   )
-  | _ _ _ _ _ _ _ _ _ _ _ -> true
+  | _ _ _ _ _ _ _ _ _ _ -> true
 
 let mul_shifts_idx_near :
   has avx2 -> mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> bool / state, diverge :=
   | avx w idx_i idx_end r_p a_p b_p bn32 width -> (
     let len := vec.len w;
     let s := mut w[0..len];
-    let tbl := str.bytes ctz_debruijn_str;
     match bn32 with
       | 2 when (b_p < 0xfffffff0) ∧ (b_p + 1 < slice.len s) ->
-        mul_shifts_idx_bn2 s tbl idx_i idx_end r_p a_p s[b_p] s[b_p + 1] width 0
-      | _ -> mul_shifts_idx_near_avx2 avx s tbl idx_i idx_end r_p a_p b_p bn32 width 0
+        mul_shifts_idx_bn2 s idx_i idx_end r_p a_p s[b_p] s[b_p + 1] width 0
+      | _ -> mul_shifts_idx_near_avx2 avx s idx_i idx_end r_p a_p b_p bn32 width 0
   )
 
 // bool mul_shifts(u64* r, const u64* a, size_t an, const u64* b, size_t bn, u32 nz)  (bignum.cpp:170)
@@ -2061,7 +2049,7 @@ let {pub} bn_cmp : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail es
   )
 
 // u64 bn_bits(const BN* a)  (bignum.cpp:516)
-let {pub} bn_bits : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} bn_bits : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
     let n := ld32 m (a + bn_n);
     match n with
@@ -2073,7 +2061,7 @@ let {pub} bn_bits : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :
   )
 
 // u64 bn_hash(const BN* a)  (bignum.cpp:521)
-let {pub} bn_hash : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} bn_hash : mut ram -> u64 -> u64 / diverge, fail escape :=
   | m a -> (
     let n := ld32 m (a + bn_n);
     hash_bytes m (a + bn_d) (u64 n * 8) 0x6e61745f6c6974

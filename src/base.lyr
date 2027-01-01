@@ -36,7 +36,7 @@ let env.core.num.(f64, i32, i64, u8, u32, u64, u128)
 // C++ keeps the address below which the stack may not go. The port counts
 // calls (machine.stack_enter), so the bytes become a number of calls: one for
 // each 256 bytes, which is a guess at the frame of a function that checks.
-let {pub} set_stack_limit : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+let {pub} set_stack_limit : mut ram -> u64 -> () / state :=
   | m stack_size -> (
     match stack_size ≤ 524288 with
       | true -> (m.most := 0xFFFFFFFF;)
@@ -329,7 +329,7 @@ let {pub} give_back_pages : mut ram -> u64 -> u64 -> i32 -> () :=
   | _ _ _ _ -> ()
 
 // double now_seconds()  (base.cpp:339)
-let {pub} now_seconds : mut ram -> f64 / clock, alloc, state, diverge, fail escape :=
+let {pub} now_seconds : mut ram -> f64 / clock, fail escape :=
   | _ -> (
     let ns := now ();
     let sec := div64 ns 1000000000;
@@ -361,7 +361,7 @@ let clock_rate_loop : u64 -> u32 -> u64 / diverge :=
   | x _ -> x
 
 // double clock_rate()  (base.cpp:353)
-let {pub} clock_rate : mut ram -> f64 / clock, alloc, state, diverge, fail escape :=
+let {pub} clock_rate : mut ram -> f64 / clock, diverge, fail escape :=
   | m -> (
     let t0 := now_seconds m;
     let x := clock_rate_loop 1 0;

@@ -214,7 +214,7 @@ let exportrec_row_child : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, di
   )
 
 // if (x.a >= G.nnames) decline(..)
-let exportrec_name_known : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+let exportrec_name_known : mut ram -> u32 -> bool / fail escape :=
   | m name -> (
     let nnames := ld32 m (gv_g + store_nnames);
     name < nnames
@@ -696,7 +696,7 @@ let supply_place : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, div
   )
 
 // t.ntypes + t.nctors + t.nrecs
-let supply_block_size : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let supply_block_size : mut ram -> u64 -> u32 / fail escape :=
   | m t -> (
     let ntypes := ld32 m (t + task_ntypes);
     let nctors := ld32 m (t + task_nctors);

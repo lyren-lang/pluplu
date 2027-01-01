@@ -465,7 +465,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
         let lo := top - 4;
         let m0 := u32 (mask & 15) << 2;
         match true with
-          | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 ≤ 60) -> (
+          | _ when (4 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 4) ∧ (m0 ≤ 60) -> (
             let w := ref fr[lo..lo + 4];
             let none := simd.load mask_tbl[0..4];
             (
@@ -483,7 +483,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
           let m0 := u32 (mask & 15) << 2;
           let m1 := u32 ((mask >> 4) & 15) << 2;
           match true with
-            | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
+            | _ when (8 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 8) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
               let w := ref fr[lo..lo + 8];
               let none := simd.load mask_tbl[0..4];
               (
@@ -501,7 +501,7 @@ let loose_key_of : ref (vec u32) -> u32 -> u64 -> u32 -> u32 -> loose_key / stat
           let m1 := u32 ((mask >> 4) & 15) << 2;
           let m2 := u32 ((mask >> 8) & 15) << 2;
           match true with
-            | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr)
+            | _ when (mask < 4096) ∧ (12 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 12)
                 ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) ∧ (m2 ≤ 60) -> (
               let w := ref fr[lo..lo + 12];
               (
@@ -523,7 +523,7 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
       let lo := top - 4;
       let m0 := u32 (mask & 15) << 2;
       match true with
-        | _ when (lo < 0xfffffffc) ∧ (lo + 4 ≤ vec.len fr) ∧ (m0 ≤ 60) -> (
+        | _ when (4 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 4) ∧ (m0 ≤ 60) -> (
           let w := ref fr[lo..lo + 4];
           let none := simd.load mask_tbl[0..4];
           let c := simd.load w[0..4] & simd.load mask_tbl[m0..m0 + 4];
@@ -540,7 +540,7 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
         let m0 := u32 (mask & 15) << 2;
         let m1 := u32 ((mask >> 4) & 15) << 2;
         match true with
-          | _ when (lo < 0xfffffff8) ∧ (lo + 8 ≤ vec.len fr) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
+          | _ when (8 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 8) ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) -> (
             let w := ref fr[lo..lo + 8];
             let none := simd.load mask_tbl[0..4];
             let b := simd.load w[0..4] & simd.load mask_tbl[m1..m1 + 4];
@@ -558,7 +558,7 @@ let loose_key_hash_of : ref (vec u32) -> u32 -> u64 -> u64 -> (loose_key, cells4
         let m1 := u32 ((mask >> 4) & 15) << 2;
         let m2 := u32 ((mask >> 8) & 15) << 2;
         match true with
-          | _ when (mask < 4096) ∧ (lo < 0xfffffff0) ∧ (lo + 12 ≤ vec.len fr)
+          | _ when (mask < 4096) ∧ (12 ≤ vec.len fr) ∧ (lo ≤ vec.len fr - 12)
               ∧ (m0 ≤ 60) ∧ (m1 ≤ 60) ∧ (m2 ≤ 60) -> (
             let w := ref fr[lo..lo + 12];
             let a := simd.load w[0..4] & simd.load mask_tbl[m2..m2 + 4];

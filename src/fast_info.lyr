@@ -55,7 +55,7 @@ let {pub} fast_info_strip : mut ram -> u32 -> u32 / diverge :=
   )
 
 // const Decl* safe_decl(u32 name)  (fast_info.cpp:35)
-let {pub} fast_info_safe_decl : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} fast_info_safe_decl : mut ram -> u32 -> u64 / fail escape :=
   | m name -> (
     let nnames := ld32 m (gv_g + store_nnames);
     let di := match name < nnames with
@@ -323,7 +323,7 @@ let {pub} type_class : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fai
 
 // May the row read variable i? "Yes" unless its word shows that it does not.
 // bool may_read(u32 row, u32 i)  (fast_info.cpp:126)
-let {pub} may_read : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} may_read : mut ram -> u32 -> u32 -> bool :=
   | m row i -> (
     let w := row_get_w m row;
     let sup := node_sup m w;
@@ -517,7 +517,7 @@ let {pub} info_table : mut ram -> u64 / alloc, state, diverge, fail escape :=
   )
 
 // d - G.decls (Decl is 64 bytes)
-let fast_info_decl_index : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let fast_info_decl_index : mut ram -> u64 -> u64 / fail escape :=
   | m d -> (
     let decls := ld64 m (gv_g + store_decls);
     (d - decls) >> 6

@@ -808,7 +808,7 @@ let may_be_native_ops : mut ram -> u64 -> () / alloc, state, diverge, fail escap
   )
 
 // bool may_be_native(u32 name)  (fast_eval.cpp:285)
-let {pub} may_be_native : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} may_be_native : mut ram -> u32 -> bool / fail escape :=
   | m name -> (
     let n0 := ld32 m (gv_wk + wellknown_nat_add);
     let n1 := ld32 m (gv_wk + wellknown_nat_sub);
@@ -835,7 +835,7 @@ let {pub} may_be_native : mut ram -> u32 -> bool / alloc, state, diverge, fail e
   )
 
 // the three tests after the loop  (fast_eval.cpp:300-303)
-let native_op_other : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let native_op_other : mut ram -> u32 -> u32 / fail escape :=
   | m name -> (
     let succ := ld32 m (gv_wk + wellknown_nat_succ);
     match decide_bool (name = succ) with
@@ -939,7 +939,7 @@ let fk_mk_const_miss_fetch : mut ram -> u32 -> () / alloc, state, diverge, fail 
   )
 
 // u32 f = 0; if (LIKELY(d != nullptr)) ...  (fast_eval.cpp:349-354)
-let fk_mk_const_miss_flags : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_mk_const_miss_flags : mut ram -> u64 -> u64 -> u32 -> u32 / fail escape :=
   | _ _ 0 _ -> 0
   | m self d list -> (
     let kind := ld8 m (d + decl_kind);
@@ -1532,7 +1532,7 @@ let fk_mk_lit_from : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, 
   )
 
 // o == s || (o->len == s->len && memcmp(o->s, s->s, s->len) == 0)  (fast_eval.cpp:490)
-let fk_mk_lit_same : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
+let fk_mk_lit_same : mut ram -> u64 -> u64 -> bool / diverge, fail escape :=
   | m o s -> match decide_bool (o = s) with
     | true -> true
     | false -> (
@@ -1992,7 +1992,7 @@ let {pub} fk_frame_width : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
   )
 
 // u32 wide_place(u32 row, u32 mask)  (fast_eval.cpp:667)
-let {pub} wide_place : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let {pub} wide_place : mut ram -> u32 -> u32 -> u32 / fail escape :=
   | m row mask -> (
     let one := row_at m 1;
     let r := div32 row one;
@@ -3514,7 +3514,7 @@ let {pub} fk_full_caches : mut ram -> u64 -> () / alloc, state, diverge, fail es
   )
 
 // bits lambda (fast_eval.cpp:1214)
-let fk_set_places_bits : mut ram -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let fk_set_places_bits : mut ram -> u32 -> u64 -> u32 / fail escape :=
   | m most addr -> (
     let all_ := ld32 m addr;
     match all_ < most with

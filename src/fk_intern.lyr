@@ -67,7 +67,7 @@ let {pub} fk_hash_key : vkey -> u32 :=
 
 // ---- Tier.tab operations
 
-let reserve_u32 : u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+let reserve_u32 : u32 -> mut (vec u32) -> () / alloc, state, fail escape :=
   | n xs -> match reserve n xs with
     | ok _ -> ()
     | err _ -> fail no_memory
@@ -139,7 +139,7 @@ let line_lead : u32 := 8
 let line_base : u32 -> u32 :=
   | line -> (line << 4) + line_lead
 
-let {pub} fk_nl_reset : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} fk_nl_reset : mut ram -> () / alloc, state, fail escape :=
   | m -> (
     vec.truncate 0 m.fk_nl_c;
     vec.truncate 0 m.fk_bk_c;

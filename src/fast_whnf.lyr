@@ -88,7 +88,7 @@ let env.package.store_h.(node_tag, row_get_a, row_get_b, row_get_c, row_get_w, r
 let env.package.vec_h.(vec_count)
 
 // u64 nat_size_in_bytes(const BN* b)  (fast_whnf.cpp:8)
-let {pub} fast_whnf_nat_size_in_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} fast_whnf_nat_size_in_bytes : mut ram -> u64 -> u64 / fail escape :=
   | m b -> (
     let n := ld32 m (b + bn_n);
     let c := match n with
@@ -160,7 +160,7 @@ let string_lit_to_ctor_start : mut ram -> u64 -> u32 -> u32 / alloc, state, dive
     )
 
 // byte k of p, as a u32
-let string_lit_to_ctor_byte : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let string_lit_to_ctor_byte : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m p k -> (
     let b := ld8 m (p + u64 k);
     u32 b
@@ -272,7 +272,7 @@ let major_induct_head : mut ram -> u32 -> u32 / diverge :=
   )
 
 // u64 major_idx = (u64)rec->n1 + rec->n3 + rec->n4 + rec->n2;  (fast_whnf.cpp:77, 201)
-let fast_whnf_major_idx : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let fast_whnf_major_idx : mut ram -> u64 -> u64 / fail escape :=
   | m rec_ -> (
     let n1 := ld32 m (rec_ + decl_n1);
     let n3 := ld32 m (rec_ + decl_n3);
@@ -317,7 +317,7 @@ let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge
   )
 
 // const u32* ctors = induct->ext + 1 + induct->ext[0];  (fast_whnf.cpp:101, 136)
-let fast_whnf_ctors : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let fast_whnf_ctors : mut ram -> u64 -> u64 / fail escape :=
   | m induct -> (
     let ext := ld64 m (induct + decl_ext);
     let n := ld32 m ext;
@@ -2598,7 +2598,7 @@ let fk_reduce_list_head_is : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state
   )
 
 // nargs(list) == k && is_const(head(list), name) && lvls(head(list))[0] == 1
-let fk_reduce_list_shaped : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_reduce_list_shaped : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / fail escape :=
   | m self list_ k name -> (
     let (lw, hd) := val_get_wa m list_;
     match decide_bool (((lw & 15) = v_app) ∧ ((lw >> (vsub_shift & 31)) = k)) with
@@ -2976,7 +2976,7 @@ let fk_reduce_list_elem_test : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, stat
   )
 
 // nargs(v) == 4 && lvls(f)[0] == 1 && find(name) && find(P.beq)  (fast_whnf.cpp:795)
-let fk_reduce_list_elem_ok : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_reduce_list_elem_ok : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / fail escape :=
   | m self na f name -> match na with
     | 4 -> (
       let ls := fk_lvls m self f;
@@ -2988,7 +2988,7 @@ let fk_reduce_list_elem_ok : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc
     | _ -> false
 
 // !find(name) || !find(P.beq), turned around
-let fk_reduce_list_elem_known : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_reduce_list_elem_known : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self name -> (
     let d := fk_find m self name;
     match d with
@@ -3050,7 +3050,7 @@ let fk_reduce_list_elem_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> boo
 
 // !P.list_op(name) || nargs(v) != P.list_arity(name) || lvls(f)[0] != 1, turned around
 // (fast_whnf.cpp:815)
-let fk_reduce_list_is_op : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_reduce_list_is_op : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / fail escape :=
   | m self na f name -> (
     let is_op := prelude_list_op m gv_p name;
     match is_op with
@@ -3086,7 +3086,7 @@ let fk_reduce_list_which : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, s
       )
   )
 
-let fk_reduce_list_which_op : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_reduce_list_which_op : mut ram -> u32 -> u32 / fail escape :=
   | m name -> (
     let length_ := ld32 m (gv_p + prelude_list_length);
     let concat_ := ld32 m (gv_p + prelude_list_concat);

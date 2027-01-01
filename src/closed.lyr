@@ -68,7 +68,7 @@ let env.core.result.(err, ok)
 let env.std.(slice, vec)
 
 // void stop()  (closed.cpp:14)
-let {pub} stop : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} stop : mut ram -> () / fail escape :=
   | _ -> fail unknown
 
 // Compact native machine state:
@@ -850,7 +850,7 @@ let cm_note : mut ram -> mut cmach -> () / state, fail escape :=
       | true -> (cm.flags := cm.flags | 4;)
   )
 
-let cm_numeral_big : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let cm_numeral_big : mut ram -> mut cmach -> u64 -> u64 / alloc, state, fail escape :=
   | m cm v -> (
     let bytes := bn_bytes m v;
     (match u64 machine_max_bytes < bytes with | true -> stop m | false -> ());
@@ -861,7 +861,7 @@ let cm_numeral_big : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge,
     cell_of big i 0
   )
 
-let cm_numeral_bn : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let cm_numeral_bn : mut ram -> mut cmach -> u64 -> u64 / alloc, state, fail escape :=
   | m cm v -> (
     cm_note m cm;
     let n := ld32 m (v + bn_n);
@@ -1225,7 +1225,7 @@ let cm_constant_ctor : mut cmach -> u32 -> u32 -> u32 -> u32 -> u64 / alloc, sta
 
 // The slot of cm.decls that holds the declaration of name (8 u64s per slot).
 // +0 = name | (((kind + 1) | (computed << 8)) << 32)  (high 32 != 0 iff occupied)
-let cm_decl : mut ram -> mut cmach -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let cm_decl : mut ram -> mut cmach -> u32 -> u32 / state, diverge, fail escape :=
   | m cm name -> (
     let i := (name & 255) << 3;
     match true with
@@ -1246,7 +1246,7 @@ let cm_computed : mut cmach -> u32 -> u32 -> u32 / diverge :=
       | known when (name = known) ∧ ((i < 2) ∨ (i = 6) ∨ (i = 7) ∨ (8 < i)) -> i + 1
       | _ -> cm_computed cm name (i + 1)
 
-let cm_decl_fill : mut ram -> mut cmach -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let cm_decl_fill : mut ram -> mut cmach -> u32 -> u32 -> u32 / state, diverge, fail escape :=
   | m cm name i -> (
     let d := fk_find m cm.k name;
     (match d with | 0 -> fail unknown | _ -> ());
@@ -2129,7 +2129,7 @@ let cm_force : mut ram -> mut cmach -> u32 -> u64 / alloc, state, diverge, fail 
 
 // ---- Top-level FK::closed_bool
 
-let fk_closed_bool_value : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_closed_bool_value : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self v -> (
     let tg := fk_tag m self v;
     match decide_bool (tg = v_app) with
@@ -2153,7 +2153,7 @@ let fk_closed_bool_value : mut ram -> u64 -> u32 -> bool / alloc, state, diverge
           )
   )
 
-let fk_closed_bool_expected : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
+let fk_closed_bool_expected : mut ram -> u64 -> u32 -> bool / fail escape :=
   | m self expected -> (
     let d := fk_find m self expected;
     match d with

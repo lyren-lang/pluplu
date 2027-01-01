@@ -97,7 +97,7 @@ let {pub} failure_text : escape -> str :=
   | _ -> "left"
 
 // CHECK failed, or the port went wrong: "internal error: <text>", status 134
-let {pub} bug : mut ram -> ref string -> escape / alloc, state, diverge, fail escape :=
+let {pub} bug : mut ram -> ref string -> escape / alloc, state, fail escape :=
   | m text -> (
     say m "internal error: ";
     say m text;
@@ -318,7 +318,7 @@ let {pub} far_release : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
 // a vec that grows copies all that it holds. It is 64 MiB, more than any Arena case uses.
 let w_room : u32 := 8388608
 
-let has_room : u32 -> mut (vec u64) -> bool / alloc, state, diverge :=
+let has_room : u32 -> mut (vec u64) -> bool / alloc, state :=
   | n xs -> match reserve n xs with
     | ok _ -> true
     | err _ -> false
@@ -1178,7 +1178,7 @@ let unmap : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   )
   | _ vp -> fail (bug_at 3 (u64 vp))
 
-let wipe : mut ram -> u32 -> u32 -> () / state, diverge, fail escape :=
+let wipe : mut ram -> u32 -> u32 -> () / state, diverge :=
   | m i n -> fill_words m.w i (i + n) 0
 
 // ---- malloc
@@ -1714,12 +1714,12 @@ let {pub} bswap64 : u64 -> u64 :=
 // Main reads the export file directly into native m.t : vec u8.
 // file_load records its true length and appends 64 zero bytes so unaligned
 // 8-byte fast-path reads near EOF never go out of bounds.
-let reserve_u8 : u32 -> mut (vec u8) -> bool / alloc, state, diverge :=
+let reserve_u8 : u32 -> mut (vec u8) -> bool / alloc, state :=
   | n xs -> match reserve n xs with
     | ok _ -> true
     | err _ -> false
 
-let {pub} file_reserve : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+let {pub} file_reserve : mut ram -> u32 -> () / alloc, state, fail escape :=
   | m n -> match reserve_u8 n m.t with
     | true -> ()
     | false -> fail no_memory
@@ -1727,7 +1727,7 @@ let {pub} file_reserve : mut ram -> u32 -> () / alloc, state, diverge, fail esca
 let {pub} file_release : mut ram -> () / alloc, state :=
   | m -> (m.t := vec.empty ();)
 
-let {pub} file_load : mut ram -> () / alloc, state, diverge, fail escape :=
+let {pub} file_load : mut ram -> () / alloc, state, fail escape :=
   | m -> (
     m.file_len := u64 (vec.len m.t);
     let pad : array u8 64 := [
@@ -1843,7 +1843,7 @@ let {pub} file_copy_into : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, d
 let {pub} stdout_ : u64 := 1
 let {pub} stderr_ : u64 := 2
 
-let out_byte : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
+let out_byte : mut ram -> u64 -> u8 -> () / alloc, state, fail escape :=
   | m 1 c -> (match vec.push c m.o with
     | ok _ -> ()
     | err _ -> fail no_memory)
@@ -1851,7 +1851,7 @@ let out_byte : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :
     | ok _ -> ()
     | err _ -> fail no_memory)
 
-let {pub} out : mut ram -> u64 -> ref string -> () / alloc, state, diverge, fail escape :=
+let {pub} out : mut ram -> u64 -> ref string -> () / alloc, state, fail escape :=
   | m 1 s -> (match vec.append (str.bytes (string.view s)) m.o with
     | ok _ -> ()
     | err _ -> fail no_memory)
@@ -1947,7 +1947,7 @@ let out_part : mut ram -> u64 -> f64 -> u32 -> () / alloc, state, diverge, fail 
     out_part m f (less_digit (y * 10.0) 1.0 d) (digits - 1)
   )
 
-let {pub} say : mut ram -> ref string -> () / alloc, state, diverge, fail escape :=
+let {pub} say : mut ram -> ref string -> () / alloc, state, fail escape :=
   | m s -> out m 2 s
 
 let {pub} say_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1956,7 +1956,7 @@ let {pub} say_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail 
 let {pub} say_cstr : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m p -> out_cstr m 2 p
 
-let {pub} tell : mut ram -> ref string -> () / alloc, state, diverge, fail escape :=
+let {pub} tell : mut ram -> ref string -> () / alloc, state, fail escape :=
   | m s -> out m 1 s
 
 let {pub} tell_bytes : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=

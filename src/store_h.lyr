@@ -41,12 +41,12 @@ let nodes_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail e
 let {pub} rows_reset_native : mut ram -> () / state :=
   | m -> vec.truncate 0 m.nodes
 
-let reserve_u32 : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
+let reserve_u32 : u32 -> mut (vec u32) -> bool / alloc, state :=
   | n xs -> match reserve n xs with
     | ok _ -> true
     | err _ -> false
 
-let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, fail escape :=
   | m ecap -> (
     vec.truncate 0 m.nodes;
     let want0 := u64 ecap * 6;

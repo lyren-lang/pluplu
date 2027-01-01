@@ -109,7 +109,7 @@ let read_numbers : mut ram -> ref string -> u64 -> u64 -> () / process, alloc, s
       | _ -> ()
   )
 
-let {pub} setting_or : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} setting_or : mut ram -> u64 -> u64 -> u64 / fail escape :=
   | m dst fallback -> match ld64 m dst with
     | 0 -> fallback
     | _ -> ld64 m (dst + 8)

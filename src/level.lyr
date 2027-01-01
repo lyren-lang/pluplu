@@ -40,7 +40,7 @@ let env.core.mem.(alloc, mut)
 let env.core.num.(i32, u32, u64)
 
 // u64 name_hash(u32 pre, u32 len_kind, const u8* s, u64 v)  (level.cpp:11)
-let {pub} name_hash : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} name_hash : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m pre len_kind s v -> match decide_bool ((len_kind >> 30) = nk_num) with
     | true -> hash3 m (u64 pre) 0x6e756d v
     | false -> (
@@ -414,7 +414,7 @@ let names_cmp_public : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diver
   )
 
 // lx < ly ? -1 : lx > ly ? 1 : 0
-let names_cmp_len : mut ram -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
+let names_cmp_len : mut ram -> u32 -> u32 -> i32 :=
   | _ lx ly -> match lx < ly with
     | true -> 0 - 1
     | false -> match ly < lx with
@@ -422,7 +422,7 @@ let names_cmp_len : mut ram -> u32 -> u32 -> i32 / alloc, state, diverge, fail e
       | false -> 0
 
 // numbers; one beyond 64 bits is kept as its digits (level.cpp:172-179)
-let names_cmp_numbers : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+let names_cmp_numbers : mut ram -> u64 -> u64 -> i32 / diverge, fail escape :=
   | m x y -> (
     let xk := name_kind m x;
     let yk := name_kind m y;
@@ -599,7 +599,7 @@ let levels_mk_probe :
   )
 
 // v[l].info
-let levels_info : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let levels_info : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self l -> (
     let vd := ld64 m (self + levels_v + vec_d);
     ld32 m (vd + u64 l * lent_sizeof + lent_info)

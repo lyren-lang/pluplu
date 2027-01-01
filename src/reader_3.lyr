@@ -115,7 +115,7 @@ let {pub} reader_may_go_on_checking : mut ram -> u64 -> bool / alloc, state, div
 
 // void Reader::look_at_machine()  (reader.cpp:3617)
 // Skipped when Store.nodes lives in native m.nodes (gv_g + store_nodes == 0).
-let {pub} reader_look_at_machine : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} reader_look_at_machine : mut ram -> u64 -> () :=
   | _ _ -> ()
 
 // while (tables.make_one()) {}
@@ -1557,7 +1557,7 @@ let digest_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, 
     digest_u8s m h2 p n 0
   )
 
-let digest_counts : mut ram -> u64 / alloc, state, diverge, fail escape :=
+let digest_counts : mut ram -> u64 / fail escape :=
   | m -> (
     let format := ld32 m (gv_g + store_format);
     let h1 := digest_word m 0 (u64 format);
@@ -1712,7 +1712,7 @@ let digest_ext : mut ram -> u64 -> u64 -> u8 -> u64 / alloc, state, diverge, fai
       digest_words m h ext (u64 n2)
     )
 
-let digest_decl_head : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let digest_decl_head : mut ram -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m h d -> (
     let name := ld32 m (d + decl_name);
     let h1 := digest_word m h (u64 name);

@@ -35,7 +35,7 @@ let fk_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail esca
       fk_zero_grow_loop xs tile[0..16] want
     )
 
-let reserve_u32 : u32 -> mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+let reserve_u32 : u32 -> mut (vec u32) -> () / alloc, state, fail escape :=
   | n xs -> match reserve n xs with
     | ok _ -> ()
     | err _ -> fail no_memory

@@ -372,7 +372,7 @@ let worker_decl_inductive_push : mut ram -> u64 -> u64 -> u32 -> u32 -> () / all
   )
 
 // t.rows_end = ck->known[2] ? ck->next[2] : NONE;
-let worker_rows_end : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
+let worker_rows_end : mut ram -> u64 -> u32 / fail escape :=
   | m ck -> (
     let known := ldb m (ck + chunk_known + 2);
     match known with
@@ -506,7 +506,7 @@ let worker_general_line_max : mut ram -> u64 -> u64 -> u32 -> () / alloc, state,
   )
 
 // if (r.s[i] != '_' || G.format >= 32 || !i || i + 1 == r.sn || r.s[i - 1] == '_') bad();
-let worker_general_line_underscore : mut ram -> u64 -> u64 -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
+let worker_general_line_underscore : mut ram -> u64 -> u64 -> u64 -> u8 -> () / fail escape :=
   | m s sn i c -> (
     (match c with
       | 95 -> ()
@@ -579,7 +579,7 @@ let worker_general_line_strval : mut ram -> u64 -> u64 -> () / alloc, state, div
   )
 
 // (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1
-let worker_general_line_hex : mut ram -> u8 -> i32 / alloc, state, diverge, fail escape :=
+let worker_general_line_hex : mut ram -> u8 -> i32 / fail escape :=
   | _ c -> (
     match true with
       | _ when (48 ≤ c) ∧ (c ≤ 57) -> i32_of_u32 (u32 c - 48)
