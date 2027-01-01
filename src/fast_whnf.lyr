@@ -636,7 +636,7 @@ let fast_whnf_is_add2 : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, f
     match na with
       | 2 -> (
         let h := fk_head m self v;
-        let add_ := ld32 m (gv_wk + wellknown_nat_add);
+        let add_ := m.wk_v[0];
         fk_is_const0 m self h add_
       )
       | _ -> false
@@ -1085,7 +1085,7 @@ let quot_reduce_at : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, 
         let x := fk_arg m self v mk_pos;
         let mk := fk_whnf m self x;
         let mk_fn := fk_head m self mk;
-        let qmk := ld32 m (gv_wk + wellknown_quot_mk);
+        let qmk := m.wk_v[22];
         let isc := fk_is_const m self mk_fn qmk;
         match isc with
           | false -> 0
@@ -1108,7 +1108,7 @@ let {pub} fk_quot_reduce : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
   | m self v -> (
     let f := fast_whnf_val_a m self v;
     let name := fast_whnf_val_a m self f;
-    let lift := ld32 m (gv_wk + wellknown_quot_lift);
+    let lift := m.wk_v[23];
     match decide_bool (name = lift) with
       | true -> quot_reduce_at m self v 5 3
       | false -> (
@@ -1739,7 +1739,7 @@ let unfold_is_add : mut ram -> u64 -> u32 -> bool / fail escape :=
           | false -> false
           | true -> (
             let h := fk_head m self v;
-            let add_ := ld32 m (gv_wk + wellknown_nat_add);
+            let add_ := m.wk_v[0];
             fk_is_const0 m self h add_
           )
       )
@@ -1826,7 +1826,7 @@ let unfold_add_wa : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, d
     match check_add with
       | false -> unfold_delta_wa m self v w a
       | true -> (
-        let add_ := ld32 m (gv_wk + wellknown_nat_add);
+        let add_ := m.wk_v[0];
         match fk_is_const0 m self a add_ with
           | false -> unfold_delta_wa m self v w a
           | true -> (
@@ -2715,7 +2715,7 @@ let fk_reduce_length_succs : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state,
     match n with
       | 0 -> r
       | _ -> (
-        let name := ld32 m (gv_wk + wellknown_nat_succ);
+        let name := m.wk_v[14];
         let succ_ := fk_wk m self wki_nat_succ name;
         let r_ := fk_mk_app1 m self succ_ r;
         fk_reduce_length_succs m self r_ (n - 1)
@@ -2728,7 +2728,7 @@ let fk_reduce_length_from :
   | m self v out_ raw xs n -> (
     fk_tick m self;
     let list_ := fk_whnf m self xs;
-    let nil_name := ld32 m (gv_wk + wellknown_list_nil);
+    let nil_name := m.wk_v[21];
     let is_nil := fk_reduce_list_shaped m self list_ 1 nil_name;
     match is_nil with
       | true -> (
@@ -2739,7 +2739,7 @@ let fk_reduce_length_from :
         true
       )
       | false -> (
-        let cons_name := ld32 m (gv_wk + wellknown_list_cons);
+        let cons_name := m.wk_v[20];
         let is_cons := fk_reduce_list_shaped m self list_ 3 cons_name;
         match is_cons with
           | false -> (
@@ -2765,7 +2765,7 @@ let fk_reduce_length_from :
 let fk_reduce_list_cons : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f alpha h t -> (
     let levels := val_get_u32 m f 7;
-    let name := ld32 m (gv_wk + wellknown_list_cons);
+    let name := m.wk_v[20];
     let c := fk_mk_const m self name levels;
     let save := m.fk_fsp_v;
     let args := fkf_push3 m t h alpha;
@@ -2862,7 +2862,7 @@ let fk_reduce_list_concat :
     let base_ := vec_len m (self + fk_stk);
     let xs0 := fk_reduce_list_links m self f alpha v;
     let xs := fk_whnf m self xs0;
-    let nil_name := ld32 m (gv_wk + wellknown_list_nil);
+    let nil_name := m.wk_v[21];
     let is_nil := fk_reduce_list_shaped m self xs 1 nil_name;
     match is_nil with
       | true -> (
@@ -2873,7 +2873,7 @@ let fk_reduce_list_concat :
         true
       )
       | false -> (
-        let cons_name := ld32 m (gv_wk + wellknown_list_cons);
+        let cons_name := m.wk_v[20];
         let is_cons := fk_reduce_list_shaped m self xs 3 cons_name;
         match is_cons with
           | true -> (
@@ -2919,7 +2919,7 @@ let fk_reduce_list_elem_step :
     let kind := fk_reduce_list_kind m self list_;
     match kind with
       | 1 -> (
-        let name := ld32 m (gv_wk + wellknown_bool_false);
+        let name := m.wk_v[19];
         let r := fk_wk m self wki_bool_false name;
         st32 m out_ r;
         1
@@ -2943,12 +2943,12 @@ let fk_reduce_list_elem_step :
 // 1: nil, 3: cons, 0: neither
 let fk_reduce_list_kind : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self list_ -> (
-    let nil_name := ld32 m (gv_wk + wellknown_list_nil);
+    let nil_name := m.wk_v[21];
     let is_nil := fk_reduce_list_shaped m self list_ 1 nil_name;
     match is_nil with
       | true -> 1
       | false -> (
-        let cons_name := ld32 m (gv_wk + wellknown_list_cons);
+        let cons_name := m.wk_v[20];
         let is_cons := fk_reduce_list_shaped m self list_ 3 cons_name;
         match is_cons with
           | true -> 3
@@ -2959,7 +2959,7 @@ let fk_reduce_list_kind : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, 
 // (fast_whnf.cpp:808-809)
 let fk_reduce_list_elem_test : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self b out_ -> (
-    let true_name := ld32 m (gv_wk + wellknown_bool_true);
+    let true_name := m.wk_v[18];
     let yes := fk_is_const0 m self b true_name;
     match yes with
       | true -> (
@@ -2967,7 +2967,7 @@ let fk_reduce_list_elem_test : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, stat
         1
       )
       | false -> (
-        let false_name := ld32 m (gv_wk + wellknown_bool_false);
+        let false_name := m.wk_v[19];
         let no_ := fk_is_const0 m self b false_name;
         match no_ with
           | true -> 0
@@ -3132,7 +3132,7 @@ let fk_reduce_list_get :
   | m self v f name alpha out_ -> (
     let a1 := fk_arg m self v 1;
     let xs := fk_whnf m self a1;
-    let cons_name := ld32 m (gv_wk + wellknown_list_cons);
+    let cons_name := m.wk_v[20];
     let is_cons := fk_reduce_list_shaped m self xs 3 cons_name;
     match is_cons with
       | false -> false
@@ -3196,7 +3196,7 @@ let fk_reduce_list_walk : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, s
         fk_tick m self;
         let a2 := val_get_u32 m xs 7;
         let next_ := fk_whnf m self a2;
-        let cons_name := ld32 m (gv_wk + wellknown_list_cons);
+        let cons_name := m.wk_v[20];
         let is_cons := fk_reduce_list_shaped m self next_ 3 cons_name;
         match is_cons with
           | false -> false

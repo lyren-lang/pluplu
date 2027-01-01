@@ -3218,9 +3218,10 @@ let {pub} fk_step_on_budget : mut ram -> u64 -> u32 -> u64 -> u64 -> bool -> i32
   )
 
 // the loop of step_or_settle (fast_tc.cpp:1174-1180): 0 it returned false, 1 true, 2 the loop ended
-let fk_step_or_settle_from : mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self v out_ far pair budget -> (
-    let pt := ld32 m (pair + fkunsettled_t);
+let fk_step_or_settle_from_v :
+  mut ram -> u64 -> u32 -> bool -> u64 -> u64 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self v far pair budget -> (
+    let pt := u32 (pair & 0xffffffff);
     let go_on := match pt with
       | 0 -> false
       | _ -> (
@@ -3235,45 +3236,50 @@ let fk_step_or_settle_from : mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> u64 
           )
       );
     match go_on with
-      | false -> 2
+      | false -> (2, 0, pair)
       | true -> (
         let (done_, ov) := fk_step_on_budget_v m self v budget far;
         match done_ with
-          | 1 -> (
-            st32 m out_ ov;
-            0
-          )
+          | 1 -> (0, ov, pair)
           | _ -> (
             let budget2 := budget * 8;
-            let t := ld32 m (pair + fkunsettled_t);
-            let s := ld32 m (pair + fkunsettled_s);
-            let r := fk_probe_call m self t s budget2;
+            let ps := u32 (pair >> 32);
+            let r := fk_probe_call m self pt ps budget2;
             match r with
-              | 1 -> 1
+              | 1 -> (1, 0, pair)
               | _ -> (
-                (match r with
-                  | 0 -> st32 m (pair + fkunsettled_t) 0
-                  | _ -> ());
-                fk_step_or_settle_from m self v out_ far pair budget2
+                let pair2 := match r with
+                  | 0 -> u64 0
+                  | _ -> pair;
+                fk_step_or_settle_from_v m self v far pair2 budget2
               )
           )
+      )
+  )
+
+let fk_step_or_settle_v :
+  mut ram -> u64 -> u32 -> bool -> u64 -> (bool, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self v far pair -> (
+    let (how, ov, pair2) := fk_step_or_settle_from_v m self v far pair whnf_wait;
+    match how with
+      | 0 -> (false, ov, pair2)
+      | 1 -> (true, v, pair2)
+      | _ -> (
+        let r := match far with
+          | true -> fk_whnf m self v
+          | false -> fk_step m self v;
+        (false, r, pair2)
       )
   )
 
 // bool FK::step_or_settle(V v, V* out, bool far, FK::Unsettled* pair)  (fast_tc.cpp:1173)
 let {pub} fk_step_or_settle : mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self v out_ far pair -> (
-    let how := fk_step_or_settle_from m self v out_ far pair whnf_wait;
-    match how with
-      | 0 -> false
-      | 1 -> true
-      | _ -> (
-        let r := match far with
-          | true -> fk_whnf m self v
-          | false -> fk_step m self v;
-        st32 m out_ r;
-        false
-      )
+    let p0 := ld64 m pair;
+    let (settled, ov, p1) := fk_step_or_settle_v m self v far p0;
+    st64 m pair p1;
+    (match settled with | false -> st32 m out_ ov | true -> ());
+    settled
   )
 
 // the loop of decide (fast_tc.cpp:1193-1199)
@@ -3337,50 +3343,46 @@ let fk_def_eq_core_first : mut ram -> u64 -> u32 -> u32 -> (u32, bool) / alloc, 
     (r3, same)
   )
 
-// lines 1634 to 1678. In the 16 bytes at fr: pair, then t_n and s_n.
+// lines 1634 to 1678. Register-passed (tn, sn, pair): zero VM stack_alloc/ld32/st32.
 let fk_def_eq_core_rest : mut ram -> u64 -> u32 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
   | m self t s same -> (
-    let top := stack_top m;
-    let fr := stack_alloc m 16;
-    st64 m fr 0;    // Unsettled pair;
-    let r1 := fk_def_eq_core_near m self t s same fr;
-    // lazy_delta takes pair by value; nothing reads it afterwards, so no copy
-    let r2 := match r1 with
+    let (r1, tn1, sn1, pair) := fk_def_eq_core_near m self t s same;
+    let (r2, tn2, sn2) := match r1 with
       | 2 -> (
-        let got := fk_lazy_delta m self (fr + 8) (fr + 12) fr;
-        fk_def_eq_core_lazy m self (fr + 8) (fr + 12) got
+        let (got, tn, sn) := fk_lazy_delta_v m self tn1 sn1 pair;
+        (fk_def_eq_core_lazy m self tn sn got, tn, sn)
       )
-      | _ -> r1;
-    let r := match r2 with
-      | 2 -> fk_def_eq_core_after m self (fr + 8) (fr + 12)
+      | _ -> (r1, tn1, sn1);
+    match r2 with
+      | 2 -> fk_def_eq_core_after m self tn2 sn2
       | 1 -> true
-      | _ -> false;
-    stack_release m top;
-    r
+      | _ -> false
   )
 
 // lines 1634 to 1651
-let fk_def_eq_core_near : mut ram -> u64 -> u32 -> u32 -> bool -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t s same fr -> (
+let fk_def_eq_core_near :
+  mut ram -> u64 -> u32 -> u32 -> bool -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self t s same -> (
     // Lean reduces first. Equal arguments settle it before anything is reduced,
     // and what reduces may be a loop of a million rounds.
-    let r := fk_def_eq_core_probe m self t s same fr;
+    let (r, pair) := fk_def_eq_core_probe m self t s same;
     match r with
-      | 2 -> fk_def_eq_core_whnf m self t s (fr + 8) (fr + 12)
-      | _ -> r
+      | 2 -> (
+        let (rw, tn, sn) := fk_def_eq_core_whnf m self t s;
+        (rw, tn, sn, pair)
+      )
+      | _ -> (r, t, s, pair)
   )
 
 // lines 1660 to 1678
-let fk_def_eq_core_after : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self pt ps -> (
-    let r1 := fk_def_eq_core_proj m self pt ps;
+let fk_def_eq_core_after : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self tn sn -> (
+    let r1 := fk_def_eq_core_proj m self tn sn;
     let r2 := match r1 with
-      | 2 -> fk_def_eq_core_again m self pt ps
+      | 2 -> fk_def_eq_core_again m self tn sn
       | _ -> r1;
     match r2 with
       | 2 -> (
-        let tn := ld32 m pt;
-        let sn := ld32 m ps;
         let r3 := fk_def_eq_core_last m self tn sn;
         match r3 with
           | 2 -> fk_def_eq_unit_like m self tn sn
@@ -3467,12 +3469,12 @@ let fk_def_eq_core_data_ctor : mut ram -> u64 -> u32 -> bool / alloc, state, div
 // is_const0(v, WK.Bool_true) || is_const0(v, WK.Bool_false)
 let fk_def_eq_core_is_bool : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let tname := ld32 m (gv_wk + wellknown_bool_true);
+    let tname := m.wk_v[18];
     let a := fk_is_const0 m self v tname;
     match a with
       | true -> true
       | false -> (
-        let fname := ld32 m (gv_wk + wellknown_bool_false);
+        let fname := m.wk_v[19];
         fk_is_const0 m self v fname
       )
   )
@@ -3497,8 +3499,8 @@ let fk_def_eq_core_bools : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, d
       | false -> false
       | true -> (
         let tl := val_get_u64 m t 6;
-        let tname := ld32 m (gv_wk + wellknown_bool_true);
-        let fname := ld32 m (gv_wk + wellknown_bool_false);
+        let tname := m.wk_v[18];
+        let fname := m.wk_v[19];
         match decide_bool (tl = u64 tname) with
           | true -> fk_decide m self s tname
           | false -> match decide_bool (tl = u64 fname) with
@@ -3513,7 +3515,7 @@ let fk_def_eq_core_bools : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, d
           | false -> false
           | true -> (
             let sl := val_get_u64 m s 6;
-            let tname := ld32 m (gv_wk + wellknown_bool_true);
+            let tname := m.wk_v[18];
             match decide_bool (sl = u64 tname) with
               | true -> (
                 match fk_decide m self t tname with
@@ -3531,7 +3533,7 @@ let fk_def_eq_core_bools : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, d
                   )
               )
               | false -> (
-                let fname := ld32 m (gv_wk + wellknown_bool_false);
+                let fname := m.wk_v[19];
                 match decide_bool (sl = u64 fname) with
                   | true -> fk_decide m self t fname
                   | false -> false
@@ -3561,50 +3563,44 @@ let fk_def_eq_core_reflect : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state
     let want := match closed_ with
       | false -> false
       | true -> (
-        let tname := ld32 m (gv_wk + wellknown_bool_true);
+        let tname := m.wk_v[18];
         fk_is_const0 m self s tname
       );
     match want with
       | false -> false
       | true -> (
         let w := fk_whnf m self t;
-        let tname := ld32 m (gv_wk + wellknown_bool_true);
+        let tname := m.wk_v[18];
         fk_is_const0 m self w tname
       )
   )
 
 // lines 1634 to 1643
 let fk_def_eq_core_probe :
-  mut ram -> u64 -> u32 -> u32 -> bool -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t s same pair -> (
-    let settled := match same with
-      | true -> fk_def_eq_core_probe_same m self t s pair
-      | false -> fk_def_eq_core_probe_proj m self t s;
+  mut ram -> u64 -> u32 -> u32 -> bool -> (u32, u64) / alloc, state, diverge, fail escape :=
+  | m self t s same -> (
+    let (settled, pair) := match same with
+      | true -> fk_def_eq_core_probe_same m self t s
+      | false -> (fk_def_eq_core_probe_proj m self t s, u64 0);
     match settled with
-      | true -> 1
+      | true -> (1, pair)
       | false -> (
         let sp := fk_spent m self;
         match sp with
-          | true -> 0
-          | false -> 2
+          | true -> (0, pair)
+          | false -> (2, pair)
       )
   )
 
 // lines 1636 to 1639
-let fk_def_eq_core_probe_same : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self t s pair -> (
+let fk_def_eq_core_probe_same : mut ram -> u64 -> u32 -> u32 -> (bool, u64) / alloc, state, diverge, fail escape :=
+  | m self t s -> (
     let r := fk_probe_call m self t s 0;
     match r with
-      | 1 -> true
-      | _ -> (
-        (match r < 0 with
-          | true -> (
-            st32 m (pair + fkunsettled_t) t;
-            st32 m (pair + fkunsettled_s) s
-          )
-          | false -> ());
-        false
-      )
+      | 1 -> (true, u64 0)
+      | _ -> match r < 0 with
+        | true -> (false, u64 t | (u64 s << 32))
+        | false -> (false, u64 0)
   )
 
 // lines 1640 to 1641: two projections of the same field of the same structure
@@ -3639,29 +3635,24 @@ let fk_def_eq_core_probe_structs : mut ram -> u64 -> u32 -> u32 -> bool / alloc,
   )
 
 // lines 1644 to 1651. No delta here, and projections reduce only by whnf_core.
-// t_n and s_n are stored at pt and ps.
 let fk_def_eq_core_whnf :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t s pt ps -> (
+  mut ram -> u64 -> u32 -> u32 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self t s -> (
     let tn := fk_whnf_core m self t true;
-    st32 m pt tn;
     let sn := fk_whnf_core m self s true;
-    st32 m ps sn;
     let q := match true with
       | _ when (tn = t) ∧ (sn = s) -> 2
       | _ -> fk_quick m self tn sn;
     match q with
-      | 2 -> 2
-      | 1 -> 1
-      | _ -> 0
+      | 2 -> (2, tn, sn)
+      | 1 -> (1, tn, sn)
+      | _ -> (0, tn, sn)
   )
 
 // lines 1654 to 1658: what follows from the answer r of lazy_delta
-let fk_def_eq_core_lazy : mut ram -> u64 -> u64 -> u64 -> i32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self pt ps r -> (match r with
+let fk_def_eq_core_lazy : mut ram -> u64 -> u32 -> u32 -> i32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self tn sn r -> (match r with
     | 2 -> (
-      let tn := ld32 m pt;
-      let sn := ld32 m ps;
       let consts := fk_def_eq_core_consts m self tn sn;
       match consts with
         | true -> 1
@@ -3691,10 +3682,8 @@ let fk_def_eq_core_consts : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state,
   )
 
 // lines 1660 to 1662
-let fk_def_eq_core_proj : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self pt ps -> (
-    let t_n := ld32 m pt;
-    let s_n := ld32 m ps;
+let fk_def_eq_core_proj : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t_n s_n -> (
     let (aw, aa) := val_get_wa m t_n;
     match decide_bool ((aw & 15) = v_proj) with
       | false -> 2
@@ -3715,10 +3704,8 @@ let fk_def_eq_core_proj : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, di
   )
 
 // Again, now with whnf under projections. (lines 1665 to 1667)
-let fk_def_eq_core_again : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self pt ps -> (
-    let t_n := ld32 m pt;
-    let s_n := ld32 m ps;
+let fk_def_eq_core_again : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self t_n s_n -> (
     let t_nn := fk_whnf_core m self t_n false;
     let s_nn := fk_whnf_core m self s_n false;
     match true with
@@ -3793,81 +3780,69 @@ let fk_def_eq_core_string : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, 
 // another: a chain in which each calls the next is beyond the checker's depth.
 
 // lines 1206 to 1215: d_t && !d_s
-let fk_lazy_delta_step_left : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
+let fk_lazy_delta_step_left :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self tn sn pair -> (
     // If s_n is a projection application, unfold that instead.
-    let sv := ld32 m s_n;
-    let s_new := fk_try_unfold_proj_app_v m self sv;
+    let s_new := fk_try_unfold_proj_app_v m self sn;
     match s_new with
       | 0 -> (
         // s_n is as far as it goes, and nothing on t_n's way there can be equal
         // to it before t_n has got as far.
-        let tv := ld32 m t_n;
-        let settled := fk_step_or_settle m self tv t_n true pair;
+        let (settled, tn2, pair2) := fk_step_or_settle_v m self tn true pair;
         match settled with
-          | true -> u32 2    // ST_EQUAL
-          | false -> u32 4
+          | true -> (u32 2, tn2, sn, pair2)    // ST_EQUAL
+          | false -> (u32 4, tn2, sn, pair2)
       )
-      | _ -> (
-        st32 m s_n s_new;
-        u32 4
-      )
+      | _ -> (u32 4, tn, s_new, pair)
   )
 
 // lines 1216 to 1222: !d_t && d_s
-let fk_lazy_delta_step_right : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let tv := ld32 m t_n;
-    let t_new := fk_try_unfold_proj_app_v m self tv;
+let fk_lazy_delta_step_right :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self tn sn pair -> (
+    let t_new := fk_try_unfold_proj_app_v m self tn;
     match t_new with
       | 0 -> (
-        let sv := ld32 m s_n;
-        let settled := fk_step_or_settle m self sv s_n true pair;
+        let (settled, sn2, pair2) := fk_step_or_settle_v m self sn true pair;
         match settled with
-          | true -> u32 2    // ST_EQUAL
-          | false -> u32 4
+          | true -> (u32 2, tn, sn2, pair2)    // ST_EQUAL
+          | false -> (u32 4, tn, sn2, pair2)
       )
-      | _ -> (
-        st32 m t_n t_new;
-        u32 4
-      )
+      | _ -> (u32 4, t_new, sn, pair)
   )
 
 // lines 1224 to 1228: both unfold; the hints say which first
 let fk_lazy_delta_step_both :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair d_t d_s -> (
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self tn sn pair d_t d_s -> (
     let c := fast_tc_compare_hints m d_t d_s;
     match c < 0 with
       | true -> (
-        let tv := ld32 m t_n;
-        let settled := fk_step_or_settle m self tv t_n false pair;
+        let (settled, tn2, pair2) := fk_step_or_settle_v m self tn false pair;
         match settled with
-          | true -> u32 2
-          | false -> u32 4
+          | true -> (u32 2, tn2, sn, pair2)
+          | false -> (u32 4, tn2, sn, pair2)
       )
       | false -> (match 0 < c with
         | true -> (
-          let sv := ld32 m s_n;
-          let settled := fk_step_or_settle m self sv s_n false pair;
+          let (settled, sn2, pair2) := fk_step_or_settle_v m self sn false pair;
           match settled with
-            | true -> u32 2
-            | false -> u32 4
+            | true -> (u32 2, tn, sn2, pair2)
+            | false -> (u32 4, tn, sn2, pair2)
         )
-        | false -> u32 5)    // the same height: fk_lazy_delta_step_same
+        | false -> (u32 5, tn, sn, pair))    // the same height: fk_lazy_delta_step_same
   )
 
 // lines 1230 to 1238: same head, equal arguments settle it without unfolding.
 let fk_lazy_delta_step_same :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair d_t d_s -> (
-    let tv := ld32 m t_n;
-    let sv := ld32 m s_n;
-    let tg_t := fk_tag m self tv;
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self tn sn pair d_t d_s -> (
+    let tg_t := fk_tag m self tn;
     let c1 := match decide_bool (tg_t = v_app) with
       | false -> false
       | true -> (
-        let tg_s := fk_tag m self sv;
+        let tg_s := fk_tag m self sn;
         decide_bool (tg_s = v_app)
       );
     let c2 := match c1 with
@@ -3879,113 +3854,107 @@ let fk_lazy_delta_step_same :
           decide_bool (hint = hint_regular)
         ));
     match c2 with
-      | false -> 6    // both sides: fk_lazy_delta_step_sides
+      | false -> (6, tn, sn, pair)    // both sides: fk_lazy_delta_step_sides
       | true -> (
         // Same head: equal arguments settle it without unfolding.
-        let same := fk_same_call m self tv sv;
-        let equal := match same with
-          | false -> false
+        let same := fk_same_call m self tn sn;
+        let (equal, pair2) := match same with
+          | false -> (false, pair)
           | true -> (
-            let r := fk_probe_call m self tv sv 0;
+            let r := fk_probe_call m self tn sn 0;
             match r with
-              | 1 -> true
-              | _ -> (
-                (match r < 0 with
-                  | true -> (
-                    let a := ld32 m t_n;
-                    let b := ld32 m s_n;
-                    st32 m (pair + fkunsettled_t) a;
-                    st32 m (pair + fkunsettled_s) b
-                  )
-                  | false -> ());
-                false
-              )
+              | 1 -> (true, pair)
+              | _ -> match r < 0 with
+                | true -> (false, u64 tn | (u64 sn << 32))
+                | false -> (false, pair)
           );
         match equal with
-          | true -> u32 2    // ST_EQUAL
+          | true -> (u32 2, tn, sn, pair2)    // ST_EQUAL
           | false -> (
             let sp := fk_spent m self;
             match sp with
-              | true -> u32 3    // ST_DIFF
-              | false -> u32 6
+              | true -> (u32 3, tn, sn, pair2)    // ST_DIFF
+              | false -> (u32 6, tn, sn, pair2)
           )
       )
   )
 
 // lines 1239 to 1255: both sides. What takes long waits: the other may
 // meanwhile become what this one is.
-let fk_lazy_delta_step_sides : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let t0 := ld32 m t_n;
-    let s0 := ld32 m s_n;
+let fk_lazy_delta_step_sides :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self t0 s0 pair -> (
     let (done_t, xt) := fk_step_on_budget_v m self t0 whnf_wait false;
-    let eq_t := match done_t with
-      | 1 -> (
-        st32 m t_n xt;
-        decide_bool (xt = s0)
-      )
-      | _ -> false;
+    let (tn1, eq_t) := match done_t with
+      | 1 -> (xt, decide_bool (xt = s0))
+      | _ -> (t0, false);
     match eq_t with
-      | true -> u32 2
+      | true -> (u32 2, tn1, s0, pair)
       | false -> (
         let (done_s, xs) := fk_step_on_budget_v m self s0 whnf_wait false;
-        let eq_s := match done_s with
-          | 1 -> (
-            st32 m s_n xs;
-            decide_bool (xs = t0)
-          )
-          | _ -> false;
+        let (sn1, eq_s) := match done_s with
+          | 1 -> (xs, decide_bool (xs = t0))
+          | _ -> (s0, false);
         match eq_s with
-          | true -> u32 2
+          | true -> (u32 2, tn1, sn1, pair)
           | false -> (
-            let settled_t := match done_t with
-              | 1 -> false
-              | _ -> fk_step_or_settle m self t0 t_n false pair;
+            let (settled_t, tn2, pair1) := match done_t with
+              | 1 -> (false, tn1, pair)
+              | _ -> fk_step_or_settle_v m self t0 false pair;
             match settled_t with
-              | true -> u32 2
+              | true -> (u32 2, tn2, sn1, pair1)
               | false -> (
-                let settled_s := match done_s with
-                  | 1 -> false
-                  | _ -> fk_step_or_settle m self s0 s_n false pair;
+                let (settled_s, sn2, pair2) := match done_s with
+                  | 1 -> (false, sn1, pair1)
+                  | _ -> fk_step_or_settle_v m self s0 false pair1;
                 match settled_s with
-                  | true -> u32 2
-                  | false -> u32 4
+                  | true -> (u32 2, tn2, sn2, pair2)
+                  | false -> (u32 4, tn2, sn2, pair2)
               )
           )
       )
   )
 
+let fk_lazy_delta_step_v :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self tn sn pair -> (
+    let d_t := fk_is_delta m self tn;
+    let d_s := fk_is_delta m self sn;
+    let (first, tn1, sn1, pair1) := match d_t with
+      | 0 -> (match d_s with
+        | 0 -> (u32 1, tn, sn, pair)    // ST_UNKNOWN
+        | _ -> fk_lazy_delta_step_right m self tn sn pair)
+      | _ -> (match d_s with
+        | 0 -> fk_lazy_delta_step_left m self tn sn pair
+        | _ -> fk_lazy_delta_step_both m self tn sn pair d_t d_s);
+    let (second, tn2, sn2, pair2) := match first with
+      | 5 -> fk_lazy_delta_step_same m self tn1 sn1 pair1 d_t d_s
+      | _ -> (first, tn1, sn1, pair1);
+    let (early, tn3, sn3, pair3) := match second with
+      | 6 -> fk_lazy_delta_step_sides m self tn2 sn2 pair2
+      | _ -> (second, tn2, sn2, pair2);
+    match early with
+      | 4 -> (
+        let q := fk_quick m self tn3 sn3;
+        match q with
+          | 1 -> (u32 2, tn3, sn3, pair3)    // Q_TRUE: ST_EQUAL
+          | 0 -> (u32 3, tn3, sn3, pair3)    // Q_FALSE: ST_DIFF
+          | _ -> (u32 0, tn3, sn3, pair3)    // ST_CONTINUE
+      )
+      | _ -> (early, tn3, sn3, pair3)
+  )
+
 // Status FK::lazy_delta_step(V* t_n, V* s_n, FK::Unsettled* pair)  (fast_tc.cpp:1202)
 let {pub} fk_lazy_delta_step : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self t_n s_n pair -> (
-    let tv := ld32 m t_n;
-    let d_t := fk_is_delta m self tv;
-    let sv := ld32 m s_n;
-    let d_s := fk_is_delta m self sv;
-    let first := match d_t with
-      | 0 -> (match d_s with
-        | 0 -> u32 1    // ST_UNKNOWN
-        | _ -> fk_lazy_delta_step_right m self t_n s_n pair)
-      | _ -> (match d_s with
-        | 0 -> fk_lazy_delta_step_left m self t_n s_n pair
-        | _ -> fk_lazy_delta_step_both m self t_n s_n pair d_t d_s);
-    let second := match first with
-      | 5 -> fk_lazy_delta_step_same m self t_n s_n pair d_t d_s
-      | _ -> first;
-    let early := match second with
-      | 6 -> fk_lazy_delta_step_sides m self t_n s_n pair
-      | _ -> second;
-    match early with
-      | 4 -> (
-        let a := ld32 m t_n;
-        let b := ld32 m s_n;
-        let q := fk_quick m self a b;
-        match q with
-          | 1 -> u32 2    // Q_TRUE: ST_EQUAL
-          | 0 -> u32 3    // Q_FALSE: ST_DIFF
-          | _ -> u32 0    // ST_CONTINUE
-      )
-      | _ -> early
+    let tn0 := ld32 m t_n;
+    let sn0 := ld32 m s_n;
+    let p0 := ld64 m pair;
+    let (st, tn1, sn1, p1) := fk_lazy_delta_step_v m self tn0 sn0 p0;
+    st32 m t_n tn1;
+    st32 m s_n sn1;
+    st64 m pair p1;
+    st
   )
 
 // Zero-stack_alloc predecessor: returns 0 if not a nat succ, else pred V.
@@ -4020,7 +3989,7 @@ let fk_nat_pred_w : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge,
       match w >> (vsub_shift & 31) with
         | 1 -> (
           let a := val_get_u32 m v 6;
-          let succ := ld32 m (gv_wk + wellknown_nat_succ);
+          let succ := m.wk_v[14];
           match fk_is_const0 m self a succ with
             | true -> val_get_u32 m v 7
             | false -> 0
@@ -4133,7 +4102,7 @@ let fk_def_eq_offset_cond : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state,
       | false -> false
       | true -> (
         let ta := val_get_u32 m t 6;
-        let add := ld32 m (gv_wk + wellknown_nat_add);
+        let add := m.wk_v[0];
         let is_add := fk_is_const0 m self ta add;
         match is_add with
           | false -> false
@@ -4236,31 +4205,40 @@ let fk_def_eq_offset_work : mut ram -> u64 -> u32 -> u32 -> u32 -> i32 / alloc, 
 
 // int FK::lazy_delta(V* t_n, V* s_n, FK::Unsettled pair)  (fast_tc.cpp:1325)
 // Run iteration 0 without allocating was_t/was_s (most calls settle or stop on round 0).
-let {pub} fk_lazy_delta : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
+let fk_lazy_delta_v :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (i32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self a b pair -> (
     fk_tick m self;
     let sp := fk_spent m self;
     match sp with
-      | true -> 0    // Q_FALSE
+      | true -> (0, a, b)    // Q_FALSE
       | false -> (
-        let a := ld32 m t_n;
-        let b := ld32 m s_n;
         let r := fk_def_eq_offset m self a b;
         match r with
           | 2 -> (
-            let code := fk_lazy_delta_round m self t_n s_n pair;
+            let (code, tn1, sn1, pair1) := fk_lazy_delta_round m self a b pair;
             match code with
-              | 3 -> fk_lazy_delta_multi m self t_n s_n pair a b
-              | _ -> code
+              | 3 -> fk_lazy_delta_multi m self tn1 sn1 pair1 a b
+              | _ -> (code, tn1, sn1)
           )
-          | _ -> r
+          | _ -> (r, a, b)
       )
   )
 
-let fk_lazy_delta_multi : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair t0 s0 -> (
-    let t := ld32 m t_n;
-    let s := ld32 m s_n;
+let {pub} fk_lazy_delta : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
+  | m self t_n s_n pair -> (
+    let a := ld32 m t_n;
+    let b := ld32 m s_n;
+    let p0 := ld64 m pair;
+    let (r, tn, sn) := fk_lazy_delta_v m self a b p0;
+    st32 m t_n tn;
+    st32 m s_n sn;
+    r
+  )
+
+let fk_lazy_delta_multi :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> (i32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self t s pair t0 s0 -> (
     let t_same := decide_bool (t = t0);
     let s_same := decide_bool (s = s0);
     let met := match t_same with
@@ -4269,7 +4247,7 @@ let fk_lazy_delta_multi : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> i
         | true -> false
         | false -> decide_bool (s = t0);
     match met with
-      | true -> 1
+      | true -> (1, t, s)
       | false -> (
         let top := stack_top m;
         let was_t := stack_alloc m 32;
@@ -4284,42 +4262,37 @@ let fk_lazy_delta_multi : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> i
         st64 m (was_t + 8) 0;
         st64 m was_s ws0;
         st64 m (was_s + 8) 0;
-        let r := fk_lazy_delta_loop m self t_n s_n pair was_t was_s nt ns;
+        let res := fk_lazy_delta_loop m self t s pair was_t was_s nt ns;
         stack_release m top;
-        r
+        res
       )
   )
 
 let fk_lazy_delta_loop :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair was_t was_s nt ns -> (
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> (i32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self t0 s0 pair was_t was_s nt ns -> (
     fk_tick m self;
     let sp := fk_spent m self;
     match sp with
-      | true -> 0    // Q_FALSE
+      | true -> (0, t0, s0)    // Q_FALSE
       | false -> (
-        let a := ld32 m t_n;
-        let b := ld32 m s_n;
-        let r := fk_def_eq_offset m self a b;
+        let r := fk_def_eq_offset m self t0 s0;
         match r with
           | 2 -> (
-            let t0 := ld32 m t_n;
-            let s0 := ld32 m s_n;
             // 3: goto stepped
-            let code := fk_lazy_delta_round m self t_n s_n pair;
+            let (code, tn1, sn1, pair1) := fk_lazy_delta_round m self t0 s0 pair;
             match code with
-              | 3 -> fk_lazy_delta_stepped m self t_n s_n pair was_t was_s nt ns t0 s0
-              | _ -> code
+              | 3 -> fk_lazy_delta_stepped m self tn1 sn1 pair1 was_t was_s nt ns t0 s0
+              | _ -> (code, tn1, sn1)
           )
-          | _ -> r
+          | _ -> (r, t0, s0)
       )
   )
 
 // lines 1337 to 1360: from the test for computations to the switch
-let fk_lazy_delta_round : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let a := ld32 m t_n;
-    let b := ld32 m s_n;
+let fk_lazy_delta_round :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (i32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self a b pair -> (
     let open_t := fk_is_open m a;
     let closed_both := match open_t with
       | true -> false
@@ -4333,25 +4306,24 @@ let fk_lazy_delta_round : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, st
       | true -> true
       | false -> m.fk_eager_v;
     // 4: go on to the switch; 5: to reduce_nat
-    let first := match compute with
-      | false -> 4
-      | true -> fk_lazy_delta_compute m self t_n s_n pair;
+    let (first, tn1, sn1) := match compute with
+      | false -> (i32 4, a, b)
+      | true -> fk_lazy_delta_compute m self a b;
     let second := match first with
-      | 5 -> fk_lazy_delta_reduce_nat m self t_n s_n pair
+      | 5 -> fk_lazy_delta_reduce_nat m self tn1 sn1
       | _ -> first;
     match second with
-      | 4 -> fk_lazy_delta_switch m self t_n s_n pair
-      | _ -> second
+      | 4 -> fk_lazy_delta_switch m self tn1 sn1 pair
+      | _ -> (second, tn1, sn1, pair)
   )
 
 // lines 1338 to 1353
 // Computing a number can be any amount of work. While only one side is such a
 // computation, the other is unfolded first: it may turn out to be the same one.
-let fk_lazy_delta_compute : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let a := ld32 m t_n;
+let fk_lazy_delta_compute :
+  mut ram -> u64 -> u32 -> u32 -> (i32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self a b -> (
     let ot := fk_is_nat_op m self a;
-    let b := ld32 m s_n;
     let os := fk_is_nat_op m self b;
     let eager := m.fk_eager_v;
     let one := match eager with
@@ -4365,29 +4337,19 @@ let fk_lazy_delta_compute : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, 
       | false -> false
       | true -> (
         let v := match ot with
-          | true -> ld32 m s_n
-          | false -> ld32 m t_n;
+          | true -> b
+          | false -> a;
         fk_can_step m self v
       );
     match other with
       | true -> (
-        (match ot with
-          | true -> (
-            let v := ld32 m s_n;
-            let w := fk_step m self v;
-            st32 m s_n w
-          )
-          | false -> (
-            let v := ld32 m t_n;
-            let w := fk_step m self v;
-            st32 m t_n w
-          ));
-        let x := ld32 m t_n;
-        let y := ld32 m s_n;
+        let (x, y) := match ot with
+          | true -> (a, fk_step m self b)
+          | false -> (fk_step m self a, b);
         let q := fk_quick m self x y;
         match q with
-          | 2 -> 3    // goto stepped
-          | _ -> q
+          | 2 -> (3, x, y)    // goto stepped
+          | _ -> (q, x, y)
       )
       | false -> (
         let probed := match ot with
@@ -4395,61 +4357,54 @@ let fk_lazy_delta_compute : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, 
           | true -> (match os with
             | false -> false
             | true -> (
-              let x := ld32 m t_n;
-              let y := ld32 m s_n;
-              let same := fk_same_call m self x y;
+              let same := fk_same_call m self a b;
               match same with
                 | false -> false
                 | true -> (
-                  let x2 := ld32 m t_n;
-                  let y2 := ld32 m s_n;
-                  let p := fk_probe_call m self x2 y2 0;
+                  let p := fk_probe_call m self a b 0;
                   match p with
                     | 1 -> true
                     | _ -> false
                 )
             ));
         match probed with
-          | true -> 1
-          | false -> 5    // fk_lazy_delta_reduce_nat
+          | true -> (1, a, b)
+          | false -> (5, a, b)    // fk_lazy_delta_reduce_nat
       )
   )
 
 // lines 1350 to 1352; 4: neither is a computation (zero stack_alloc!)
-let fk_lazy_delta_reduce_nat : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n _ -> (
-    let a := ld32 m t_n;
+let fk_lazy_delta_reduce_nat : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
+  | m self a b -> (
     let vt := fk_reduce_nat_v m self a;
     match vt with
       | 0 -> (
-        let b := ld32 m s_n;
         let vs := fk_reduce_nat_v m self b;
         match vs with
           | 0 -> 4
           | _ -> match fk_def_eq_core m self a vs with | true -> 1 | false -> 0
       )
-      | _ -> (
-        let b := ld32 m s_n;
-        match fk_def_eq_core m self vt b with | true -> 1 | false -> 0
-      )
+      | _ -> match fk_def_eq_core m self vt b with | true -> 1 | false -> 0
   )
 
 // lines 1355 to 1360
-let fk_lazy_delta_switch : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let st := fk_lazy_delta_step m self t_n s_n pair;
-    match st with
-      | 0 -> 3    // ST_CONTINUE
-      | 1 -> 2    // ST_UNKNOWN: Q_UNDEF
-      | 2 -> 1    // ST_EQUAL: Q_TRUE
-      | _ -> 0    // ST_DIFF: Q_FALSE
+let fk_lazy_delta_switch :
+  mut ram -> u64 -> u32 -> u32 -> u64 -> (i32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+  | m self tn sn pair -> (
+    let (st, tn1, sn1, pair1) := fk_lazy_delta_step_v m self tn sn pair;
+    let code := match st with
+      | 0 -> i32 3    // ST_CONTINUE
+      | 1 -> i32 2    // ST_UNKNOWN: Q_UNDEF
+      | 2 -> i32 1    // ST_EQUAL: Q_TRUE
+      | _ -> i32 0;   // ST_DIFF: Q_FALSE
+    (code, tn1, sn1, pair1)
   )
 
 // lines 1361 to 1368: the label stepped
 let fk_lazy_delta_stepped :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair was_t was_s nt ns t0 s0 -> (
-    let t := ld32 m t_n;
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> (i32, u32, u32)
+  / alloc, state, diverge, fail escape :=
+  | m self t s pair was_t was_s nt ns t0 s0 -> (
     let met_t := match decide_bool (t = t0) with
       | true -> false
       | false -> (
@@ -4460,9 +4415,8 @@ let fk_lazy_delta_stepped :
       | true -> nt
       | false -> nt + 1;
     match met_t with
-      | true -> 1
+      | true -> (1, t, s)
       | false -> (
-        let s := ld32 m s_n;
         let met_s := match decide_bool (s = s0) with
           | true -> false
           | false -> (
@@ -4473,8 +4427,8 @@ let fk_lazy_delta_stepped :
           | true -> ns
           | false -> ns + 1;
         match met_s with
-          | true -> 1
-          | false -> fk_lazy_delta_loop m self t_n s_n pair was_t was_s nt2 ns2
+          | true -> (1, t, s)
+          | false -> fk_lazy_delta_loop m self t s pair was_t was_s nt2 ns2
       )
   )
 
@@ -4493,46 +4447,35 @@ let fk_lazy_delta_among : mut ram -> u64 -> u32 -> bool / alloc, state, diverge,
 // t_n.idx =?= s_n.idx, unfolding the two structures lazily.
 // bool FK::lazy_delta_proj(V t_n, V s_n, u32 sname, u32 idx)  (fast_tc.cpp:1372)
 let {pub} fk_lazy_delta_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self t_n s_n sname idx -> (
-    // Single 16-byte frame [pair(8B), t_n(4B), s_n(4B)] (M5 allocation coalescing)
-    let top := stack_top m;
-    let fr := stack_alloc m 16;
-    st64 m fr 0;
-    st64 m (fr + 8) (u64 t_n | (u64 s_n << 32));
-    let r := fk_lazy_delta_proj_loop m self (fr + 8) (fr + 12) fr sname idx;
-    stack_release m top;
-    r
-  )
+  | m self t_n s_n sname idx -> fk_lazy_delta_proj_loop m self t_n s_n 0 sname idx
 
 let fk_lazy_delta_proj_loop :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair sname idx -> (
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self tn sn pair sname idx -> (
     fk_tick m self;
     let sp := fk_spent m self;
     match sp with
       | true -> false
       | false -> (
-        let st := fk_lazy_delta_step m self t_n s_n pair;
+        let (st, tn1, sn1, pair1) := fk_lazy_delta_step_v m self tn sn pair;
         match st with
-          | 0 -> fk_lazy_delta_proj_loop m self t_n s_n pair sname idx    // ST_CONTINUE
+          | 0 -> fk_lazy_delta_proj_loop m self tn1 sn1 pair1 sname idx    // ST_CONTINUE
           | 2 -> true    // ST_EQUAL
-          | _ -> fk_lazy_delta_proj_done m self t_n s_n sname idx
+          | _ -> fk_lazy_delta_proj_done m self tn1 sn1 sname idx
       )
   )
 
 // lines 1382 to 1389
 let fk_lazy_delta_proj_done :
-  mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self t_n s_n sname idx -> (
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+  | m self a b sname idx -> (
     let (xt, xs) := match decide_bool (idx = 0xFFFFFFFF) with
       | true -> (u32 0, u32 0)
       | false -> (
-        let a := ld32 m t_n;
         let rt := fk_reduce_proj_core m self a sname idx;
         match rt with
           | 0 -> (u32 0, u32 0)
           | _ -> (
-            let b := ld32 m s_n;
             let rs := fk_reduce_proj_core m self b sname idx;
             match rs with
               | 0 -> (u32 0, u32 0)
@@ -4540,11 +4483,7 @@ let fk_lazy_delta_proj_done :
           )
       );
     match xt with
-      | 0 -> (
-        let x := ld32 m t_n;
-        let y := ld32 m s_n;
-        fk_def_eq_core m self x y
-      )
+      | 0 -> fk_def_eq_core m self a b
       | _ -> fk_def_eq_core m self xt xs
   )
 

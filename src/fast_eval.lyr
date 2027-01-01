@@ -82,10 +82,12 @@ let env.package.lay_store_h.(
   store_level_flags, store_levels, store_nnames, store_nnodes,
 )
 let env.package.lay_wk_h.(
-  wellknown_bytearray_getasnat, wellknown_bytearray_size, wellknown_nat_add, wellknown_nat_beq,
+  wellknown_bool_false, wellknown_bool_true, wellknown_bytearray_getasnat, wellknown_bytearray_size,
+  wellknown_list_cons, wellknown_list_nil, wellknown_nat_add, wellknown_nat_beq,
   wellknown_nat_ble, wellknown_nat_div, wellknown_nat_gcd, wellknown_nat_land, wellknown_nat_lor,
   wellknown_nat_mod, wellknown_nat_mul, wellknown_nat_pow, wellknown_nat_shiftleft,
   wellknown_nat_shiftright, wellknown_nat_sub, wellknown_nat_succ, wellknown_nat_xor, wellknown_nat_zero,
+  wellknown_quot_lift, wellknown_quot_mk,
 )
 let env.package.level.(
   levels_import, levels_init, levels_normalize, levels_reset, levels_undef_param, names_num, names_priv,
@@ -795,6 +797,12 @@ let wk_sync_native : mut ram -> () / state, fail escape :=
     m.wk_v[15] := ld32 m (gv_wk + wellknown_bytearray_size);
     m.wk_v[16] := ld32 m (gv_wk + wellknown_bytearray_getasnat);
     m.wk_v[17] := ld32 m (gv_wk + wellknown_nat_zero);
+    m.wk_v[18] := ld32 m (gv_wk + wellknown_bool_true);
+    m.wk_v[19] := ld32 m (gv_wk + wellknown_bool_false);
+    m.wk_v[20] := ld32 m (gv_wk + wellknown_list_cons);
+    m.wk_v[21] := ld32 m (gv_wk + wellknown_list_nil);
+    m.wk_v[22] := ld32 m (gv_wk + wellknown_quot_mk);
+    m.wk_v[23] := ld32 m (gv_wk + wellknown_quot_lift);
     let f0 : u32 := match ldb m (gv_p + prelude_nat_ok) with | true -> 1 | false -> 0;
     let f1 : u32 := match ldb m (gv_p + prelude_ba_size) with | true -> 2 | false -> 0;
     let f2 : u32 := match ldb m (gv_p + prelude_ba_get) with | true -> 4 | false -> 0;
@@ -810,7 +818,7 @@ let wk_find_14 : mut ram -> u32 -> u32 -> u32 / diverge :=
   | _ _ i -> i
 
 // bool may_be_native(u32 name)  (fast_eval.cpp:285)
-let {pub} may_be_native : mut ram -> u32 -> bool / fail escape :=
+let {pub} may_be_native : mut ram -> u32 -> bool :=
   | m name -> decide_bool (
     (name = m.wk_v[0]) ∨ (name = m.wk_v[1]) ∨ (name = m.wk_v[2]) ∨ (name = m.wk_v[3])
     ∨ (name = m.wk_v[4]) ∨ (name = m.wk_v[5]) ∨ (name = m.wk_v[6]) ∨ (name = m.wk_v[7])
