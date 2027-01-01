@@ -172,18 +172,18 @@ let {pub} val_same_slice : ref (slice u32) -> u32 -> u32 -> u32 -> bool :=
     let dw := u64 (a[0] ^ b[0]);
     let d0 := (u64 a[6] | (u64 a[7] << 32)) ^ (u64 b[6] | (u64 b[7] << 32));
     match dw | d0 with
-      | 0 -> (match k - 1 with
-        | 0 -> true
+      | 0 -> (match k with
+        | 1 -> true
         | _ -> (
           let d1 := (u64 a[8] | (u64 a[9] << 32)) ^ (u64 b[8] | (u64 b[9] << 32));
           match d1 with
-            | 0 -> (match k - 2 with
-              | 0 -> true
+            | 0 -> (match k with
+              | 2 -> true
               | _ -> (
                 let d2 := (u64 a[10] | (u64 a[11] << 32)) ^ (u64 b[10] | (u64 b[11] << 32));
                 match d2 with
-                  | 0 -> (match k - 3 with
-                    | 0 -> true
+                  | 0 -> (match k with
+                    | 3 -> true
                     | _ -> (
                       let d3 := (u64 a[12] | (u64 a[13] << 32)) ^ (u64 b[12] | (u64 b[13] << 32));
                       match d3 with | 0 -> true | _ -> false

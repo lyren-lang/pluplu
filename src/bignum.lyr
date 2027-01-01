@@ -104,8 +104,7 @@ let bn_zero_slice_256 : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
 let bn_zero_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
   | avx w di cnt when (64 ≤ cnt) ∧ (di < 0xffffffc0) ∧ (di + 64 ≤ slice.len w) -> (
     let d := mut w[di..di + 64];
-    let z0 := simd.load d[0..4];
-    let z := z0 ^ z0;
+    let z := simd.splat 4 (u64 0);
     simd.store z d[0..4];
     simd.store z d[4..8];
     simd.store z d[8..12];
@@ -126,8 +125,7 @@ let bn_zero_slice_avx2 : has avx2 -> mut (slice u64) -> u32 -> u32 -> () / state
   )
   | avx w di cnt when (16 ≤ cnt) ∧ (di < 0xfffffff0) ∧ (di + 16 ≤ slice.len w) -> (
     let d := mut w[di..di + 16];
-    let z0 := simd.load d[0..4];
-    let z := z0 ^ z0;
+    let z := simd.splat 4 (u64 0);
     simd.store z d[0..4];
     simd.store z d[4..8];
     simd.store z d[8..12];

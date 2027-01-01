@@ -1208,7 +1208,7 @@ let class_of : u64 -> u64 :=
   | n when n ≤ 64 -> 3
   | n -> (
     let x := n - 1;
-    let e := 63 - u64 (u64.leading_zeros x);
+    let e := 63 - u64 (clz64 x);
     let j := (x >> ((e - 2) & 63)) & 3;
     4 * (e - 4) + j + 1 - 5
   )
@@ -1813,13 +1813,22 @@ let {pub} file_ld64u : mut ram -> u64 -> u64 :=
       | _ -> 0
   )
 
-let file_memchr_from : ref (vec u8) -> u32 -> u8 -> u32 -> u64 / diverge :=
+let file_memchr_tail : ref (vec u8) -> u32 -> u8 -> u32 -> u64 / diverge :=
   | t i c end_ when (i < end_) ∧ (i < vec.len t) -> (
     match decide_bool (t[i] = c) with
       | true -> u64 i
-      | false -> file_memchr_from t (i + 1) c end_
+      | false -> file_memchr_tail t (i + 1) c end_
   )
   | _ _ _ _ -> 0xffffffffffffffff
+
+let file_memchr_from : ref (vec u8) -> u32 -> u8 -> u32 -> u64 / diverge :=
+  | t i c end_ when (i < 0xfffffff0) ∧ (i + 16 ≤ end_) ∧ (i + 16 ≤ vec.len t) -> (
+    let v := simd.load t[i..i + 16];
+    match simd.bitmask (simd.eq v (simd.splat 16 c)) with
+      | 0 -> file_memchr_from t (i + 16) c end_
+      | m -> u64 (i + ctz32 m)
+  )
+  | t i c end_ -> file_memchr_tail t i c end_
 
 let {pub} file_memchr : mut ram -> u64 -> u8 -> u64 -> u64 / diverge :=
   | m off c n -> (

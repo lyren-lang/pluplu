@@ -52,7 +52,7 @@ let env.package.lay_store_h.(
   times_ready_at_first, times_room, times_when_read,
 )
 let env.package.machine.(
-  decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
+  ctz32, decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
   ld64, ld8, ldb, lit, made, memcpy, memset, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr,
   st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32,
   u64_of_i64, unknown, xfree, xmalloc,
@@ -87,6 +87,7 @@ let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, i32, u8, u32, u64)
 let env.core.result.(err, ok)
+let env.core.simd.(simd)
 let env.core.text.(string)
 
 // ---- Reader: the threads
@@ -1910,23 +1911,32 @@ let nodes_grow_fast : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail e
         | err _ -> fail no_memory
     )
 
+let nodes_write_6 : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / state :=
+  | xs i0 w a b c when (i0 < 0xfffffffa) ∧ (i0 + 6 ≤ vec.len xs) -> (
+    let s := mut xs[i0..i0 + 6];
+    s[0] := w;
+    s[1] := a;
+    s[2] := b;
+    s[3] := c;
+    s[4] := 0;
+    s[5] := 0;
+    true
+  )
+  | _ _ _ _ _ _ -> false
+
+let put_row_native_slow : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i0 w a b c -> (
+    nodes_grow_fast m.nodes (i0 + 6);
+    let _ := nodes_write_6 m.nodes i0 w a b c;
+    ()
+  )
+
 let put_row_native : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m ie w a b c -> (
     let i0 := ie * 6;
-    let i5 := i0 + 5;
-    (match i5 < vec.len m.nodes with
+    match nodes_write_6 m.nodes i0 w a b c with
       | true -> ()
-      | false -> nodes_grow_fast m.nodes (i0 + 6));
-    match true with
-      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < vec.len m.nodes) -> (
-        m.nodes[i0] := w;
-        m.nodes[i0 + 1] := a;
-        m.nodes[i0 + 2] := b;
-        m.nodes[i0 + 3] := c;
-        m.nodes[i0 + 4] := 0;
-        m.nodes[i0 + 5] := 0;
-      )
-      | _ -> ()
+      | false -> put_row_native_slow m i0 w a b c
   )
 
 // Pure leaf branchless literal matchers on native m.t
@@ -2220,48 +2230,52 @@ let t_digits : ref (vec u8) -> u32 -> u32 / diverge :=
     | false -> q)
   | _ q -> q
 
-let t_plain_str : ref (vec u8) -> u32 -> u32 / diverge :=
+let t_plain_str_scalar : ref (vec u8) -> u32 -> u32 / diverge :=
   | t q when q < vec.len t -> (
     let ch := t[q];
     match ch with
       | 34 -> q
       | 92 -> 0xffffffff
-      | _ when (32 ≤ ch) ∧ (ch < 128) -> t_plain_str t (q + 1)
+      | _ when (32 ≤ ch) ∧ (ch < 128) -> t_plain_str_scalar t (q + 1)
       | _ -> 0xffffffff
   )
   | _ _ -> 0xffffffff
 
-// Cold EOF check when byte after '}' is not '\n'
-let t_end_eof : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self pos -> (
-    let data_end := ld64 m (self + worker_data_end);
-    match decide_bool (u64 pos = data_end) with
-      | false -> 0xffffffff
-      | true -> match ldb m (self + worker_at_file_end) with
-        | true -> pos
-        | false -> 0xffffffff
+let t_plain_str : ref (vec u8) -> u32 -> u32 / diverge :=
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
+    let v := simd.load t[q..q + 16];
+    let bad := simd.or (simd.lt v (simd.splat 16 (u8 32)))
+              (simd.or (simd.lt (simd.splat 16 (u8 127)) v)
+              (simd.or (simd.eq v (simd.splat 16 (u8 34)))
+                       (simd.eq v (simd.splat 16 (u8 92)))));
+    match simd.bitmask bad with
+      | 0 -> t_plain_str t (q + 16)
+      | m -> (
+        let k := ctz32 m;
+        let idx := q + k;
+        match true with
+          | _ when idx < vec.len t -> (match t[idx] with | 34 -> idx | _ -> 0xffffffff)
+          | _ -> 0xffffffff
+      )
   )
+  | t q -> t_plain_str_scalar t q
 
-// Match "}\n" or "}" at EOF
-let t_end_row1 : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self q -> match true with
+// Match "}\n" (EOF without trailing newline falls back to general parser)
+let t_end_row1 : mut ram -> u64 -> u32 -> u32 :=
+  | m _ q -> match true with
     | _ when (q < 0xfffffffe) ∧ (q + 1 < vec.len m.t) -> (
-      match m.t[q] with
-        | 125 -> (match m.t[q + 1] with
-          | 10 -> q + 2
-          | _ -> t_end_eof m self (q + 1))
+      match (m.t[q] ^ 125) | (m.t[q + 1] ^ 10) with
+        | 0 -> q + 2
         | _ -> 0xffffffff
     )
     | _ -> 0xffffffff
 
-// Match "}}\n" or "}}" at EOF
-let t_end_row2 : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self q -> match true with
+// Match "}}\n" (EOF without trailing newline falls back to general parser)
+let t_end_row2 : mut ram -> u64 -> u32 -> u32 :=
+  | m _ q -> match true with
     | _ when (q < 0xfffffffd) ∧ (q + 2 < vec.len m.t) -> (
-      match (m.t[q] ^ 125) | (m.t[q + 1] ^ 125) with
-        | 0 -> (match m.t[q + 2] with
-          | 10 -> q + 3
-          | _ -> t_end_eof m self (q + 2))
+      match (m.t[q] ^ 125) | (m.t[q + 1] ^ 125) | (m.t[q + 2] ^ 10) with
+        | 0 -> q + 3
         | _ -> 0xffffffff
     )
     | _ -> 0xffffffff
