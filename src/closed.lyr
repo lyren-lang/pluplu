@@ -52,7 +52,7 @@ let env.package.lay_wk_h.(
 )
 let env.package.machine.(
   clz64, div32, escape, i32_of_u32, ld32, ld64, ld8, ldb, mod32, no_memory, popcount64, ram,
-  stack_alloc, stack_release, stack_top, try_begin, try_end, unknown,
+  ro_node_at, ro_node_wa, ro_node_wabc, ro_node_wb, stack_alloc, stack_release, stack_top, try_begin, try_end, unknown,
 )
 let env.package.prelude_h.(prelude_op)
 let env.package.store_h.(
@@ -692,7 +692,7 @@ let cm_collect : mut ram -> mut cmach -> u64 -> u64 / alloc, state, diverge, fai
 let cm_extend : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm body val_ env_ -> (
     let bi := body << 1;
-    let w := match true with | _ when bi < vec.len m.nodes -> m.nodes[bi] | _ -> 0;
+    let w := ro_node_at (ref m) bi;
     match w < 512 with
       | true -> 0
       | false -> (
@@ -817,9 +817,7 @@ let cm_delay_shared : mut cmach -> u32 -> u32 / alloc, state, diverge, fail esca
 let cm_delay : mut ram -> mut cmach -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m cm row_ env_ -> (
     let ri := row_ << 1;
-    let (w, a) := match true with
-      | _ when (ri < 0xffffffff) ∧ (ri + 1 < vec.len m.nodes) -> (m.nodes[ri], m.nodes[ri + 1])
-      | _ -> (0, 0);
+    let (w, a) := ro_node_wa (ref m) ri;
     match w & 15 with
       | 0 -> cm_lookup cm env_ a
       | _ -> match w < 512 with
@@ -1150,9 +1148,7 @@ let cm_iota_find : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, 
 let cm_iota_bind : mut ram -> mut cmach -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m cm arg body env_ -> (
     let bi := body << 1;
-    let (w, b) := match true with
-      | _ when (bi < 0xfffffffe) ∧ (bi + 2 < vec.len m.nodes) -> (m.nodes[bi], m.nodes[bi + 2])
-      | _ -> (0, 0);
+    let (w, b) := ro_node_wb (ref m) bi;
     (match decide_bool ((w & 15) = t_lam) with | true -> () | false -> stop m);
     let e := cm_extend m cm b arg env_;
     (b, e)
@@ -1983,10 +1979,7 @@ let cm_force_row_step : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc
       )
       | _ -> (let c := cm_turn m cm (cell_of row x0 ce0); (cell_x c, cell_env c));
     let ni := x << 1;
-    let (w, a, b, r) := match true with
-      | _ when (ni < 0xfffffffd) ∧ (ni + 3 < vec.len m.nodes) ->
-        (m.nodes[ni], m.nodes[ni + 1], m.nodes[ni + 2], m.nodes[ni + 3])
-      | _ -> (0, 0, 0, 0);
+    let (w, a, b, r) := ro_node_wabc (ref m) ni;
     match w & 15 with
       | 3 -> (
         let d := cm_delay m cm b ce;
@@ -2070,7 +2063,12 @@ let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, sta
       let f64 := u64 cm.fuel;
       let b0 := match rem < f64 with | true -> u32 (rem & 0xffffffff) | false -> cm.fuel;
       let (st, rx, rce, rc0, rsp, rb) :=
-        cm_force_row_vecs (ref m.nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0;
+        (match m.shared with
+          | true -> (
+            let ro := arc.view (ref m.ro);
+            cm_force_row_vecs (ref ro.nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0
+          )
+          | false -> cm_force_row_vecs (ref m.nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0);
       let used := b0 - rb;
       cm.steps := cm.steps + u64 used;
       cm.fuel := cm.fuel - used;

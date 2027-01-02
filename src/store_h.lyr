@@ -11,16 +11,17 @@ let env.package.lay_store_h.(
   task_begun, task_careful, task_early, task_large,
 )
 let env.package.machine.(
-  escape, ld32, ld64, ld8, no_memory, ram, st32, st8,
+  escape, ld32, ld64, ld8, no_memory, ram, ro_decl_at, ro_don_at, ro_node_at, ro_node_wa,
+  ro_node_wa_rep, ro_node_wab, ro_node_wabc, st32, st8,
 )
 let env.core.arith.(div)
-let env.core.array.(array, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u8, u32, u64)
 let env.core.result.(err, ok)
-let env.std.(vec)
+let env.std.(slice, vec)
 let env.alloc.vec.(reserve)
 
 // ---- Native Store.nodes (m.nodes : vec u32, 6 u32s per node; row = number * 3, base = row * 2)
@@ -61,12 +62,44 @@ let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, fail escape
   )
 
 let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
-  | m row off -> (
-    let i := (row << 1) + off;
-    match true with
-      | _ when i < vec.len m.nodes -> m.nodes[i]
-      | _ -> 0
-  )
+  | m row off -> ro_node_at (ref m) ((row << 1) + off)
+
+let eval_call_lams_s : ref (slice u32) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | ns tag row n k -> match k < n with
+    | false -> (row, k)
+    | true -> (
+      let i := row << 1;
+      match true with
+        | _ when (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) -> (
+          match decide_bool ((ns[i] & 15) = tag) with
+            | false -> (row, k)
+            | true -> (
+              let b := ns[i + 2];
+              let k1 := k + 1;
+              match k1 < n with
+                | false -> (b, k1)
+                | true -> (
+                  let j := b << 1;
+                  match true with
+                    | _ when (j < 0xfffffffe) ∧ (j + 2 < slice.len ns) -> (
+                      match decide_bool ((ns[j] & 15) = tag) with
+                        | false -> (b, k1)
+                        | true -> eval_call_lams_s ns tag ns[j + 2] n (k1 + 1)
+                    )
+                    | _ -> (b, k1)
+                )
+            )
+        )
+        | _ -> (row, k)
+    )
+
+let {pub} ro_eval_call_lams : ref ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | m tag b0 n k -> match m.shared with
+    | true -> (
+      let ro := arc.view (ref m.ro);
+      eval_call_lams_s (vec.view (ref ro.nodes)) tag b0 n k
+    )
+    | false -> eval_call_lams_s (vec.view (ref m.nodes)) tag b0 n k
 
 let {pub} row_get_w : mut ram -> u32 -> u32 :=
   | m row -> row_get_field m row 0
@@ -87,76 +120,42 @@ let {pub} row_get_rep : mut ram -> u32 -> u32 :=
   | m row -> row_get_field m row 5
 
 let {pub} row_get_wa : mut ram -> u32 -> (u32, u32) :=
-  | m row -> (
-    let i := row << 1;
-    match true with
-      | _ when (i < 0xffffffff) ∧ (i + 1 < vec.len m.nodes) -> (m.nodes[i], m.nodes[i + 1])
-      | _ -> (0, 0)
-  )
+  | m row -> ro_node_wa (ref m) (row << 1)
 
 let {pub} row_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
-  | m row -> (
-    let i := row << 1;
-    match true with
-      | _ when (i < 0xfffffffe) ∧ (i + 2 < vec.len m.nodes) ->
-        (m.nodes[i], m.nodes[i + 1], m.nodes[i + 2])
-      | _ -> (0, 0, 0)
-  )
+  | m row -> ro_node_wab (ref m) (row << 1)
 
 let {pub} row_get_wabc : mut ram -> u32 -> (u32, u32, u32, u32) :=
-  | m row -> (
-    let i := row << 1;
-    match true with
-      | _ when (i < 0xfffffffd) ∧ (i + 3 < vec.len m.nodes) ->
-        (m.nodes[i], m.nodes[i + 1], m.nodes[i + 2], m.nodes[i + 3])
-      | _ -> (0, 0, 0, 0)
-  )
+  | m row -> ro_node_wabc (ref m) (row << 1)
 
 // w, a and the first copy of the row
 let {pub} row_get_wa_copy : mut ram -> u32 -> (u32, u32, u32) :=
   | m row -> (
-    let i := row << 1;
-    match true with
-      | _ when (i < 0xfffffffa) ∧ (i + 5 < vec.len m.nodes) -> (
-        let w := m.nodes[i];
-        let r := match w & f_copy with
-          | 0 -> row
-          | _ -> m.nodes[i + 5];
-        (w, m.nodes[i + 1], r)
-      )
-      | _ -> (0, 0, 0)
+    let (w, a, rep) := ro_node_wa_rep (ref m) (row << 1);
+    let r := match w & f_copy with
+      | 0 -> row
+      | _ -> rep;
+    (w, a, r)
   )
 
 let {pub} row_get_u64 : mut ram -> u32 -> u64 :=
   | m row -> (
-    let i1 := (row << 1) + 1;
-    match true with
-      | _ when (i1 < 0xffffffff) ∧ (i1 + 1 < vec.len m.nodes) ->
-        (u64 m.nodes[i1] | (u64 m.nodes[i1 + 1] << 32))
-      | _ -> 0
+    let (lo, hi) := ro_node_wa (ref m) ((row << 1) + 1);
+    u64 lo | (u64 hi << 32)
   )
 
 let {pub} row_get_const_levels : mut ram -> u32 -> u64 :=
   | m row -> (
-    let i2 := (row << 1) + 2;
-    match true with
-      | _ when (i2 < 0xffffffff) ∧ (i2 + 1 < vec.len m.nodes) ->
-        (u64 m.nodes[i2] | (u64 m.nodes[i2 + 1] << 32))
-      | _ -> 0
+    let (lo, hi) := ro_node_wa (ref m) ((row << 1) + 2);
+    u64 lo | (u64 hi << 32)
   )
 
 let {pub} row_first_copy : mut ram -> u32 -> u32 :=
   | m row -> (
-    let i := row << 1;
-    let ir := i + 5;
-    match true with
-      | _ when (i < 0xfffffffa) ∧ (ir < vec.len m.nodes) -> (
-        let w := m.nodes[i];
-        match w & f_copy with
-          | 0 -> row
-          | _ -> m.nodes[ir]
-      )
-      | _ -> row
+    let (w, _, rep) := ro_node_wa_rep (ref m) (row << 1);
+    match w & f_copy with
+      | 0 -> row
+      | _ -> rep
   )
 
 let {pub} row_set_field : mut ram -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -349,14 +348,12 @@ let store_decl_at_slow : mut ram -> u64 -> u32 -> u32 / fail escape :=
 // u32 Store::decl_at(u32 name)  (store.h:219)
 let {pub} store_decl_at : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self name -> match decide_bool (self = gv_g) with
-    | true -> match true with
-      | _ when name < vec.len m.don_v -> (
-        let d := m.don_v[name];
-        match d with
-          | 0xffffffff -> store_decl_at_slow m self name
-          | _ -> d
-      )
-      | _ -> store_decl_at_slow m self name
+    | true -> (
+      let d := ro_don_at (ref m) name;
+      match d with
+        | 0xffffffff -> store_decl_at_slow m self name
+        | _ -> d
+    )
     | false -> store_decl_at_slow m self name
 
 let sync_don_loop : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -397,9 +394,7 @@ let sync_decls_loop : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge
 let {pub} decl_get_u64 : mut ram -> u64 -> u32 -> u64 :=
   | m d w -> (
     let i := u32 (((d - m.fk_decls_p) >> 3) & 0xffffffff) + w;
-    match true with
-      | _ when i < vec.len m.decls_v -> m.decls_v[i]
-      | _ -> 0
+    ro_decl_at (ref m) i
   )
 
 let {pub} decl_get_name : mut ram -> u64 -> u32 :=
@@ -451,6 +446,7 @@ let {pub} decl_get_ext : mut ram -> u64 -> u64 :=
   | m d -> decl_get_u64 m d 7
 
 let {pub} store_sync_native : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m when m.shared -> ()
   | m -> (
     let decls := ld64 m (gv_g + store_decls);
     let ndecls := ld32 m (gv_g + store_ndecls);

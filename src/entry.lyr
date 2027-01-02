@@ -1,15 +1,18 @@
-let env.package.base.(base_init)
-let env.package.check.(check_init)
+let env.package.base.(base_init, now_seconds)
+let env.package.check.(
+  check_init, check_par_begin, check_par_end, par_plan, push_out, run_one_worker, worker_out,
+  workerstate_stride,
+)
 let env.package.fast_h.(fast_h_init)
 let env.package.fast_info.(fast_info_init)
 let env.package.fast_tc.(fast_tc_init)
 let env.package.implicit.(implicit_init)
 let env.package.machine.(
   bug, bug_number, bug_what, cstr, escape, file_load, file_reserve, i32_of_u32, is_bug_at, ld64, ld8, made,
-  no_memory, quit, ram, ram_new, say, st64, xmalloc,
+  no_memory, quit, ram, ram_freeze, ram_new, ro_clone, say, st64, xmalloc,
 )
 let env.package.stream.(file_stream_init)
-let env.package.main.(main_init, main_option, plu_main)
+let env.package.main.(main_check_finish, main_init, main_option, plu_main, plu_prep, plu_prepare)
 let env.package.options.(read_environment)
 let env.package.prelude.(prelude_init)
 let env.package.reader_1.(reader_init)
@@ -17,11 +20,13 @@ let env.package.ref_dbg.(ref_dbg_init)
 let env.package.ref_decl.(ref_decl_init)
 let env.package.sha256.(sha256_init)
 let env.package.store_h.(store_h_init)
+let env.core.array.(vec)
 let env.core.bool.(false, true)
 let env.core.option.(none, some)
 let env.core.text.(str, string)
 let env.core.effect.(attempt, diverge, fail, log, state)
-let env.core.mem.(alloc, mut)
+let env.core.task.(async, future, scope, spawn)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u32, u64)
 let env.core.result.(err, ok)
 let env.std.(fs, vec)
@@ -114,7 +119,45 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, d
           )
       ));
     let argc := i32_of_u32 (n + 1);
-    plu_main m argc argv
+    let prep := plu_prepare m argc argv;
+    match prep.done with
+      | true -> prep.rc
+      | false -> (
+        let t0 := now_seconds m;
+        let plan := check_par_begin m prep.opt;
+        let rc := match plan.done with
+          | true -> plan.rc
+          | false -> (
+            let brk := m.brk;
+            let near_end := m.near_end;
+            let far_brk := m.far_brk;
+            let format := m.fk_format_v;
+            let decls_p := m.fk_decls_p;
+            let nnames := m.nnames_v;
+            let ws := plan.ws;
+            let stride := workerstate_stride;
+            let snap := ram_freeze m;
+            let s0 := ro_clone (ref snap);
+            let s1 := ro_clone (ref snap);
+            let s2 := ro_clone (ref snap);
+            let s3 := ro_clone (ref snap);
+            let s4 := ro_clone (ref snap);
+            let s5 := ro_clone (ref snap);
+            let s6 := ro_clone (ref snap);
+            let s7 := ro_clone (ref snap);
+            let outs : vec worker_out := mut (vec.empty ());
+            push_out (run_one_worker s0 brk near_end far_brk format decls_p nnames (ws + 0 * stride) plan.b0 plan.b1) outs;
+            push_out (run_one_worker s1 brk near_end far_brk format decls_p nnames (ws + 1 * stride) plan.b1 plan.b2) outs;
+            push_out (run_one_worker s2 brk near_end far_brk format decls_p nnames (ws + 2 * stride) plan.b2 plan.b3) outs;
+            push_out (run_one_worker s3 brk near_end far_brk format decls_p nnames (ws + 3 * stride) plan.b3 plan.b4) outs;
+            push_out (run_one_worker s4 brk near_end far_brk format decls_p nnames (ws + 4 * stride) plan.b4 plan.b5) outs;
+            push_out (run_one_worker s5 brk near_end far_brk format decls_p nnames (ws + 5 * stride) plan.b5 plan.b6) outs;
+            push_out (run_one_worker s6 brk near_end far_brk format decls_p nnames (ws + 6 * stride) plan.b6 plan.b7) outs;
+            push_out (run_one_worker s7 brk near_end far_brk format decls_p nnames (ws + 7 * stride) plan.b7 plan.b8) outs;
+            check_par_end m (ref plan) (ref outs)
+          );
+        main_check_finish m rc prep.verbose prep.begun t0 prep.threads
+      )
   )
 
 let report : str -> () / io :=

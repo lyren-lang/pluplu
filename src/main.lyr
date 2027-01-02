@@ -612,11 +612,8 @@ let main_digest_tell : mut ram -> () / alloc, state, diverge, fail escape :=
     stack_release m top
   )
 
-// the check, its report, and the giving back of the pages  (main.cpp:162-172)
-let main_check : mut ram -> u64 -> bool -> f64 -> i32 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
-  | m opt verbose begun threads -> (
-    let t0 := now_seconds m;
-    let rc := check_export m opt;
+let {pub} main_check_finish : mut ram -> i32 -> bool -> f64 -> f64 -> i32 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m rc verbose begun t0 threads -> (
     (match verbose with
       | true -> (
         let now := now_seconds m;
@@ -645,6 +642,14 @@ let main_check : mut ram -> u64 -> bool -> f64 -> i32 -> i32 / clock, fs.read, a
       )
       | false -> ());
     rc
+  )
+
+// the check, its report, and the giving back of the pages  (main.cpp:162-172)
+let main_check : mut ram -> u64 -> bool -> f64 -> i32 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m opt verbose begun threads -> (
+    let t0 := now_seconds m;
+    let rc := check_export m opt;
+    main_check_finish m rc verbose begun t0 threads
   )
 
 // the modes after the export is read  (main.cpp:129-161)
@@ -754,6 +759,71 @@ let {pub} plu_main : mut ram -> i32 -> u64 -> i32 / clock, fs.read, alloc, state
       | false -> i32_of_u32 exit_decline;
     stack_release m top;
     rc
+  )
+
+// Entry-module split: parse args + read export, returning (done, rc, opt, verbose, begun, threads).
+let {pub} plu_prep := (
+  done : bool,
+  rc : i32,
+  opt : u64,
+  verbose : bool,
+  begun : f64,
+  threads : i32,
+)
+
+let plu_prep_done : i32 -> plu_prep :=
+  | rc -> plu_prep (done := true, rc := rc, opt := 0, verbose := false, begun := 0.0, threads := 1)
+
+let {pub} plu_prepare : mut ram -> i32 -> u64 -> plu_prep / clock, fs.read, alloc, state, diverge, fail escape :=
+  | m argc argv -> (
+    let begun := now_seconds m;
+    let l := xmalloc m main_locals_sizeof;
+    memset m l 0 main_locals_sizeof;
+    st32 m (l + main_threads) 1;
+    st64 m (l + main_stack_mb) 1024;
+    let n := u32_of_i32 argc;
+    match main_args m n argv l 1 with
+      | false -> plu_prep_done (i32_of_u32 exit_decline)
+      | true -> (
+        let path := ld64 m (l + main_path);
+        match path with
+          | 0 -> (
+            say m "usage: pluplu [-j N] [-v] FILE\n";
+            plu_prep_done (i32_of_u32 exit_decline)
+          )
+          | _ -> (
+            let asked := i32_of_u32 (ld32 m (l + main_threads));
+            let threads : i32 := match asked < 1 with | true -> 1 | false -> asked;
+            let verbose := ldb m (l + main_verbose);
+            let stack_mb := ld64 m (l + main_stack_mb);
+            let only := ld64 m (l + main_only);
+            let opt := xmalloc m checkoptions_sizeof;
+            memset m opt 0 checkoptions_sizeof;
+            st32 m (opt + checkoptions_threads) (u32_of_i32 threads);
+            stb m (opt + checkoptions_verbose) verbose;
+            st64 m (opt + checkoptions_stack_bytes) (stack_mb << 20);
+            st64 m (opt + checkoptions_only) only;
+            let check := main_checks m l;
+            let meanwhile := match check with | true -> check_meanwhile m opt | false -> 0;
+            let read_rc := read_export m path threads verbose meanwhile;
+            match read_rc with
+              | 0 -> (
+                let show := ld64 m (l + main_show);
+                let print_closure := ld64 m (l + main_print_closure);
+                let print_pins := ld64 m (l + main_print_pins);
+                let digest := ldb m (l + main_digest);
+                let read_only := ldb m (l + main_read_only);
+                match true with
+                  | _ when 0 < show -> plu_prep_done (main_show_name m show)
+                  | _ when 0 < print_closure -> (prelude_print_closure m print_closure; plu_prep_done 0)
+                  | _ when 0 < print_pins -> (prelude_print_pins m print_pins; plu_prep_done 0)
+                  | _ when digest -> (main_digest_tell m; plu_prep_done 0)
+                  | _ when read_only -> plu_prep_done 0
+                  | _ -> plu_prep (done := false, rc := 0, opt := opt, verbose := verbose, begun := begun, threads := threads)
+              )
+              | _ -> plu_prep_done read_rc
+          )
+      )
   )
 
 // Called once by main before anything else of main.cpp is used: the constructors of its

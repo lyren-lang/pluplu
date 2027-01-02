@@ -6,7 +6,7 @@ let env.package.lay_base_h.(arena_sizeof)
 let env.package.lay_bignum.(powten_d, powten_n, powten_sizeof)
 let env.package.lay_bignum_h.(bn_d, bn_n, bn_nz)
 let env.package.machine.(
-  bug, bug_at, clz64, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, shl64, shr64, memcpy, memmove, memset,
+  bug, bug_at, clz64, cow_page, ctz64, decline, div64, escape, ld32, ld64, ld8, map_get, shl64, shr64, memcpy, memmove, memset,
   ram, st32, st64, st8, stack_alloc, stack_release, stack_top, xfree, xmalloc,
 )
 let env.core.arith.(div, mod)
@@ -28,7 +28,7 @@ let bn_ld_hdr : mut ram -> u64 -> u64 / fail escape :=
     let wi := ((a - 64) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
-      | _ when (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> m.w[k]
+      | _ when (wi < m.near_lim) ∧ (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> m.w[k]
       | _ -> ld64 m a
   )
 
@@ -37,7 +37,7 @@ let bn_st_hdr : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape
     let wi := ((a - 64) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
-      | _ when (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> (m.w[k] := v;)
+      | _ when (wi < m.near_lim) ∧ (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> (m.w[k] := v;)
       | _ -> st64 m a v
   )
 
@@ -159,7 +159,7 @@ let bn_zero_pages_slow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
 
 let bn_zero_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d n when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let di := ((d - 64) >> 3) + 8192;
     match (di < wlen) ∧ (n ≤ wlen - di) with
       | true -> bn_zero_words m.w (u32 (di & 0xffffffff)) (u32 (n & 0xffffffff))
@@ -232,7 +232,7 @@ let bn_copy_pages_slow : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, dive
 
 let bn_copy_pages : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let di := ((d - 64) >> 3) + 8192;
     let si := ((s - 64) >> 3) + 8192;
     match (di < wlen) ∧ (si < wlen) ∧ (n ≤ wlen - di) ∧ (n ≤ wlen - si) with
@@ -266,7 +266,7 @@ let trim_limbs_slow : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail
 let trim_limbs : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | _ _ 0 -> 0
   | m d n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let di := ((d - 64) >> 3) + 8192;
     match (di < wlen) ∧ (n ≤ wlen - di) with
       | true -> (
@@ -287,6 +287,24 @@ let {pub} bn_trim : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
 
 
 // Far-page fallback for (r, a, b) of length n: returns (ri, ai, bi, cnt)
+let bn_page_get : mut ram -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
+  | m vp writable -> match m.shared with
+    | true -> (
+      let p0 := match vp < vec.len m.pt with | true -> m.pt[vp] | false -> 0;
+      match p0 with
+        | 0 -> cow_page m vp
+        | 0xffff0000 -> cow_page m vp
+        | p -> p
+    )
+    | false -> match true with
+      | _ when vp < vec.len m.pt -> (
+        let p := m.pt[vp];
+        match writable with
+          | true -> (match p with | 0 -> map_get m vp | _ -> p)
+          | false -> p
+      )
+      | _ -> fail (bug_at 5 (u64 vp))
+
 let bn_pages3_far : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m r a b n -> (
     let roff := r - 64;
@@ -296,10 +314,10 @@ let bn_pages3_far : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) 
     let avp := u32 ((aoff >> 16) & 0xffffffff);
     let bvp := u32 ((boff >> 16) & 0xffffffff);
     match (roff < 0x7ffffff00) ∧ (aoff < 0x7ffffff00) ∧ (boff < 0x7ffffff00) with
-      | true when (rvp < vec.len m.pt) ∧ (avp < vec.len m.pt) ∧ (bvp < vec.len m.pt) -> (
-        let ap := m.pt[avp];
-        let bp := m.pt[bvp];
-        let rp0 := m.pt[rvp];
+      | true -> (
+        let ap := bn_page_get m avp false;
+        let bp := bn_page_get m bvp false;
+        let rp := bn_page_get m rvp true;
         let rwi := u32 ((roff >> 3) & 8191);
         let awi := u32 ((aoff >> 3) & 8191);
         let bwi := u32 ((boff >> 3) & 8191);
@@ -309,7 +327,6 @@ let bn_pages3_far : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) 
         let m1 := match rrem < arem with | true -> rrem | false -> arem;
         let m2 := match m1 < brem with | true -> m1 | false -> brem;
         let cnt := u32 ((match n < m2 with | true -> n | false -> m2) & 0xffffffff);
-        let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
         (rp + rwi, ap + awi, bp + bwi, cnt)
       )
       | _ -> fail (bug_at 5 (u64 r))
@@ -318,7 +335,7 @@ let bn_pages3_far : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) 
 // Resolve one page chunk (or full contiguous near span) for (r, a, b) of length n
 let bn_pages3 : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m r a b n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     let bi := ((b - 64) >> 3) + 8192;
@@ -335,16 +352,15 @@ let bn_pages2_far : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, sta
     let rvp := u32 ((roff >> 16) & 0xffffffff);
     let avp := u32 ((aoff >> 16) & 0xffffffff);
     match (roff < 0x7ffffff00) ∧ (aoff < 0x7ffffff00) with
-      | true when (rvp < vec.len m.pt) ∧ (avp < vec.len m.pt) -> (
-        let ap := m.pt[avp];
-        let rp0 := m.pt[rvp];
+      | true -> (
+        let ap := bn_page_get m avp false;
+        let rp := bn_page_get m rvp true;
         let rwi := u32 ((roff >> 3) & 8191);
         let awi := u32 ((aoff >> 3) & 8191);
         let rrem := u64 (8192 - rwi);
         let arem := u64 (8192 - awi);
         let m1 := match rrem < arem with | true -> rrem | false -> arem;
         let cnt := u32 ((match n < m1 with | true -> n | false -> m1) & 0xffffffff);
-        let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
         (rp + rwi, ap + awi, cnt)
       )
       | _ -> fail (bug_at 5 (u64 r))
@@ -353,7 +369,7 @@ let bn_pages2_far : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, sta
 // Resolve one page chunk (or full contiguous near span) for (r, a) of length n
 let bn_pages2 : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m r a n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
@@ -362,13 +378,13 @@ let bn_pages2 : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, state, 
   )
 
 // Far-page fallback for (a) of length n: returns (ai, cnt)
-let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / fail escape :=
+let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m a n -> (
     let aoff := a - 64;
     let avp := u32 ((aoff >> 16) & 0xffffffff);
     match aoff < 0x7ffffff00 with
-      | true when avp < vec.len m.pt -> (
-        let ap := m.pt[avp];
+      | true -> (
+        let ap := bn_page_get m avp false;
         let awi := u32 ((aoff >> 3) & 8191);
         let arem := u64 (8192 - awi);
         let cnt := u32 ((match n < arem with | true -> n | false -> arem) & 0xffffffff);
@@ -378,9 +394,9 @@ let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / fail escape :=
   )
 
 // Resolve one page chunk (or full contiguous near span) for (a) of length n
-let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / fail escape :=
+let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m a n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ai := ((a - 64) >> 3) + 8192;
     match (ai < wlen) ∧ (n ≤ wlen - ai) with
       | true -> (u32 (ai & 0xffffffff), u32 (n & 0xffffffff))
@@ -431,7 +447,7 @@ let bn_add_n_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / al
 
 let bn_add_n_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a b n c when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     let bi := ((b - 64) >> 3) + 8192;
@@ -491,7 +507,7 @@ let bn_sub_n_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / al
 
 let bn_sub_n_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a b n bw when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     let bi := ((b - 64) >> 3) + 8192;
@@ -557,7 +573,7 @@ let {pub} add_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
     0
   )
   | m r a n b -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
@@ -576,7 +592,7 @@ let {pub} add_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
 let add_1_inplace : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | _ _ 0 b -> b
   | m r n b -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (n ≤ wlen - ri) with
       | true -> (
@@ -639,7 +655,7 @@ let {pub} sub_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
     0
   )
   | m r a n b -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
@@ -685,7 +701,7 @@ let bn_mul_1_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / al
 
 let bn_mul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a n b c when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
@@ -736,7 +752,7 @@ let bn_addmul_1_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 /
 
 let bn_addmul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a n b c when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
@@ -814,7 +830,7 @@ let cmp_n_slow : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fa
 let {pub} cmp_n : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
   | _ _ _ 0 -> 0
   | m a b n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ai := ((a - 64) >> 3) + 8192;
     let bi := ((b - 64) >> 3) + 8192;
     match (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
@@ -959,7 +975,7 @@ let mul_base_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> () / st
 let {pub} mul_base : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m r a an b bn -> (
     let total := an + bn;
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     let bi := ((b - 64) >> 3) + 8192;
@@ -1114,7 +1130,7 @@ let bn_lshift_pages_slow : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / a
 
 let bn_lshift_pages : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a n s c when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
@@ -1320,7 +1336,7 @@ let {pub} mul_shifts : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool
         match nz with
           | 0 -> mul_shifts_dense_pages m r a an b bn width 0 0
           | _ -> (
-            let wlen := u64 (vec.len m.w);
+            let wlen := m.near_lim;
             let ri := ((r - 64) >> 3) + 8192;
             let ai := ((a - 64) >> 3) + 8192;
             let bi := ((b - 64) >> 3) + 8192;
@@ -1722,7 +1738,7 @@ let {pub} divrem_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, 
     let s := clz64 d;
     let dn := shl64 d (u64 s);
     let v := invert_limb m dn;
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let qi := ((q - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     match (0 < an) ∧ (qi < wlen) ∧ (ai < wlen) ∧ (an ≤ wlen - qi) ∧ (an ≤ wlen - ai) with
@@ -2177,7 +2193,7 @@ let bn_add_disjoint_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / a
 
 let bn_add_disjoint : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m rd ad bd n i when i < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let bytes := i << 3;
     let rem := n - i;
     let ri := ((rd + bytes - 64) >> 3) + 8192;
@@ -2773,7 +2789,7 @@ let combine_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, sta
 // void combine<...>(u64* r, const u64* a, const u64* b, size_t n, f)  (bignum.cpp:732)
 let {pub} combine : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m r a b n f when 0 < n -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let ai := ((a - 64) >> 3) + 8192;
     let bi := ((b - 64) >> 3) + 8192;
@@ -3010,7 +3026,7 @@ let bn_shr_and_sparse :
     bn_zero_pages m (r + bn_d) n;
     let rd := r + bn_d;
     let md := mask + bn_d;
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((rd - 64) >> 3) + 8192;
     let xi := ((x - 64) >> 3) + 8192;
     let mi := ((md - 64) >> 3) + 8192;

@@ -543,10 +543,10 @@ let hash_bytes_wide_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 -> u64 ->
 let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
   | m p n seed -> (
     let h := seed ^ (n * 0x9e3779b97f4a7c15);
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let wi := ((p - 64) >> 3) + 8192;
     let words := (n + 7) >> 3;
-    match decide_bool ((p & 7) = 0) ∧ (wi < wlen) ∧ (words ≤ wlen - wi) with
+    match decide_bool ((p & 7) = 0) ∧ (wi < wlen) ∧ (words ≤ wlen - wi) ∧ (wi < u64 (vec.len m.w)) with
       | true -> (match 64 ≤ n with
         | true -> hash_bytes_wide_near (vec.view m.w) (u32 (wi & 0xffffffff)) n h h h h
         | false -> hash_bytes_words_near (vec.view m.w) (u32 (wi & 0xffffffff)) n h)

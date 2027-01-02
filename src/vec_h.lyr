@@ -74,7 +74,7 @@ let vec_collect_pair : mut ram -> u64 -> u64 -> u64 -> (u32, u32) / alloc, state
     let dvp := u32 ((doff >> 16) & 0xffffffff);
     let sbyte := u32 (soff & 65535);
     let dbyte := u32 (doff & 65535);
-    match decide_bool ((((src & 3) | (dst & 3)) = 0) ∧ ((soff | doff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (dbyte ≤ 65248)) with
+    match decide_bool ((((src & 3) | (dst & 3)) = 0) ∧ ((soff | doff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (dbyte ≤ 65248)) ∧ (0 < m.near_lim) with
       | false -> (
         let (k, best) := collect_max_slow m mask src dst 0 0;
         memset m (dst + u64 k * 4) 0 (u64 ((8 - mod k 8) * 4));
@@ -146,7 +146,7 @@ let {pub} vec_spread : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diver
     let dvp := u32 ((doff >> 16) & 0xffffffff);
     let sbyte := u32 (soff & 65535);
     let dbyte := u32 (doff & 65535);
-    match decide_bool ((((src & 3) | (dst & 3)) = 0) ∧ ((soff | doff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (dbyte ≤ 65280)) with
+    match decide_bool ((((src & 3) | (dst & 3)) = 0) ∧ ((soff | doff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (dbyte ≤ 65280)) ∧ (0 < m.near_lim) with
       | false -> spread_slow m mask src dst 0
       | true -> match pt_pair m.pt svp dvp with
         | (sp, dp0, true) -> (
@@ -176,7 +176,7 @@ let vec_hash_slow_rest : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 / diverge, f
 let {pub} vec_hash_words : mut ram -> u32 -> u64 -> u32 -> u32 / diverge, fail escape :=
   | m wv q k -> (
     let need := match k < 4 with | true -> u64 4 | false -> u64 k;
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let qi64 := ((q - 64) >> 3) + 8192;
     let qi := u32 (qi64 & 0xffffffff);
     match true with
@@ -212,7 +212,7 @@ let read4_w : ref (vec u64) -> u32 -> (u64, u64, u64, u64) / fail escape :=
 // bool vec::same_words(void* r, const u64* q, u32 k)  (vec.h:214)
 let {pub} vec_same_words : mut ram -> u64 -> u64 -> u32 -> bool / fail escape :=
   | m r q k -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ri := ((r - 64) >> 3) + 8192;
     let qi := ((q - 64) >> 3) + 8192;
     match decide_bool (((r | q) & 7) = 0) ∧ (ri < wlen) ∧ (qi < wlen) ∧ (4 ≤ wlen - ri) ∧ (4 ≤ wlen - qi) with
@@ -300,7 +300,7 @@ let {pub} vec_far_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc
     let rvp := u32 ((roff >> 16) & 0x7ffff);
     let sbyte := u32 (soff & 65535);
     let rwi := u32 ((roff >> 3) & 8191);
-    match decide_bool ((((ret & 7) | (src & 3)) = 0) ∧ ((soff | roff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (rwi ≤ 8184)) with
+    match decide_bool ((((ret & 7) | (src & 3)) = 0) ∧ ((soff | roff) < 0x7ffffff00) ∧ (sbyte ≤ 65280) ∧ (rwi ≤ 8184)) ∧ (0 < m.near_lim) with
       | true -> (match pt_pair m.pt svp rvp with
         | (sp, rp0, true) -> (
           let rp := match rp0 with | 0 -> map_get m rvp | _ -> rp0;
@@ -333,7 +333,7 @@ let {pub} vec_near_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / allo
 // u64 vec::place(const vec::Key* k)  (vec.h:400)
 let {pub} vec_place : mut ram -> u64 -> u64 / fail escape :=
   | m k -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ki := ((k - 64) >> 3) + 8192;
     match decide_bool ((k & 7) = 0) ∧ (ki < wlen) ∧ (8 ≤ wlen - ki) with
       | true -> (
@@ -369,7 +369,7 @@ let {pub} vec_place : mut ram -> u64 -> u64 / fail escape :=
 // bool vec::is_key(const u32* e, const vec::Key* k)  (vec.h:406)
 let {pub} vec_is_key : mut ram -> u64 -> u64 -> bool / fail escape :=
   | m e k -> (
-    let wlen := u64 (vec.len m.w);
+    let wlen := m.near_lim;
     let ei := ((e - 64) >> 3) + 8192;
     let ki := ((k - 64) >> 3) + 8192;
     match decide_bool (((e | k) & 7) = 0) ∧ (ei < wlen) ∧ (ki < wlen) ∧ (8 ≤ wlen - ei) ∧ (8 ≤ wlen - ki) with
@@ -418,7 +418,7 @@ let {pub} vec_which : mut ram -> u64 -> u8 -> u64 / fail escape :=
     let pi := ((p - 64) >> 3) + 8192;
     let i0 := u32 (pi & 0xffffffff);
     match true with
-      | _ when ((p & 7) = 0) ∧ (pi < 0x7ffffff0) ∧ (i0 < 0x7ffffff0) ∧ (i0 + 1 < vec.len m.w) -> (
+      | _ when ((p & 7) = 0) ∧ (pi + 1 < m.near_lim) ∧ (pi < 0x7ffffff0) ∧ (i0 < 0x7ffffff0) ∧ (i0 + 1 < vec.len m.w) -> (
         let x0 := m.w[i0] ^ pat;
         let f0 := ((x0 - one) & ~x0 & top) >> 7;
         let b0 := (f0 * 0x0102040810204080) >> 56;

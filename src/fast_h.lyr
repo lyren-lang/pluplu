@@ -58,7 +58,7 @@ let env.package.lay_wk_h.(wellknown_nat_zero)
 let env.package.level.(levels_normalize)
 let env.package.level_h.(levels_ctor, names_ctor)
 let env.package.machine.(
-  escape, ld32, ld64, ld8, ldb, lit, made, memcpy, memset, ram, st32, st64, stack_alloc, stack_release,
+  escape, ld32, ld64, ld8, ldb, lit, made, memcpy, memset, ram, ro_don_at, st32, st64, stack_alloc, stack_release,
   stack_top, unknown,
 )
 let env.package.probe_h.(probebudget_ctor)
@@ -970,8 +970,8 @@ let {pub} fk_body_reads0 : mut ram -> u64 -> u32 -> bool :=
 // const Decl* FK::find(u32 name)  (fast.h:693)
 let {pub} fk_find : mut ram -> u64 -> u32 -> u64 :=
   | m _ name -> match true with
-    | _ when (name < m.nnames_v) ∧ (name < vec.len m.don_v) -> (
-      let di := m.don_v[name];
+    | _ when name < m.nnames_v -> (
+      let di := ro_don_at (ref m) name;
       match decide_bool (di = none_) with
         | true -> 0
         | false -> match (di - m.fk_hidden_at_v) < m.fk_hidden_n_v with

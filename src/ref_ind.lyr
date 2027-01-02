@@ -464,7 +464,7 @@ let ind_is_ind_name_pages : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state,
     let cnt := match rem < room with
       | true -> rem
       | false -> room;
-    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < cnt)) with
+    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < cnt)) ∧ (0 < m.near_lim) with
       | false -> (
         let nm := ld32 m p;
         match decide_bool (nm = name) with
@@ -887,7 +887,7 @@ let ind_find_u32_pages : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
     let nwords := match pairs_avail < room with
       | true -> pairs_avail
       | false -> room;
-    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < nwords)) with
+    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < nwords)) ∧ (0 < m.near_lim) with
       | false -> (
         let x := ld32 m p;
         match decide_bool (x = target) with

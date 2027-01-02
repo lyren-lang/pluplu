@@ -15,7 +15,7 @@ let env.package.const_closed.(range, row)
 let env.package.const_ref_h.(rstore_all)
 let env.package.const_store_h.(dk_opaque, safe, tk_decl, tk_induct)
 let env.package.const_wk_h.(wki_count)
-let env.package.fast_eval.(faststats_print, fk_init, fk_start_over)
+let env.package.fast_eval.(fk_init, fk_start_over)
 let env.package.fast_h.(faststats_add, faststats_ctor, fk_ctor, fk_totals)
 let env.package.fast_info.(forget_const_info, forget_const_infos)
 let env.package.fast_tc.(fk_check_block, fk_check_decl)
@@ -45,9 +45,11 @@ let env.package.lay_check.(
   workerstate_retry_ns, workerstate_sizeof, workerstate_slowest_ns, workerstate_slowest_task,
   workerstate_to, workerstate_typed_n, workerstate_typed_ns, workerstate_usual_steps, workerstate_why,
 )
-let env.package.lay_check_h.(checkoptions_only, checkoptions_stack_bytes, checkoptions_verbose)
+let env.package.lay_check_h.(checkoptions_only, checkoptions_stack_bytes, checkoptions_threads, checkoptions_verbose)
 let env.package.lay_fast_h.(
-  faststats_accepted, faststats_fallbacks, faststats_sizeof, fk_first_try, fk_format, fk_hidden_at,
+  faststats_accepted, faststats_fallbacks, faststats_open_resets, faststats_probe_lost,
+  faststats_probes, faststats_probes_out, faststats_resets, faststats_sizeof, faststats_steps,
+  faststats_thrown, faststats_units, faststats_waited, fk_first_try, fk_format, fk_hidden_at,
   fk_hidden_n, fk_quot_init, fk_sizeof, fk_step_limit, fk_steps, fk_why,
 )
 let env.package.lay_ref_h.(
@@ -65,8 +67,9 @@ let env.package.lay_wk_h.(wellknown_sizeof)
 let env.package.machine.(
   attempt_begin, attempt_end, bug, decline, decline_cstr, div32, escape, g_decline_msg, g_escape,
   i32_of_u32, is_rejected, ld32, ld64, ld8, ldb, left, lit, made, memcpy, memset, out_f64, out_of_fuel,
-  quit, ram, rejected, rejected_msg, say, say_cstr, st32, st64, st8, stack_alloc, stack_release,
-  stack_top, stb, stderr_, strcmp, try_begin, try_end, u32_of_i32, unknown, xfree, xmalloc,
+  quit, ram, ram_fork_worker, ram_freeze, rejected, rejected_msg, ro_clone, ro_store, say, say_cstr, st32, st64, st8,
+  stack_alloc, stack_release, stack_top, stb, stderr_, strcmp, try_begin, try_end, u32_of_i32, unknown,
+  xfree, xmalloc,
 )
 let env.package.options.(env_large, env_look, env_parts, env_search, env_share, env_skip_names, setting_or)
 let env.package.order.(file_order_is_replayable, has_cycle, quot_comes_out, record_deps, stored_decl)
@@ -77,14 +80,44 @@ let env.package.reader_3.(reader_work_cold)
 let env.package.ref_decl.(rk_check_task)
 let env.package.ref_h.(rk_ctor)
 let env.package.ref_tc_1.(rk_init)
-let env.package.store_h.(store_decl_at)
+let env.package.store_h.(store_decl_at, store_sync_native)
 let env.core.arith.(bits)
 let env.core.arith.(div)
+let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(f64, i32, u8, u32, u64)
 let env.core.result.(err, ok)
+let env.std.(vec)
+
+let faststats_print_millions : u64 -> f64 :=
+  | x -> (f64 (u32 (x >> 32)) * 4294967296.0 + f64 (u32 (x & 0xffffffff))) * 0.000001
+
+let faststats_print : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self -> (
+    let resets := ld64 m (self + faststats_resets);
+    let open_resets := ld64 m (self + faststats_open_resets);
+    let units := ld64 m (self + faststats_units);
+    let steps := ld64 m (self + faststats_steps);
+    say m (made (with attempt ("  ${resets} sessions, ${open_resets} of open values; ")));
+    out_f64 m stderr_ (faststats_print_millions (units * 8)) 0;
+    say m " MB of values; ";
+    out_f64 m stderr_ (faststats_print_millions steps) 2;
+    say m "M steps\n";
+    let probes := ld64 m (self + faststats_probes);
+    let probes_out := ld64 m (self + faststats_probes_out);
+    let probe_lost := ld64 m (self + faststats_probe_lost);
+    let thrown := ld64 m (self + faststats_thrown);
+    let waited := ld64 m (self + faststats_waited);
+    say m "  ";
+    out_f64 m stderr_ (faststats_print_millions probes) 2;
+    say m "M guesses at equal arguments, ";
+    out_f64 m stderr_ (faststats_print_millions probes_out) 2;
+    say m "M ran out after ";
+    out_f64 m stderr_ (faststats_print_millions probe_lost) 2;
+    say m (made (with attempt ("M steps; ${thrown} thrown, ${waited} steps put off\n")))
+  )
 
 // void reject_now(const Decl* d, const char* msg)  (check.cpp:35)
 let {pub} reject_now : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -2055,7 +2088,6 @@ let run_deep_go : mut ram -> u64 -> () / clock, alloc, state, diverge, fail esca
 let started_run : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
   | m run arg -> match run with
     | 1 -> worker m arg
-    | 2 -> first_thread m arg
     | 3 -> run_deep_go m arg
     | _ -> fail (bug m "check.cpp:667: start of an unknown function")
 
@@ -2788,6 +2820,257 @@ let first_thread_rows : mut ram -> () / alloc, state, diverge, fail escape :=
     st64 m gv_g_rows rows
   )
 
+// ---- Parallel -j N workers using zero-copy arc ro_store + per-worker CoW overlay
+
+let {pub} worker_out := (
+  failed : bool,
+  fail_code : escape,
+  rejected : bool,
+  declined : bool,
+  ws_bytes : vec u8,
+  err_bytes : vec u8,
+)
+
+let worker_out_empty : () -> worker_out / alloc :=
+  | () -> worker_out (
+    failed := false,
+    fail_code := 0,
+    rejected := false,
+    declined := false,
+    ws_bytes := vec.empty (),
+    err_bytes := vec.empty (),
+  )
+
+let copy_bytes_out : mut ram -> u64 -> u64 -> u64 -> mut (vec u8) -> () / alloc, state, diverge, fail escape :=
+  | m p i n out -> match i < n with
+    | false -> ()
+    | true -> (
+      let b := ld8 m (p + i);
+      (match vec.push b out with | ok _ -> () | err _ -> ());
+      copy_bytes_out m p (i + 1) n out
+    )
+
+let copy_bytes_in : mut ram -> u64 -> u32 -> ref (vec u8) -> () / alloc, state, diverge, fail escape :=
+  | m p i xs -> match i < vec.len xs with
+    | false -> ()
+    | true -> (
+      st8 m (p + u64 i) xs[i];
+      copy_bytes_in m p (i + 1) xs
+    )
+
+let append_err_bytes : mut (vec u8) -> u32 -> ref (vec u8) -> () / alloc, state, diverge :=
+  | dst i src -> match i < vec.len src with
+    | false -> ()
+    | true -> (
+      let _ := vec.push src[i] dst;
+      append_err_bytes dst (i + 1) src
+    )
+
+let worker_range : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  | m w t hi -> match t < hi with
+    | false -> ()
+    | true -> (
+      let stop := ldb m gv_g_has_rejection;
+      match stop with
+        | true -> ()
+        | false -> (
+          worker_run m w t;
+          worker_range m w (t + 1) hi
+        )
+    )
+
+let {pub} run_one_worker :
+  arc ro_store -> u64 -> u64 -> u64 -> u32 -> u64 -> u32
+  -> u64 -> u32 -> u32 -> worker_out / clock, alloc, state, diverge :=
+  | snap brk near_end far_brk format decls_p nnames w_ptr lo hi -> match lo < hi with
+    | false -> worker_out_empty ()
+    | true -> (
+      let forked := with attempt (ram_fork_worker snap brk near_end far_brk format decls_p nnames);
+      match forked with
+        | err e -> worker_out (
+          failed := true,
+          fail_code := e,
+          rejected := false,
+          declined := false,
+          ws_bytes := vec.empty (),
+          err_bytes := vec.empty (),
+        )
+        | ok wm0 -> (
+          let wm := mut wm0;
+          let ws_b : vec u8 := mut (vec.empty ());
+          let res := with attempt (
+            let bytes := ld64 wm gv_g_stack_bytes;
+            set_stack_limit wm bytes;
+            worker_range wm w_ptr lo hi;
+            st64 wm (w_ptr + workerstate_f) 0;
+            copy_bytes_out wm w_ptr 0 workerstate_sizeof ws_b;
+            ()
+          );
+          let eb := mem.replace wm.e (vec.empty ());
+          let rej := match with attempt (ldb wm gv_g_has_rejection) with | ok b -> b | err _ -> false;
+          let dec := match with attempt (ldb wm gv_g_declined) with | ok b -> b | err _ -> false;
+          match res with
+            | ok () -> worker_out (
+              failed := false,
+              fail_code := 0,
+              rejected := rej,
+              declined := dec,
+              ws_bytes := ws_b,
+              err_bytes := eb,
+            )
+            | err e -> worker_out (
+              failed := true,
+              fail_code := e,
+              rejected := rej,
+              declined := dec,
+              ws_bytes := vec.empty (),
+              err_bytes := eb,
+            )
+        )
+    )
+
+let merge_worker_out : mut ram -> u64 -> ref worker_out -> () / alloc, state, diverge, fail escape :=
+  | m w_ptr out -> (
+    append_err_bytes m.e 0 (ref out.err_bytes);
+    (match out.rejected with | true -> stb m gv_g_has_rejection true | false -> ());
+    (match out.declined with | true -> stb m gv_g_declined true | false -> ());
+    (match out.failed with | true -> fail out.fail_code | false -> ());
+    match 0 < vec.len (ref out.ws_bytes) with
+      | true -> copy_bytes_in m w_ptr 0 (ref out.ws_bytes)
+      | false -> ()
+  )
+
+let split_bound : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m threads j lo ntasks -> match j < threads with
+    | false -> ntasks
+    | true -> share_out_hi m threads j lo ntasks
+
+let {pub} push_out : worker_out -> mut (vec worker_out) -> () / alloc, state :=
+  | o xs -> match vec.push o xs with | ok _ -> () | err _ -> ()
+
+let {pub} merge_all_outs : mut ram -> u64 -> u32 -> ref (vec worker_out) -> () / alloc, state, diverge, fail escape :=
+  | m ws j outs -> match j < vec.len outs with
+    | false -> ()
+    | true -> (
+      merge_worker_out m (ws + u64 j * workerstate_sizeof) outs[j];
+      merge_all_outs m ws (j + 1) outs
+    )
+
+// Prepare parallel check: returns (ready_rc, attr, f, ws, threads_clamped, b1..b7, ntasks).
+// If ready_rc >= 0, checking is already done (e.g. error/circle/single-thread fallback).
+let {pub} par_plan := (
+  done : bool,
+  rc : i32,
+  attr : u64,
+  f : u64,
+  ws : u64,
+  threads : u32,
+  b0 : u32,
+  b1 : u32,
+  b2 : u32,
+  b3 : u32,
+  b4 : u32,
+  b5 : u32,
+  b6 : u32,
+  b7 : u32,
+  b8 : u32,
+)
+
+let par_plan_done : i32 -> par_plan :=
+  | rc -> par_plan (
+    done := true, rc := rc, attr := 0, f := 0, ws := 0, threads := 0,
+    b0 := 0, b1 := 0, b2 := 0, b3 := 0, b4 := 0, b5 := 0, b6 := 0, b7 := 0, b8 := 0,
+  )
+
+let {pub} check_par_begin : mut ram -> u64 -> par_plan / clock, alloc, state, diverge, fail escape :=
+  | m opt -> (
+    take_options m opt;
+    let quot := ldb m (gv_g + store_has_quot);
+    stb m gv_g_quot_init quot;
+    let req0 := i32_of_u32 (ld32 m (opt + checkoptions_threads));
+    let req1 := match req0 < 1 with | true -> 1 | false -> req0;
+    let req := match 8 < req1 with | true -> 8 | false -> req1;
+    let only := ld64 m (opt + checkoptions_only);
+    let both := ldb m gv_g_both;
+    let ntasks := ld32 m (gv_g + store_ntasks);
+    let n := match ntasks < u32_of_i32 req with
+      | false -> req
+      | true -> match ntasks with | 0 -> 1 | _ -> i32_of_u32 ntasks;
+    match true with
+      | _ when (0 < only) ∨ both ∨ (n ≤ 1) -> par_plan_done (check_export m opt)
+      | _ -> (
+        let attr := xmalloc m 56;
+        let bytes := ld64 m (opt + checkoptions_stack_bytes);
+        check_2_stack_attr m attr bytes;
+        let had := ld64 m gv_g_early_ws;
+        let early_n := i32_of_u32 (ld32 m gv_g_early_threads);
+        let ws := match (0 < had) ∧ (n ≤ early_n) with
+          | true -> had
+          | false -> (
+            let nw := check_2_workers m n;
+            (match 0 < had with
+              | true -> memcpy m nw had workerstate_sizeof
+              | false -> ());
+            nw
+          );
+        let f := xmalloc m first_sizeof;
+        memset m f 0 first_sizeof;
+        let nu := u32_of_i32 n;
+        st32 m (f + first_threads) nu;
+        st64 m (f + first_ws) ws;
+        st64 m (gv_g_others + others_attr) attr;
+        st64 m (gv_g_others + others_ws) ws;
+        st32 m (gv_g_others + others_threads) nu;
+        stb m gv_g_alone false;
+        set_stack_limit m bytes;
+        let good := quot_comes_out m;
+        match good with
+          | false -> (
+            let why := lit m "a quotient constant would not come out of Lean's kernel as the file states it";
+            st64 m (f + first_wrong) why;
+            par_plan_done (check_export_wait m attr f ws n true)
+          )
+          | true -> (
+            let verbose := ldb m gv_g_verbose;
+            supply_recursors m quot verbose;
+            let (t0, t1) := first_thread_look m f;
+            let ordered := ldb m gv_g_ordered;
+            confirm_early m ws n;
+            let circle := first_thread_search m f ordered;
+            match circle with
+              | true -> par_plan_done (check_export_wait m attr f ws n true)
+              | false -> (
+                (match verbose with
+                  | true -> first_thread_tell m f ordered t0 t1
+                  | false -> ());
+                let b0 := u32 0;
+                let b1 := split_bound m nu 0 b0 ntasks;
+                let b2 := split_bound m nu 1 b1 ntasks;
+                let b3 := split_bound m nu 2 b2 ntasks;
+                let b4 := split_bound m nu 3 b3 ntasks;
+                let b5 := split_bound m nu 4 b4 ntasks;
+                let b6 := split_bound m nu 5 b5 ntasks;
+                let b7 := split_bound m nu 6 b6 ntasks;
+                let b8 := ntasks;
+                store_sync_native m;
+                stb m (f + first_ready) true;
+                par_plan (
+                  done := false, rc := 0, attr := attr, f := f, ws := ws, threads := nu,
+                  b0 := b0, b1 := b1, b2 := b2, b3 := b3, b4 := b4, b5 := b5, b6 := b6, b7 := b7, b8 := b8,
+                )
+              )
+          )
+      )
+  )
+
+let {pub} check_par_end : mut ram -> ref par_plan -> ref (vec worker_out) -> i32 / clock, alloc, state, diverge, fail escape :=
+  | m plan outs -> (
+    merge_all_outs m plan.ws 0 outs;
+    check_export_wait m plan.attr plan.f plan.ws (i32_of_u32 plan.threads) true
+  )
+
+let {pub} workerstate_stride : u64 := workerstate_sizeof
+
 // from the report on  (check.cpp:999-1018)
 let first_thread_work : mut ram -> u64 -> bool -> f64 -> f64 -> () / clock, alloc, state, diverge, fail escape :=
   | m f ordered t0 t1 -> (
@@ -2801,9 +3084,9 @@ let first_thread_work : mut ram -> u64 -> bool -> f64 -> f64 -> () / clock, allo
       | false -> ());
     let threads := ld32 m (f + first_threads);
     let next_ := ld32 m gv_g_early_next;
+    let ws := ld64 m (f + first_ws);
     share_out m threads next_;
     stb m (f + first_ready) true;
-    let ws := ld64 m (f + first_ws);
     worker m ws
   )
 
@@ -3052,6 +3335,7 @@ let check_export_wait : mut ram -> u64 -> u64 -> u64 -> i32 -> bool -> i32 / clo
       | 0 -> (
         (match small with
           | true -> ()
+          | false when 1 < threads -> ()
           | false -> start_others m);
         all_done m;
         check_export_end m attr f ws threads
@@ -3071,26 +3355,10 @@ let check_export_wait : mut ram -> u64 -> u64 -> u64 -> i32 -> bool -> i32 / clo
 
 // the first thread, here or on its own  (check.cpp:1072-1080)
 let check_export_first : mut ram -> u64 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
-  | m attr f small -> (
-    let deep := match small with
-      | false -> false
-      | true -> deepen_stack m;
-    match deep with
-      | true -> (
-        let bytes := ld64 m gv_g_stack_bytes;
-        set_stack_limit m bytes;
-        first_thread m f
-      )
-      | false -> (
-        let good := start_thread m attr start_run_first f;
-        // the wait for F.ready: the thread has ended already
-        match good with
-          | true -> ()
-          | false -> (
-            let e := decline m "cannot start a thread";
-            fail e
-          )
-      )
+  | m _ f _ -> (
+    let bytes := ld64 m gv_g_stack_bytes;
+    set_stack_limit m bytes;
+    first_thread m f
   )
 
 // from the attributes of the threads on  (check.cpp:1059-1107)
@@ -3169,7 +3437,6 @@ let {pub} check_export : mut ram -> u64 -> i32 / clock, alloc, state, diverge, f
     take_options m opt;
     let quot := ldb m (gv_g + store_has_quot);
     stb m gv_g_quot_init quot;
-    // C++: opt.threads, at least 1. The number of workers of the port is 1.
     let only := ld64 m (opt + checkoptions_only);
     match only with
       | 0 -> check_export_clamp m opt 1

@@ -89,7 +89,7 @@ let env.package.level.(levels_is_equiv, levels_mk_imax, levels_normalizes_to_zer
 let env.package.level_h.(levels_succ)
 let env.package.machine.(
   attempt_begin, attempt_end, ctz64, escape, g_escape, i32_of_u32, ld32, ld64, ld8, ldb, left, left_why,
-  lit, memcpy, memset, ram, st32, st64, stack_alloc, stack_enter, stack_leave, stack_release, stack_top,
+  lit, memcpy, memset, ram, ro_decls_len, st32, st64, stack_alloc, stack_enter, stack_leave, stack_release, stack_top,
   stb, unknown,
 )
 let env.package.probe_h.(probebudget_begin, probebudget_ended, probebudget_next, probebudget_ran_out)
@@ -1418,7 +1418,12 @@ let fast_tc1_spine_count_s : ref (slice u32) -> u32 -> u32 -> (u32, u32) / diver
   )
 
 let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
-  | m n fn -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
+  | m n fn -> match m.shared with
+    | true -> (
+      let ro := arc.view (ref m.ro);
+      fast_tc1_spine_count_s (vec.view (ref ro.nodes)) n fn
+    )
+    | false -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
 
 // for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
 let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
@@ -5301,7 +5306,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
 let fk_check_decl_room : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let nd := ld32 m (gv_g + store_ndecls);
-    (match vec.len m.decls_v < (nd << 3) with
+    (match ro_decls_len (ref m) < (nd << 3) with
       | true -> store_sync_native m
       | false -> ());
     let used0 := tier_used m (self + fk_tier);
