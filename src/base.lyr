@@ -504,7 +504,7 @@ let mix64_v : u64 -> u64 :=
     b ^ (b >> 32)
   )
 
-let hash2_v : u64 -> u64 -> u64 :=
+let {pub} hash2_v : u64 -> u64 -> u64 :=
   | a b -> mix64_v (a * 0x9e3779b97f4a7c15 + b + 0x7f4a7c159e3779b9)
 
 // u64 mul_fold(u64 a, u64 b)  (base.cpp:425)

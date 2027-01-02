@@ -63,7 +63,7 @@ let env.package.reader_1.(
   worker_ctor, worker_d_ctor, worker_finish_lps, worker_keep_list, worker_keep_list_1, worker_keep_once,
   worker_keep_once_0, worker_keep_once_1, worker_keep_once_2, worker_keep_str_file, worker_put,
   worker_put_const, worker_put_level, worker_put_name, worker_put_name_num_file, worker_put_nat_file,
-  worker_put_ptr, worker_ref, worker_store_name_num_file, worker_store_name_str, worker_store_name_str_t,
+  worker_put_ptr, worker_ref, worker_store_name_num_file, worker_store_name_str, worker_store_name_str_h, worker_store_name_str_t,
 )
 let env.package.reader_2.(
   add_wellknown_names, claim_step, fast_binfo, fast_num, feed_close, feed_give_back, feed_many_here,
@@ -1579,6 +1579,8 @@ let {pub} read_export : mut ram -> u64 -> i32 -> bool -> u64 -> i32 / clock, fs.
       | true -> i32_of_u32 exit_reject
       | false -> (
         export_parse m r path meanwhile;
+        vec.truncate 0 m.fk_gm_c;
+        m.fk_hidden_at_v := 0;
         file_release m;
         export_after m r verbose t0
       );
@@ -2244,7 +2246,7 @@ let t_is_lam_start : ref (vec u8) -> u32 -> bool :=
   )
   | _ _ -> false
 
-let t_is_str_pre : ref (vec u8) -> u32 -> bool :=
+let {pub} t_is_str_pre : ref (vec u8) -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let w := simd.lanes u64 (simd.load t[q..q + 16]);
     match (simd.lane 0 w ^ 0x7b3a22727473222c) | ((simd.lane 1 w & 0xffffffffffff) ^ 0x3a2265727022) with
@@ -2253,7 +2255,7 @@ let t_is_str_pre : ref (vec u8) -> u32 -> bool :=
   )
   | _ _ -> false
 
-let t_is_str_open : ref (vec u8) -> u32 -> bool :=
+let {pub} t_is_str_open : ref (vec u8) -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
     match lo ^ 0x223a22727473222c with
@@ -2279,7 +2281,7 @@ let t_plain_str_scalar : ref (vec u8) -> u32 -> u32 / diverge :=
   )
   | _ _ -> 0xffffffff
 
-let t_plain_str : ref (vec u8) -> u32 -> u32 / diverge :=
+let {pub} t_plain_str : ref (vec u8) -> u32 -> u32 / diverge :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let v := simd.load t[q..q + 16];
     let bad := simd.or (simd.lt v (simd.splat 16 (u8 32)))
@@ -3657,6 +3659,52 @@ let fast_par_cref :
     )
     | _ -> (0xffffffff, n01, n2c)
 
+let fast_par_in_loop :
+  mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m self ck cap0 n01 n2c rem -> match rem with
+    | 0 -> (n01, n2c)
+    | _ -> (
+      let cur := m.fk_hidden_at_v;
+      match true with
+        | _ when (cur < 0xfffffffd) ∧ (cur + 2 < vec.len m.fk_gm_c) -> (
+          let w0 := m.fk_gm_c[cur];
+          let w1 := m.fk_gm_c[cur + 1];
+          let h := m.fk_gm_c[cur + 2];
+          m.fk_hidden_at_v := cur + 3;
+          let in_ := u32 (w0 & 0xffffffff);
+          let pre := u32 (w0 >> 32);
+          let off := u32 (w1 & 0xffffffff);
+          let n := u32 (w1 >> 32);
+          let kept := worker_keep_str_file m self (u64 off) (u64 n);
+          let next0 := u32 (n01 & 0xffffffff);
+          match true with
+            | _ when (0x8000000000000000 ≤ n2c) ∧ (pre < next0) ∧ (in_ = next0) ∧ (in_ < cap0) -> (
+              worker_store_name_str_h m self in_ pre (kept + str_s) n h;
+              fast_par_in_loop m self ck cap0 (n01 + 1) n2c (rem - 1)
+            )
+            | _ -> (
+              flush_batch_state m ck n01 n2c;
+              worker_put_name m self (u64 in_) pre (kept + str_s) (u64 n);
+              let (n01_, n2c_) := load_batch_state m self ck;
+              fast_par_in_loop m self ck cap0 n01_ n2c_ (rem - 1)
+            )
+        )
+        | _ -> fail parse_error
+    )
+
+let fast_par_in :
+  mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
+  | m self ck q n01 n2c -> match true with
+    | _ when (q < 0xfffffff8) ∧ (q + 7 < vec.len m.t) ∧ (m.t[q + 7] = 10) -> (
+      let cnt := dec6 (ref m.t) (q + 1);
+      let cl := ld64 m (ck + chunk_lines);
+      st64 m (ck + chunk_lines) (cl + u64 (cnt - 1));
+      let cap0 := ld32 m (gv_g + store_name_cap);
+      let (n01_, n2c_) := fast_par_in_loop m self ck cap0 n01 n2c cnt;
+      (q + 8, n01_, n2c_)
+    )
+    | _ -> (0xffffffff, n01, n2c)
+
 // Unified O(1) fast-path line parser. Returns (next_q, n01', n2c'); next_q == 0xffffffff means miss.
 let {pub} worker_fast_step :
   mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
@@ -3669,6 +3717,7 @@ let {pub} worker_fast_step :
       match c0 with
         | 1 -> fast_par_skip m self ck q n01 n2c
         | 2 -> fast_par_cref m self ck q n01 n2c
+        | 3 -> fast_par_in m self ck q n01 n2c
         | _ -> (
           let h01 := (c0 ^ 123) | (c1 ^ 34);
           match h01 with                                                            // {"

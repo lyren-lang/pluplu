@@ -1,10 +1,11 @@
 // Parallel NDJSON pre-parser + local row finisher for pure expression rows (app, lam, forallE, bvar).
 // Runs across 8 OS worker threads via `with scope` before `read_export`.
-let env.package.const_store_h.(f_lparam, f_ready, sup_bits, t_app, t_bvar, t_const, t_lam, t_pi)
+let env.package.base.(hash2_v, hash_bytes_t)
+let env.package.const_store_h.(f_lparam, f_ready, nk_str, sup_bits, t_app, t_bvar, t_const, t_lam, t_pi)
 let env.package.globals.(gv_no_levels)
 let env.package.machine.(ctz32, escape, no_memory, ram)
 let env.package.reader_3.(
-  fast_binder_fields, t_is_app_start, t_is_fn, t_is_forall_start, t_is_ie, t_num,
+  fast_binder_fields, t_is_app_start, t_is_fn, t_is_forall_start, t_is_ie, t_is_str_open, t_is_str_pre, t_num, t_plain_str,
 )
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
@@ -28,7 +29,8 @@ let {pub} par_read_plan := (
 )
 
 let {pub} par_slice_out := (
-  nodes : vec u32, rest : vec u8, base_ie : u32, end_ie : u32, count : u32, ok_mem : bool,
+  nodes : vec u32, rest : vec u8, in_meta : vec u64, in_bytes : vec u8,
+  base_ie : u32, end_ie : u32, count : u32, ok_mem : bool,
 )
 
 let p_is_lam_after_ie : ref (vec u8) -> u32 -> bool :=
@@ -323,12 +325,73 @@ let push_row6 : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool 
       match vec.append row[0..6] nodes with | ok _ -> true | err _ -> false
     )
 
+let emit_in_marker : mut (vec u8) -> u32 -> bool / alloc, state :=
+  | rest cnt -> match cnt with
+    | 0 -> true
+    | _ -> (
+      let ok0 := push_u8 rest 3;
+      let ok1 := push_enc6 rest cnt;
+      let ok2 := push_u8 rest 10;
+      ok0 ∧ ok1 ∧ ok2
+    )
+
+let p_try_in_str : ref (vec u8) -> u32 -> (u32, u32, u32, u32, u32) / diverge :=
+  | t q when (q < 0xfffffffa) ∧ (q + 5 < vec.len t) -> (
+    match (t[q] ^ 123) | (t[q + 1] ^ 34) | (t[q + 2] ^ 105) | (t[q + 3] ^ 110) | (t[q + 4] ^ 34) | (t[q + 5] ^ 58) with
+      | 0 -> (
+        let q1 := q + 6;
+        let (q2, in_) := t_num t q1;
+        match decide_bool (q2 = q1) with
+          | true -> (0xffffffff, 0, 0, 0, 0)
+          | false -> match t_is_str_pre t q2 with
+            | false -> (0xffffffff, 0, 0, 0, 0)
+            | true -> (
+              let q3 := q2 + 14;
+              let (q4, pre) := t_num t q3;
+              match decide_bool (q4 = q3) with
+                | true -> (0xffffffff, 0, 0, 0, 0)
+                | false -> match t_is_str_open t q4 with
+                  | false -> (0xffffffff, 0, 0, 0, 0)
+                  | true -> (
+                    let text := q4 + 8;
+                    let q5 := t_plain_str t text;
+                    match q5 with
+                      | 0xffffffff -> (0xffffffff, 0, 0, 0, 0)
+                      | _ -> (
+                        let q6 := p_end_row2 t (q5 + 1);
+                        let n := q5 - text;
+                        match (q6 < 0xffffffff) ∧ (in_ < 0x3fffffff) ∧ (pre < in_) ∧ (n ≤ 0x3fffffff) with
+                          | true -> (q6, in_, pre, text, n)
+                          | false -> (0xffffffff, 0, 0, 0, 0)
+                      )
+                  )
+            )
+      )
+      | _ -> (0xffffffff, 0, 0, 0, 0)
+  )
+  | _ _ -> (0xffffffff, 0, 0, 0, 0)
+
+let push_in_entry :
+  ref (vec u8) -> mut (vec u64) -> mut (vec u8) -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge :=
+  | t in_meta in_bytes in_ pre text n when (text ≤ vec.len t) ∧ (n ≤ vec.len t - text) -> (
+    let off := vec.len in_bytes;
+    let h := hash_bytes_t t text n (hash2_v (u64 pre) (u64 nk_str));
+    match vec.append t[text..text + n] in_bytes with
+      | err _ -> false
+      | ok _ -> (
+        let rec : array u64 3 := [u64 in_ | (u64 pre << 32), u64 off | (u64 n << 32), h];
+        match vec.append rec[0..3] in_meta with | ok _ -> true | err _ -> false
+      )
+  )
+  | _ _ _ _ _ _ _ -> false
+
 let scan_loop :
-  ref (vec u8) -> u32 -> u32 -> mut (vec u32) -> mut (vec u8) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, bool) / alloc, state, diverge :=
-  | t q lim nodes rest run_start run_cnt run_max_name base_ie end_ie count -> match q < lim with
+  ref (vec u8) -> u32 -> u32 -> mut (vec u32) -> mut (vec u8) -> mut (vec u64) -> mut (vec u8) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, bool) / alloc, state, diverge :=
+  | t q lim nodes rest in_meta in_bytes run_start run_cnt run_max_name in_cnt base_ie end_ie count -> match q < lim with
     | false -> (
       let ok_m := emit_marker rest run_start run_cnt run_max_name;
-      (base_ie, end_ie, count, ok_m)
+      let ok_i := emit_in_marker rest in_cnt;
+      (base_ie, end_ie, count, ok_m ∧ ok_i)
     )
     | true -> (
       let (nq, ie, w, a, b, c, nref) := p_try_line t q;
@@ -339,8 +402,9 @@ let scan_loop :
           | _ -> decide_bool (ie = run_start + run_cnt);
       match can_take with
         | true -> (
+          let ok_i := emit_in_marker rest in_cnt;
           let bi := match count with | 0 -> ie | _ -> base_ie;
-          match push_row6 nodes bi ie w a b c with
+          match ok_i ∧ push_row6 nodes bi ie w a b c with
             | false -> (bi, end_ie, count, false)
             | true -> match decide_bool (w = t_const) with
               | true -> (
@@ -348,25 +412,36 @@ let scan_loop :
                 let ok_c := emit_cref_marker rest ie nref;
                 match ok_m ∧ ok_c with
                   | false -> (bi, end_ie, count, false)
-                  | true -> scan_loop t nq lim nodes rest 0 0 0 bi (ie + 1) (count + 1)
+                  | true -> scan_loop t nq lim nodes rest in_meta in_bytes 0 0 0 0 bi (ie + 1) (count + 1)
               )
               | false -> (
                 let rs := match run_cnt with | 0 -> ie | _ -> run_start;
                 let mn := match run_max_name < nref with | true -> nref | false -> run_max_name;
-                scan_loop t nq lim nodes rest rs (run_cnt + 1) mn bi (ie + 1) (count + 1)
+                scan_loop t nq lim nodes rest in_meta in_bytes rs (run_cnt + 1) mn 0 bi (ie + 1) (count + 1)
               )
         )
         | false -> (
-          let ok_m := emit_marker rest run_start run_cnt run_max_name;
-          match ok_m with
-            | false -> (base_ie, end_ie, count, false)
+          let (iq, in_, pre, text, n) := p_try_in_str t q;
+          match iq < 0xffffffff with
             | true -> (
-              let nl := find_nl t q lim;
-              match true with
-                | _ when (q ≤ nl) ∧ (nl ≤ vec.len t) -> (match vec.append t[q..nl] rest with
-                  | err _ -> (base_ie, end_ie, count, false)
-                  | ok _ -> scan_loop t nl lim nodes rest 0 0 0 base_ie end_ie count)
-                | _ -> (base_ie, end_ie, count, false)
+              let ok_m := emit_marker rest run_start run_cnt run_max_name;
+              match ok_m ∧ push_in_entry t in_meta in_bytes in_ pre text n with
+                | false -> (base_ie, end_ie, count, false)
+                | true -> scan_loop t iq lim nodes rest in_meta in_bytes 0 0 0 (in_cnt + 1) base_ie end_ie count
+            )
+            | false -> (
+              let ok_m := emit_marker rest run_start run_cnt run_max_name;
+              let ok_i := emit_in_marker rest in_cnt;
+              match ok_m ∧ ok_i with
+                | false -> (base_ie, end_ie, count, false)
+                | true -> (
+                  let nl := find_nl t q lim;
+                  match true with
+                    | _ when (q ≤ nl) ∧ (nl ≤ vec.len t) -> (match vec.append t[q..nl] rest with
+                      | err _ -> (base_ie, end_ie, count, false)
+                      | ok _ -> scan_loop t nl lim nodes rest in_meta in_bytes 0 0 0 0 base_ie end_ie count)
+                    | _ -> (base_ie, end_ie, count, false)
+                )
             )
         )
     )
@@ -376,10 +451,15 @@ let {pub} par_scan_slice : arc t_buf -> u32 -> u32 -> par_slice_out / alloc, sta
     let tb := arc.view (ref t_arc);
     let span := match start_ < end_ with | true -> end_ - start_ | false -> 0;
     let nodes : vec u32 := mut (vec.empty ()); let rest : vec u8 := mut (vec.empty ());
+    let in_meta : vec u64 := mut (vec.empty ()); let in_bytes : vec u8 := mut (vec.empty ());
     (match reserve (div span 5) nodes with | ok _ -> () | err _ -> ());
     (match reserve (div span 5) rest with | ok _ -> () | err _ -> ());
-    let (bi, ei, cnt, okm) := scan_loop (ref tb.buf) start_ end_ nodes rest 0 0 0 0 0 0;
-    par_slice_out (nodes := mem.replace nodes (vec.empty ()), rest := mem.replace rest (vec.empty ()), base_ie := bi, end_ie := ei, count := cnt, ok_mem := okm)
+    let (bi, ei, cnt, okm) := scan_loop (ref tb.buf) start_ end_ nodes rest in_meta in_bytes 0 0 0 0 0 0 0;
+    par_slice_out (
+      nodes := mem.replace nodes (vec.empty ()), rest := mem.replace rest (vec.empty ()),
+      in_meta := mem.replace in_meta (vec.empty ()), in_bytes := mem.replace in_bytes (vec.empty ()),
+      base_ie := bi, end_ie := ei, count := cnt, ok_mem := okm,
+    )
   )
 
 let append_u8_vec : mut (vec u8) -> ref (vec u8) -> u32 -> () / alloc, state, fail escape :=
@@ -468,10 +548,40 @@ let {pub} par_read_begin : mut ram -> u32 -> par_read_plan / alloc, state, diver
           )
       )
 
+let append_in_meta_one : mut (vec u64) -> ref (vec u64) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | dst src i n base_off -> match true with
+    | _ when (i < 0xfffffffd) ∧ (i + 2 < n) ∧ (i + 2 < vec.len src) -> (
+      let w0 := src[i];
+      let w1 := src[i + 1];
+      let w2 := src[i + 2];
+      let lo := u32 (w1 & 0xffffffff) + base_off;
+      let hi := w1 & 0xffffffff00000000;
+      let rec : array u64 3 := [w0, u64 lo | hi, w2];
+      (match vec.append rec[0..3] dst with | ok _ -> () | err _ -> fail no_memory);
+      append_in_meta_one dst src (i + 3) n base_off
+    )
+    | _ -> ()
+
+let append_all_in : mut (vec u64) -> mut (vec u8) -> ref (vec par_slice_out) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m_meta m_t outs i n -> match true with
+    | _ when (i < n) ∧ (i < vec.len outs) -> (
+      let base_off := vec.len m_t;
+      append_u8_vec m_t (ref outs[i].in_bytes) (vec.len outs[i].in_bytes);
+      append_in_meta_one m_meta (ref outs[i].in_meta) 0 (vec.len outs[i].in_meta) base_off;
+      append_all_in m_meta m_t outs (i + 1) n
+    )
+    | _ -> ()
+
+let sum_in : ref (vec par_slice_out) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | outs i n ml bl -> match true with
+    | _ when (i < n) ∧ (i < vec.len outs) -> sum_in outs (i + 1) n (ml + vec.len outs[i].in_meta) (bl + vec.len outs[i].in_bytes)
+    | _ -> (ml, bl)
+
 let {pub} par_read_end : mut ram -> ref par_read_plan -> ref (vec par_slice_out) -> () / alloc, state, diverge, fail escape :=
   | m plan outs -> (
     let nouts := vec.len outs;
     let (all_ok, total_cnt, end_ie, rlen) := sum_outs outs 0 nouts true 0 0 0 0;
+    let (in_mlen, in_blen) := sum_in outs 0 nouts 0 0;
     let tb := arc.view (ref plan.t_arc);
     match all_ok ∧ decide_bool (nouts = 8) with
       | false -> (
@@ -488,10 +598,19 @@ let {pub} par_read_end : mut ram -> ref par_read_plan -> ref (vec par_slice_out)
             (match reserve (end_ie * 6) m.nodes with | ok _ -> () | err _ -> fail no_memory);
             append_all_nodes m.nodes outs 0 nouts
           ));
-        (match reserve (plan.body_start + rlen + 64) m.t with | ok _ -> () | err _ -> fail no_memory);
+        (match reserve (plan.body_start + rlen + in_blen + 128) m.t with | ok _ -> () | err _ -> fail no_memory);
         append_u8_vec m.t (ref tb.buf) plan.body_start;
         append_all_rest m.t outs 0 nouts;
         m.t_valid := u64 (vec.len m.t);
-        pad64_loop m.t 64
+        pad64_loop m.t 64;
+        vec.truncate 0 m.fk_gm_c;
+        m.fk_hidden_at_v := 0;
+        (match 0 < in_mlen with
+          | false -> ()
+          | true -> (
+            (match reserve in_mlen m.fk_gm_c with | ok _ -> () | err _ -> fail no_memory);
+            append_all_in m.fk_gm_c m.t outs 0 nouts;
+            pad64_loop m.t 64
+          ))
       )
   )

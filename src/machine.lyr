@@ -636,53 +636,48 @@ let {pub} ro_node_wb : ref ram -> u32 -> (u32, u32) :=
   )
 
 let {pub} ro_node_wa_rep : ref ram -> u32 -> (u32, u32, u32) :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match (i < 0xfffffffa) ∧ (i + 5 < vec.len (ref ro.nodes)) with
-        | true -> (ro.nodes[i], ro.nodes[i + 1], ro.nodes[i + 5])
-        | false -> (0, 0, 0)
-    )
-    | false -> match (i < 0xfffffffa) ∧ (i + 5 < vec.len (ref m.nodes)) with
-      | true -> (m.nodes[i], m.nodes[i + 1], m.nodes[i + 5])
+  | m i -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match (i < 0xfffffffa) ∧ (i + 5 < slice.len ns) with
+      | true -> (ns[i], ns[i + 1], ns[i + 5])
       | false -> (0, 0, 0)
+  )
 
 let {pub} ro_don_at : ref ram -> u32 -> u32 :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match i < vec.len (ref ro.don_v) with | true -> ro.don_v[i] | false -> 0xffffffff
-    )
-    | false -> match i < vec.len (ref m.don_v) with | true -> m.don_v[i] | false -> 0xffffffff
+  | m i -> (
+    let ds := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).don_v)
+      | false -> vec.view (ref m.don_v);
+    match i < slice.len ds with | true -> ds[i] | false -> 0xffffffff
+  )
 
 let {pub} ro_decl_at : ref ram -> u32 -> u64 :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match i < vec.len (ref ro.decls_v) with | true -> ro.decls_v[i] | false -> 0
-    )
-    | false -> match i < vec.len (ref m.decls_v) with | true -> m.decls_v[i] | false -> 0
+  | m i -> (
+    let ds := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).decls_v)
+      | false -> vec.view (ref m.decls_v);
+    match i < slice.len ds with | true -> ds[i] | false -> 0
+  )
 
 let {pub} ro_decls_len : ref ram -> u32 :=
   | m -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      let n := vec.len (ref ro.decls_v);
-      n
-    )
+    | true -> vec.len (ref (arc.view (ref m.ro)).decls_v)
     | false -> vec.len (ref m.decls_v)
 
 let {pub} ro_level_info : ref ram -> u32 -> u32 -> (u32, u32, u8) :=
-  | m gid li -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match (gid < vec.len (ref ro.lflags_v)) ∧ (li < 0xfffffffe) ∧ (li + 1 < vec.len (ref ro.levels_v)) with
-        | true -> (ro.levels_v[li], ro.levels_v[li + 1], ro.lflags_v[gid])
-        | false -> (0, 0, 0)
-    )
-    | false -> match (gid < vec.len (ref m.lflags_v)) ∧ (li < 0xfffffffe) ∧ (li + 1 < vec.len (ref m.levels_v)) with
-      | true -> (m.levels_v[li], m.levels_v[li + 1], m.lflags_v[gid])
+  | m gid li -> (
+    let ls := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).levels_v)
+      | false -> vec.view (ref m.levels_v);
+    let fs := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).lflags_v)
+      | false -> vec.view (ref m.lflags_v);
+    match (gid < slice.len fs) ∧ (li < 0xfffffffe) ∧ (li + 1 < slice.len ls) with
+      | true -> (ls[li], ls[li + 1], fs[gid])
       | false -> (0, 0, 0)
+  )
 
 let {pub} cursor_new : () -> arc (atomic u32) / alloc, state, fail escape :=
   | () -> match with attempt (arc.new (atomic.new 0)) with
@@ -1206,18 +1201,17 @@ let ld8_far : mut ram -> u64 -> u8 / fail escape :=
       | _ -> fail (fail_load a)
   )
 
+let ld8_slow : mut ram -> u64 -> u8 / fail escape :=
+  | m a -> match m.shared with
+    | true -> u8 ((ld64_shared m a >> (bit_at a & 63)) & 0xff)
+    | false -> ld8_far m a
+
 let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
   | m a -> (
-    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
-    match near < m.near_lim with
-      | true -> match near < u64 (vec.len m.w) with
-        | true -> u8 ((m.w[u32 near] >> (bit_at a & 63)) & 0xff)
-        | false -> match m.shared with
-          | true -> u8 ((ld64_shared m a >> (bit_at a & 63)) & 0xff)
-          | false -> ld8_far m a
-      | false -> match m.shared with
-        | true -> u8 ((ld64_shared m a >> (bit_at a & 63)) & 0xff)
-        | false -> ld8_far m a
+    let near := ((a - m.w_base) >> 3) + 8192;
+    match near < u64 (vec.len m.w) with
+      | true -> u8 ((m.w[u32 near] >> (bit_at a & 63)) & 0xff)
+      | false -> ld8_slow m a
   )
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1251,7 +1245,7 @@ let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape 
   | m a v -> (
     let i := ((a - m.w_base) >> 3) + 8192;
     match true with
-      | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
+      | _ when i < u64 (vec.len m.w) -> (
         let k := u32 i;
         let s := bit_at a & 63;
         let was := m.w[k];
@@ -1300,18 +1294,17 @@ let ldb_far : mut ram -> u64 -> bool / fail escape :=
   )
 
 // A bool field is one byte.
+let ldb_slow : mut ram -> u64 -> bool / fail escape :=
+  | m a -> match m.shared with
+    | true -> (match (ld64_shared m a >> (bit_at a & 63)) & 0xff with | 0 -> false | _ -> true)
+    | false -> ldb_far m a
+
 let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
   | m a -> (
-    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
-    match (near < m.near_lim) ∧ (near < u64 (vec.len m.w)) with
-      | true -> (match (m.w[u32 near] >> (bit_at a & 63)) & 0xff with
-        | 0 -> false
-        | _ -> true)
-      | false -> match m.shared with
-        | true -> (match (ld64_shared m a >> (bit_at a & 63)) & 0xff with
-          | 0 -> false
-          | _ -> true)
-        | false -> ldb_far m a
+    let near := ((a - m.w_base) >> 3) + 8192;
+    match near < u64 (vec.len m.w) with
+      | true -> (match (m.w[u32 near] >> (bit_at a & 63)) & 0xff with | 0 -> false | _ -> true)
+      | false -> ldb_slow m a
   )
 
 let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
@@ -1319,9 +1312,9 @@ let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escap
     let v : u8 := match b with
       | true -> 1
       | false -> 0;
-    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let i := ((a - m.w_base) >> 3) + 8192;
     match true with
-      | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
+      | _ when i < u64 (vec.len m.w) -> (
         let k := u32 i;
         let s := bit_at a & 63;
         let was := m.w[k];
