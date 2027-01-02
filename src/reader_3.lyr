@@ -3660,33 +3660,31 @@ let fast_par_cref :
     | _ -> (0xffffffff, n01, n2c)
 
 let fast_par_in_loop :
-  mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 -> (u64, u64) / alloc, state, diverge, fail escape :=
-  | m self ck cap0 n01 n2c rem -> match rem with
+  mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> (u64, u64) / alloc, state, diverge, fail escape :=
+  | m self ck names room mask cap0 n01 n2c rem -> match rem with
     | 0 -> (n01, n2c)
     | _ -> (
       let cur := m.fk_hidden_at_v;
       match true with
-        | _ when (cur < 0xfffffffd) ∧ (cur + 2 < vec.len m.fk_gm_c) -> (
+        | _ when (cur < 0xfffffffc) ∧ (cur + 3 < vec.len m.fk_gm_c) -> (
           let w0 := m.fk_gm_c[cur];
-          let w1 := m.fk_gm_c[cur + 1];
-          let h := m.fk_gm_c[cur + 2];
-          m.fk_hidden_at_v := cur + 3;
+          let ptr := m.fk_gm_c[cur + 1];
+          let n := u32 (m.fk_gm_c[cur + 2] & 0xffffffff);
+          let h := m.fk_gm_c[cur + 3];
+          m.fk_hidden_at_v := cur + 4;
           let in_ := u32 (w0 & 0xffffffff);
           let pre := u32 (w0 >> 32);
-          let off := u32 (w1 & 0xffffffff);
-          let n := u32 (w1 >> 32);
-          let kept := worker_keep_str_file m self (u64 off) (u64 n);
           let next0 := u32 (n01 & 0xffffffff);
           match true with
             | _ when (0x8000000000000000 ≤ n2c) ∧ (pre < next0) ∧ (in_ = next0) ∧ (in_ < cap0) -> (
-              worker_store_name_str_h m self in_ pre (kept + str_s) n h;
-              fast_par_in_loop m self ck cap0 (n01 + 1) n2c (rem - 1)
+              worker_store_name_str_h m self names room mask in_ pre ptr n h;
+              fast_par_in_loop m self ck names room mask cap0 (n01 + 1) n2c (rem - 1)
             )
             | _ -> (
               flush_batch_state m ck n01 n2c;
-              worker_put_name m self (u64 in_) pre (kept + str_s) (u64 n);
+              worker_put_name m self (u64 in_) pre ptr (u64 n);
               let (n01_, n2c_) := load_batch_state m self ck;
-              fast_par_in_loop m self ck cap0 n01_ n2c_ (rem - 1)
+              fast_par_in_loop m self ck names room mask cap0 n01_ n2c_ (rem - 1)
             )
         )
         | _ -> fail parse_error
@@ -3699,8 +3697,11 @@ let fast_par_in :
       let cnt := dec6 (ref m.t) (q + 1);
       let cl := ld64 m (ck + chunk_lines);
       st64 m (ck + chunk_lines) (cl + u64 (cnt - 1));
+      let names := ld64 m (gv_g + store_names);
+      let room := ld32 m gv_g_name_room;
+      let mask := ld32 m (gv_g + store_name_index_mask);
       let cap0 := ld32 m (gv_g + store_name_cap);
-      let (n01_, n2c_) := fast_par_in_loop m self ck cap0 n01 n2c cnt;
+      let (n01_, n2c_) := fast_par_in_loop m self ck names room mask cap0 n01 n2c cnt;
       (q + 8, n01_, n2c_)
     )
     | _ -> (0xffffffff, n01, n2c)

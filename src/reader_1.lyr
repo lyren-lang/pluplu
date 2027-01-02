@@ -67,7 +67,7 @@ let env.package.lay_store_h.(
   store_nnames, store_nnodes, store_node_cap, store_nodes, store_ntasks, store_tasks, times_ready_at_first,
 )
 let env.package.machine.(
-  bug, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64,
+  bug, ctz32, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64,
   ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, name_idx_free, no_memory, parse_error, ram, st32, st64, st8, stack_alloc,
   stack_release, stack_top, stb, strlen, u32_of_i32, unknown,
 )
@@ -932,6 +932,34 @@ let {pub} parts_mark_pure : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32
     let cb := cb0 + (match y < x with | true -> u32 1 | false -> u32 0);
     (ca * 0x9E3779B1 + cb * 0x85EBCA77 + cc * 0xC2B2AE3D + tag * 0x27D4EB2F + (inner << 31)) >> 26
   )
+
+let same_order_2_run : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
+  | u v px py qx qy -> (
+    let differ := (px ^ qx) | (py ^ qy);
+    match differ with
+      | 0 -> true
+      | _ -> (
+        let sh := ctz32 (~(u & v)) & 31;
+        let low := (u32 1 << sh) - 1;
+        match decide_bool ((differ & low) = 0) with
+          | false -> false
+          | true -> same_order_2_loop (u >> sh) (v >> sh) (px >> sh) (py >> sh) (qx >> sh) (qy >> sh)
+      )
+  )
+
+let same_order_2_loop : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
+  | u0 v0 px0 py0 qx0 qy0 -> match true with
+    | _ when (u0 = 0) ∨ (v0 = 0) -> decide_bool (u0 = v0)
+    | _ -> (
+      let s := ctz32 u0 & 31;
+      let t := ctz32 v0 & 31;
+      same_order_2_run (u0 >> s) (v0 >> t) (px0 >> s) (py0 >> s) (qx0 >> t) (qy0 >> t)
+    )
+
+let same_order_2 : u32 -> u32 -> u32 -> u32 -> bool / diverge :=
+  | px py qx qy -> match (px ^ qx) | (py ^ qy) with
+    | 0 -> true
+    | _ -> same_order_2_loop (px | py) (qx | qy) px py qx qy
 
 let same_order_reg_run : u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / diverge :=
   | u v px py pz qx qy qz -> (
@@ -2044,9 +2072,9 @@ let same_in_slice : slice u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 /
                   let p := v >> 9;
                   let o := w >> 9;
                   let same := match tag with
-                    | 3 -> same_order_reg (u64 x) (u64 y) 0 (u64 p) (u64 o) 0
+                    | 3 -> same_order_2 x y p o
                     | _ -> match (y ^ o) & 1 with
-                      | 0 -> same_order_reg (u64 x) (u64 (y >> 1)) 0 (u64 p) (u64 (o >> 1)) 0
+                      | 0 -> same_order_2 x (y >> 1) p (o >> 1)
                       | _ -> false;
                   match same with | true -> 1 | false -> 0
                 ))
@@ -2197,9 +2225,9 @@ let same_in_fast : ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bo
                   let p := v >> 9;
                   let o := w >> 9;
                   match tag with
-                    | 3 -> same_order_reg (u64 x) (u64 y) 0 (u64 p) (u64 o) 0
+                    | 3 -> same_order_2 x y p o
                     | _ -> match (y ^ o) & 1 with
-                      | 0 -> same_order_reg (u64 x) (u64 (y >> 1)) 0 (u64 p) (u64 (o >> 1)) 0
+                      | 0 -> same_order_2 x (y >> 1) p (o >> 1)
                       | _ -> false
                 ))
               | _ -> false
@@ -3142,20 +3170,15 @@ let {pub} worker_index_names : mut ram -> u64 -> () / alloc, state, diverge, fai
     st32 m (self + worker_nfresh) 0
   )
 
-let {pub} worker_store_name_str_h : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self id pre s n h -> (
-    let names := ld64 m (gv_g + store_names);
+let {pub} worker_store_name_str_h : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self names room mask id pre s n h -> (
     let e := names + u64 id * nameent_sizeof;
     let lk := n | (nk_str << 30);
     st64 m (e + nameent_pre) (u64 pre | (u64 lk << 32));
     st64 m (e + nameent_str) s;
-    let room := ld32 m gv_g_name_room;
     match id < room with
       | false -> ()
-      | true -> (
-        let mask := ld32 m (gv_g + store_name_index_mask);
-        worker_index_place m self mask id h (u32 (h & 0xffffffff)) 0
-      )
+      | true -> worker_index_place m self mask id h (u32 (h & 0xffffffff)) 0
   )
 
 let {pub} worker_store_name_str_t : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=

@@ -418,7 +418,7 @@ let near_to : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ _ -> ()
 
 // Gives out n near addresses and tells the first one, a multiple of 16.
-let take_near : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
+let {pub} take_near : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m n when m.brk + n ≤ m.near_end -> (
     let at := m.brk;
     m.brk := at + ((n + 15) & 0xfffffffffffffff0);
