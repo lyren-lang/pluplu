@@ -53,7 +53,7 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   ctz32, ctz64, decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
-  ld64, ld8, ldb, lit, made, memcpy, memset, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr,
+  ld64, ld8, ldb, lit, made, memcpy, memset, name_idx_clear, name_idx_free, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr,
   st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32,
   u64_of_i64, unknown, xfree, xmalloc,
 )
@@ -63,7 +63,7 @@ let env.package.reader_1.(
   worker_ctor, worker_d_ctor, worker_finish_lps, worker_keep_list, worker_keep_list_1, worker_keep_once,
   worker_keep_once_0, worker_keep_once_1, worker_keep_once_2, worker_keep_str_file, worker_put,
   worker_put_const, worker_put_level, worker_put_name, worker_put_name_num_file, worker_put_nat_file,
-  worker_put_ptr, worker_ref, worker_store_name_num_file, worker_store_name_str,
+  worker_put_ptr, worker_ref, worker_store_name_num_file, worker_store_name_str, worker_store_name_str_t,
 )
 let env.package.reader_2.(
   add_wellknown_names, claim_step, fast_binfo, fast_num, feed_close, feed_give_back, feed_many_here,
@@ -1163,13 +1163,7 @@ let export_spellings : mut ram -> u64 -> () / alloc, state, diverge, fail escape
       | true -> export_all_twins m r 0
       | false -> (
         // A small file, or not as it was thought to be: the names are indexed now.
-        let index := ld64 m (gv_g + store_name_index);
-        (match index with
-          | 0 -> ()
-          | _ -> (
-            let mask := ld32 m (gv_g + store_name_index_mask);
-            release_pages m index ((u64 mask + 1) * 8)
-          ));
+        name_idx_free m;
         make_name_index m (u64 nnames);
         let dup := export_index_all m 1 false;
         stb m (gv_g + store_dup_names) dup
@@ -1366,9 +1360,7 @@ let export_merge_names : mut ram -> () / alloc, state, diverge, fail escape :=
     vec_ctor m canon;
     let nnames := ld32 m (gv_g + store_nnames);
     vec_resize m canon 4 (u64 nnames);
-    let index := ld64 m (gv_g + store_name_index);
-    let mask := ld32 m (gv_g + store_name_index_mask);
-    memset m index 0 ((u64 mask + 1) * 8);
+    name_idx_clear m;
     vec_set32 m canon 0 0;
     export_canon_names m canon 1;
     export_canon_rows m canon 0;
@@ -3083,7 +3075,7 @@ let fast_in_str :
                       let cap0 := ld32 m (gv_g + store_name_cap);
                       match true with
                         | _ when (0x8000000000000000 ≤ n2c) ∧ (pre < next0) ∧ (in_ = next0) ∧ (in_ < cap0) ∧ (n ≤ 0x3fffffff) -> (
-                          worker_store_name_str m self in_ pre (kept + str_s) n;
+                          worker_store_name_str_t m self in_ pre (kept + str_s) text (u32 (n & 0xffffffff));
                           (q4, n01 + 1, n2c)
                         )
                         | _ -> (

@@ -132,6 +132,7 @@ let {pub} ro_store := (
   decls_v : vec u64,
   levels_v : vec u32,
   lflags_v : vec u8,
+  name_idx : vec u64,
   p_ids : array u32 6,
 )
 
@@ -145,6 +146,7 @@ let ro_store_empty : () -> ro_store / alloc :=
     decls_v := vec.empty (),
     levels_v := vec.empty (),
     lflags_v := vec.empty (),
+    name_idx := vec.empty (),
     p_ids := [0, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff],
   )
 
@@ -220,11 +222,10 @@ let {pub} ram := (
   fk_fr_used : bool,    // native FK::field_rows_used
   fk_tmeta : array u32 8, // native Tier.{shift,mask,count,grow_at} for closed [0..4] and open [4..8]
   copy_tab : vec u64,   // native reader CopyTable slots
-  copy_mask : u64,      // native reader CopyTable mask
+  w_base : u64,         // 64 for main, 0x100000040 for shared workers
   lists_tab : vec u64,  // native reader g_lists ListTable slots
-  lists_mask : u64,     // native reader g_lists mask
   params_tab : vec u64, // native reader g_params ListTable slots
-  params_mask : u64,    // native reader g_params mask
+  name_idx : vec u64,   // native Store.name_index
   nnames_v : u32,       // native mirror of G.nnames
   fk_hidden_at_v : u32, // native mirror of FK::hidden_at
   fk_hidden_n_v : u32,  // native mirror of FK::hidden_n
@@ -259,6 +260,35 @@ let zeros64_loop : u32 -> slice u64 64 -> mut (vec u64) -> bool / alloc, state, 
   | n tile xs -> match vec.append tile xs with
     | ok _ -> zeros64_loop (n - 64) tile xs
     | err _ -> false
+
+let {pub} name_idx_free : mut ram -> () / state :=
+  | m -> vec.truncate 0 m.name_idx
+
+let {pub} name_idx_alloc : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m cap -> (
+    vec.truncate 0 m.name_idx;
+    (match reserve cap m.name_idx with | ok _ -> () | err _ -> fail no_memory);
+    match zeros64 cap m.name_idx with
+      | true -> ()
+      | false -> fail no_memory
+  )
+
+let {pub} name_idx_clear : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let n := vec.len m.name_idx;
+    vec.truncate 0 m.name_idx;
+    match zeros64 n m.name_idx with
+      | true -> ()
+      | false -> fail no_memory
+  )
+
+let {pub} ro_name_idx_at : ref ram -> u32 -> u64 :=
+  | m i -> match m.shared with
+    | true -> (
+      let ro := arc.view (ref m.ro);
+      match i < vec.len (ref ro.name_idx) with | true -> ro.name_idx[i] | false -> 0
+    )
+    | false -> match i < vec.len (ref m.name_idx) with | true -> m.name_idx[i] | false -> 0
 
 let zeros64 : u32 -> mut (vec u64) -> bool / alloc, state, diverge :=
   | n xs -> (
@@ -534,11 +564,10 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
       fk_fr_used := false,
       fk_tmeta := [0, 0, 0, 0, 0, 0, 0, 0],
       copy_tab := vec.empty (),
-      copy_mask := 0,
+      w_base := 64,
       lists_tab := vec.empty (),
-      lists_mask := 0,
       params_tab := vec.empty (),
-      params_mask := 0,
+      name_idx := vec.empty (),
       nnames_v := 0,
       fk_hidden_at_v := 0,
       fk_hidden_n_v := 0,
@@ -559,60 +588,52 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
 
 // Zero-copy read-only store accessors (value-returning so next_coda lowers them directly).
 let {pub} ro_node_at : ref ram -> u32 -> u32 :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match i < vec.len (ref ro.nodes) with | true -> ro.nodes[i] | false -> 0
-    )
-    | false -> match i < vec.len (ref m.nodes) with | true -> m.nodes[i] | false -> 0
+  | m i -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match i < slice.len ns with | true -> ns[i] | false -> 0
+  )
 
 let {pub} ro_node_wa : ref ram -> u32 -> (u32, u32) :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match (i < 0xffffffff) ∧ (i + 1 < vec.len (ref ro.nodes)) with
-        | true -> (ro.nodes[i], ro.nodes[i + 1])
-        | false -> (0, 0)
-    )
-    | false -> match (i < 0xffffffff) ∧ (i + 1 < vec.len (ref m.nodes)) with
-      | true -> (m.nodes[i], m.nodes[i + 1])
+  | m i -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match (i < 0xffffffff) ∧ (i + 1 < slice.len ns) with
+      | true -> (ns[i], ns[i + 1])
       | false -> (0, 0)
+  )
 
 let {pub} ro_node_wab : ref ram -> u32 -> (u32, u32, u32) :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match (i < 0xfffffffe) ∧ (i + 2 < vec.len (ref ro.nodes)) with
-        | true -> (ro.nodes[i], ro.nodes[i + 1], ro.nodes[i + 2])
-        | false -> (0, 0, 0)
-    )
-    | false -> match (i < 0xfffffffe) ∧ (i + 2 < vec.len (ref m.nodes)) with
-      | true -> (m.nodes[i], m.nodes[i + 1], m.nodes[i + 2])
+  | m i -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) with
+      | true -> (ns[i], ns[i + 1], ns[i + 2])
       | false -> (0, 0, 0)
+  )
 
 let {pub} ro_node_wabc : ref ram -> u32 -> (u32, u32, u32, u32) :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match (i < 0xfffffffd) ∧ (i + 3 < vec.len (ref ro.nodes)) with
-        | true -> (ro.nodes[i], ro.nodes[i + 1], ro.nodes[i + 2], ro.nodes[i + 3])
-        | false -> (0, 0, 0, 0)
-    )
-    | false -> match (i < 0xfffffffd) ∧ (i + 3 < vec.len (ref m.nodes)) with
-      | true -> (m.nodes[i], m.nodes[i + 1], m.nodes[i + 2], m.nodes[i + 3])
+  | m i -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match (i < 0xfffffffd) ∧ (i + 3 < slice.len ns) with
+      | true -> (ns[i], ns[i + 1], ns[i + 2], ns[i + 3])
       | false -> (0, 0, 0, 0)
+  )
 
 let {pub} ro_node_wb : ref ram -> u32 -> (u32, u32) :=
-  | m i -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      match (i < 0xfffffffe) ∧ (i + 2 < vec.len (ref ro.nodes)) with
-        | true -> (ro.nodes[i], ro.nodes[i + 2])
-        | false -> (0, 0)
-    )
-    | false -> match (i < 0xfffffffe) ∧ (i + 2 < vec.len (ref m.nodes)) with
-      | true -> (m.nodes[i], m.nodes[i + 2])
+  | m i -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) with
+      | true -> (ns[i], ns[i + 2])
       | false -> (0, 0)
+  )
 
 let {pub} ro_node_wa_rep : ref ram -> u32 -> (u32, u32, u32) :=
   | m i -> match m.shared with
@@ -693,6 +714,7 @@ let {pub} ram_freeze : mut ram -> arc ro_store / alloc, state, diverge, fail esc
     let old_decls := mem.replace m.decls_v (vec.empty ());
     let old_levels := mem.replace m.levels_v (vec.empty ());
     let old_lflags := mem.replace m.lflags_v (vec.empty ());
+    let old_nidx := mem.replace m.name_idx (vec.empty ());
     let snap := match with attempt (arc.new (ro_store (
       w := old_w,
       pt := old_pt,
@@ -702,12 +724,14 @@ let {pub} ram_freeze : mut ram -> arc ro_store / alloc, state, diverge, fail esc
       decls_v := old_decls,
       levels_v := old_levels,
       lflags_v := old_lflags,
+      name_idx := old_nidx,
       p_ids := [m.p_ids[0], m.p_ids[1], m.p_ids[2], m.p_ids[3], m.p_ids[4], m.p_ids[5]],
     ))) with
       | ok a -> a
       | err _ -> fail no_memory;
     m.ro := ro_clone (ref snap);
     m.shared := true;
+    m.w_base := 0x100000040;
     m.t_base := 0;
     m.t_valid := 0;
     m.brk := 0x100000040;
@@ -812,11 +836,10 @@ let {pub} ram_fork_worker :
       fk_fr_used := false,
       fk_tmeta := [0, 0, 0, 0, 0, 0, 0, 0],
       copy_tab := vec.empty (),
-      copy_mask := 0,
+      w_base := 0x100000040,
       lists_tab := vec.empty (),
-      lists_mask := 0,
       params_tab := vec.empty (),
-      params_mask := 0,
+      name_idx := vec.empty (),
       nnames_v := nnames,
       fk_hidden_at_v := 0,
       fk_hidden_n_v := 0,
@@ -1094,22 +1117,23 @@ let ld64_far : mut ram -> u64 -> u64 / fail escape :=
       | _ -> fail (fail_load a)
   )
 
+let ld64_slow : mut ram -> u64 -> u64 / fail escape :=
+  | m a -> match m.shared with | true -> ld64_shared m a | false -> ld64_far m a
+
 let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
-    match near < m.near_lim with
-      | true -> match near < u64 (vec.len m.w) with
-        | true -> m.w[u32 near]
-        | false -> match m.shared with | true -> ld64_shared m a | false -> ld64_far m a
-      | false -> match m.shared with | true -> ld64_shared m a | false -> ld64_far m a
+    let near := ((a - m.w_base) >> 3) + 8192;
+    match near < u64 (vec.len m.w) with
+      | true -> m.w[u32 near]
+      | false -> ld64_slow m a
   )
 
 // Two adjacent words at once.
 let {pub} ld64x2 : mut ram -> u64 -> (u64, u64) / fail escape :=
   | m a -> (
-    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let i := ((a - m.w_base) >> 3) + 8192;
     match true with
-      | _ when (i < 0xfffffff0) ∧ (i + 1 < m.near_lim) ∧ (i + 1 < u64 (vec.len m.w)) -> (
+      | _ when (i < 0xfffffff0) ∧ (i + 1 < u64 (vec.len m.w)) -> (
         let k := u32 i;
         (m.w[k], m.w[k + 1])
       )
@@ -1153,18 +1177,17 @@ let ld32_far : mut ram -> u64 -> u32 / fail escape :=
       | _ -> fail (fail_load a)
   )
 
+let ld32_slow : mut ram -> u64 -> u32 / fail escape :=
+  | m a -> match m.shared with
+    | true -> u32 ((ld64_shared m a >> (bit_at a & 63)) & 0xffffffff)
+    | false -> ld32_far m a
+
 let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
-    match near < m.near_lim with
-      | true -> match near < u64 (vec.len m.w) with
-        | true -> u32 ((m.w[u32 near] >> (bit_at a & 63)) & 0xffffffff)
-        | false -> match m.shared with
-          | true -> u32 ((ld64_shared m a >> (bit_at a & 63)) & 0xffffffff)
-          | false -> ld32_far m a
-      | false -> match m.shared with
-        | true -> u32 ((ld64_shared m a >> (bit_at a & 63)) & 0xffffffff)
-        | false -> ld32_far m a
+    let near := ((a - m.w_base) >> 3) + 8192;
+    match near < u64 (vec.len m.w) with
+      | true -> u32 ((m.w[u32 near] >> (bit_at a & 63)) & 0xffffffff)
+      | false -> ld32_slow m a
   )
 
 let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
@@ -1199,17 +1222,17 @@ let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let i := ((a - m.w_base) >> 3) + 8192;
     match true with
-      | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (m.w[u32 i] := v;)
+      | _ when i < u64 (vec.len m.w) -> (m.w[u32 i] := v;)
       | _ -> far_st64 m a v
   )
 
 let {pub} st32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let i := ((a - m.w_base) >> 3) + 8192;
     match true with
-      | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
+      | _ when i < u64 (vec.len m.w) -> (
         let k := u32 i;
         let s := bit_at a & 63;
         let was := m.w[k];
@@ -1226,7 +1249,7 @@ let {pub} st16 : mut ram -> u64 -> u16 -> () / alloc, state, diverge, fail escap
 
 let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let i := ((a - m.w_base) >> 3) + 8192;
     match true with
       | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
         let k := u32 i;

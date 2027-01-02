@@ -319,13 +319,8 @@ let push_row6 : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool 
     | false -> false
     | true -> (
       let w := local_finish_word (ref nodes) base_ie ie kind a b;
-      let o0 := match vec.push w nodes with | ok _ -> true | err _ -> false;
-      let o1 := match vec.push a nodes with | ok _ -> true | err _ -> false;
-      let o2 := match vec.push b nodes with | ok _ -> true | err _ -> false;
-      let o3 := match vec.push c nodes with | ok _ -> true | err _ -> false;
-      let o4 := match vec.push 0 nodes with | ok _ -> true | err _ -> false;
-      let o5 := match vec.push 0 nodes with | ok _ -> true | err _ -> false;
-      o0 ∧ o1 ∧ o2 ∧ o3 ∧ o4 ∧ o5
+      let row : array u32 6 := [w, a, b, c, 0, 0];
+      match vec.append row[0..6] nodes with | ok _ -> true | err _ -> false
     )
 
 let scan_loop :

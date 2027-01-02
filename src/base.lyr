@@ -31,6 +31,7 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, i32, i64, u8, u32, u64, u128)
+let env.core.simd.(simd)
 
 // void set_stack_limit(size_t stack_size)  (base.cpp:47)
 // C++ keeps the address below which the stack may not go. The port counts
@@ -538,6 +539,50 @@ let hash_bytes_wide_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 -> u64 ->
       )
   )
   | _ _ _ a b c d -> hash2_v (hash2_v a b) (hash2_v c d)
+
+let hash_bytes_t_u64 : ref (vec u8) -> u32 -> u64 :=
+  | t off when (off < 0xfffffff0) ∧ (off + 16 ≤ vec.len t) -> simd.lane 0 (simd.lanes u64 (simd.load t[off..off + 16]))
+  | _ _ -> 0
+
+let hash_bytes_t_words : ref (vec u8) -> u32 -> u32 -> u64 -> u64 / diverge :=
+  | t off n h when 8 ≤ n -> (
+    let y := mix64_v (h ^ hash_bytes_t_u64 t off);
+    hash_bytes_t_words t (off + 8) (n - 8) (y * 0x9fb21c651e98df25)
+  )
+  | t off n h when 0 < n -> (
+    let mask := (u64 1 << ((n & 7) << 3)) - 1;
+    let y := mix64_v (h ^ (hash_bytes_t_u64 t off & mask));
+    mix64_v (y * 0x9fb21c651e98df25)
+  )
+  | _ _ _ h -> mix64_v h
+
+let hash_bytes_t_wide : ref (vec u8) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :=
+  | t off n a b c d when (off < 0xffffffc0) ∧ (off + 64 ≤ vec.len t) -> (
+    let o1 := off + 16;
+    let o2 := off + 32;
+    let o3 := off + 48;
+    let v0 := simd.lanes u64 (simd.load t[off..off + 16]);
+    let v1 := simd.lanes u64 (simd.load t[o1..o1 + 16]);
+    let v2 := simd.lanes u64 (simd.load t[o2..o2 + 16]);
+    let v3 := simd.lanes u64 (simd.load t[o3..o3 + 16]);
+    let a2 := mul_fold_v (a ^ simd.lane 0 v0) (simd.lane 1 v0 ^ 0xa0761d6478bd642f);
+    let b2 := mul_fold_v (b ^ simd.lane 0 v1) (simd.lane 1 v1 ^ 0xe7037ed1a0b428db);
+    let c2 := mul_fold_v (c ^ simd.lane 0 v2) (simd.lane 1 v2 ^ 0x8ebc6af09c88c6e3);
+    let d2 := mul_fold_v (d ^ simd.lane 0 v3) (simd.lane 1 v3 ^ 0x589965cc75374cc3);
+    let rem := n - 64;
+    match 64 ≤ rem with
+      | true -> hash_bytes_t_wide t (off + 64) rem a2 b2 c2 d2
+      | false -> hash_bytes_t_words t (off + 64) rem (hash2_v (hash2_v a2 b2) (hash2_v c2 d2))
+  )
+  | _ _ _ a b c d -> hash2_v (hash2_v a b) (hash2_v c d)
+
+let {pub} hash_bytes_t : ref (vec u8) -> u32 -> u32 -> u64 -> u64 / diverge :=
+  | t off n seed -> (
+    let h := seed ^ (u64 n * 0x9e3779b97f4a7c15);
+    match 64 ≤ n with
+      | true -> hash_bytes_t_wide t off n h h h h
+      | false -> hash_bytes_t_words t off n h
+  )
 
 // u64 hash_bytes(const u8* p, size_t n, u64 seed)  (base.cpp:429)
 let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escape :=
