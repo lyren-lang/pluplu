@@ -157,19 +157,26 @@ let {pub} fk_nl_reset : mut ram -> () / alloc, state, fail escape :=
     vec.truncate 0 m.fk_bk_c;
     vec.truncate 0 m.fk_nl_o;
     vec.truncate 0 m.fk_bk_o;
-    match m.file_len < 262144 with
+    match m.shared with
       | true -> (
-        reserve_u32 16384 m.fk_nl_c;
-        reserve_u32 8192 m.fk_bk_c;
-        reserve_u32 8192 m.fk_nl_o;
-        reserve_u32 8192 m.fk_bk_o;
+        reserve_u32 262144 m.fk_nl_c;
+        reserve_u32 131072 m.fk_bk_c;
+        reserve_u32 65536 m.fk_nl_o;
+        reserve_u32 65536 m.fk_bk_o;
       )
-      | false -> (
-        reserve_u32 2097152 m.fk_nl_c;
-        reserve_u32 1048576 m.fk_bk_c;
-        reserve_u32 524288 m.fk_nl_o;
-        reserve_u32 524288 m.fk_bk_o;
-      )
+      | false -> match m.file_len < 262144 with
+        | true -> (
+          reserve_u32 16384 m.fk_nl_c;
+          reserve_u32 8192 m.fk_bk_c;
+          reserve_u32 8192 m.fk_nl_o;
+          reserve_u32 8192 m.fk_bk_o;
+        )
+        | false -> (
+          reserve_u32 2097152 m.fk_nl_c;
+          reserve_u32 1048576 m.fk_bk_c;
+          reserve_u32 524288 m.fk_nl_o;
+          reserve_u32 524288 m.fk_bk_o;
+        )
   )
 
 let zero_blocks : mut (vec u32) -> u32 -> u32 -> () / state, diverge :=

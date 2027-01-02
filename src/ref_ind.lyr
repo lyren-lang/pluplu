@@ -225,7 +225,7 @@ let {pub} ind_any : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge
 // The callback of `replace`. f is the address of what the lambda is: which one (u64), then
 // what it captured. 0: elim_nested's (ref_ind.cpp:383), {0, &As}.
 // The lambda of restore_nested (ref_ind.cpp:1169) is not known here.
-let ind_replace_call : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+let ind_replace_call : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self f e offset dst_ -> (
     let which := ld64 m f;
     match which with
@@ -237,7 +237,7 @@ let ind_replace_call : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> bool / cloc
   )
 
 // the switch of replace_rec (ref_ind.cpp:56-88)
-let ind_replace_children : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_replace_children : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset f -> (
     let s := ld64 m (self + ind_s);
     let x := vec_at m (s + rstore_n) node_sizeof e;
@@ -280,7 +280,7 @@ let ind_replace_children : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, a
   )
 
 // the part of replace_rec behind the look into c_replace (ref_ind.cpp:53-90)
-let ind_replace_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_replace_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset f key -> (
     let k := ld64 m (self + ind_k);
     rk_tick m k;
@@ -296,7 +296,7 @@ let ind_replace_new : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / clock,
   )
 
 // E Ind::replace_rec<(anonymous namespace)::Ind::restore_nested(E, Overlay&, const Vec<unsigned int>*, const Vec<unsigned int>*)::<lambda(E, u32, E*)> >(E e, u32 offset, (anonymous)* f)  (ref_ind.cpp:49)
-let {pub} ind_replace_rec : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_replace_rec : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset f -> (
     stack_enter m;
     let key := (u64 offset << 32) | u64 e;
@@ -310,7 +310,7 @@ let {pub} ind_replace_rec : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, 
   )
 
 // E Ind::replace<(anonymous namespace)::Ind::restore_nested(E, Overlay&, const Vec<unsigned int>*, const Vec<unsigned int>*)::<lambda(E, u32, E*)> >(E e, (anonymous)* f)  (ref_ind.cpp:93)
-let {pub} ind_replace : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_replace : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e f -> (
     let k := ld64 m (self + ind_k);
     genmap_clear m (k + rk_c_replace);
@@ -372,7 +372,7 @@ let ind_strip_marks : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state,
   )
 
 // while (marks-- > 1) of consume_type_annotations (ref_ind.cpp:123-127)
-let ind_strip_outer : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_strip_outer : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e marks -> match 1 < marks with
     | false -> e
     | true -> (
@@ -384,7 +384,7 @@ let ind_strip_outer : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state,
     )
 
 // E Ind::consume_type_annotations(E e)  (ref_ind.cpp:117)
-let {pub} ind_consume_type_annotations : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_consume_type_annotations : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let (bare, marks) := ind_strip_marks m self e 0;
     let whole := match marks with
@@ -464,7 +464,7 @@ let ind_is_ind_name_pages : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state,
     let cnt := match rem < room with
       | true -> rem
       | false -> room;
-    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < cnt)) ∧ (0 < m.near_lim) with
+    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < cnt)) ∧ (match m.shared with | true -> false | false -> true) with
       | false -> (
         let nm := ld32 m p;
         match decide_bool (nm = name) with
@@ -661,7 +661,7 @@ let ind_uniform_types : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state
     )
 
 // void Ind::check_uniform_ind_occs()  (ref_ind.cpp:201)
-let {pub} ind_check_uniform_ind_occs : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_check_uniform_ind_occs : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let d := ld64 m (self + ind_d);
     let ntypes := vec_len m (d + inddecl_types);
@@ -697,7 +697,7 @@ let {pub} ind_mk_unique_name : mut ram -> u64 -> u32 -> u32 / alloc, state, dive
   )
 
 // the loop of get_params, from i
-let ind_get_params_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_get_params_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self type_ nparams params i -> match i < nparams with
     | false -> type_
     | true -> (
@@ -719,11 +719,11 @@ let ind_get_params_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / cl
     )
 
 // E Ind::get_params(E type, u32 nparams, Vec<unsigned int>* params)  (ref_ind.cpp:235)
-let {pub} ind_get_params : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_get_params : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self type_ nparams params -> ind_get_params_from m self type_ nparams params 0
 
 // E Ind::replace_params(E e, const Vec<unsigned int>* As)  (ref_ind.cpp:245)
-let {pub} ind_replace_params : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_replace_params : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e as_ -> (
     let s := ld64 m (self + ind_s);
     let ad := vec_data m as_;
@@ -752,7 +752,7 @@ let ind_skip_pis : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, di
     )
 
 // E Ind::instantiate_pi_params(E e, u32 nparams, const E* params)  (ref_ind.cpp:249)
-let {pub} ind_instantiate_pi_params : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_instantiate_pi_params : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e nparams params -> (
     let e2 := ind_skip_pis m self e nparams 0;
     let s := ld64 m (self + ind_s);
@@ -887,7 +887,7 @@ let ind_find_u32_pages : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
     let nwords := match pairs_avail < room with
       | true -> pairs_avail
       | false -> room;
-    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < nwords)) ∧ (0 < m.near_lim) with
+    match decide_bool (((p & 7) = 0) ∧ (off < 0x7ffffff00) ∧ (0 < nwords)) ∧ (match m.shared with | true -> false | false -> true) with
       | false -> (
         let x := ld32 m p;
         match decide_bool (x = target) with
@@ -922,7 +922,7 @@ let ind_find_aux : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, 
   )
 
 // auxI lvls As (args from I_nparams on): ref_ind.cpp:319-321 and 340-342
-let ind_aux_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_aux_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name as_ args i_nparams -> (
     let s := ld64 m (self + ind_s);
     let ld := vec_data m (self + ind_lvls);
@@ -937,7 +937,7 @@ let ind_aux_app : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / clock, all
   )
 
 // found != NONE (ref_ind.cpp:314-323)
-let ind_use_aux : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_use_aux : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self found iparams as_ args i_nparams dst_ -> (
     // Equal ids say "equal up to binder names" unless names are kept apart.
     // Lean 4.37 compared up to binder names here.
@@ -961,7 +961,7 @@ let ind_use_aux : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 -> u64 -> ()
   )
 
 // the constructors of one auxiliary type (ref_ind.cpp:348-359)
-let ind_copy_ctors : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_copy_ctors : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self j_ctors c nc j_name auxj_name i_lvls args as_ i_nparams -> match c < nc with
     | false -> ()
     | true -> (
@@ -996,7 +996,7 @@ let ind_copy_ctors : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 ->
     )
 
 // the auxiliary type's record and its constructors (ref_ind.cpp:344-370)
-let ind_copy_record : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_copy_record : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self j_info j_name auxj_name auxj_type i_lvls args as_ i_nparams -> (
     let top := stack_top m;
     let nt := stack_alloc m it_sizeof;
@@ -1036,7 +1036,7 @@ let ind_copy_record : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -
   )
 
 // for (u32 a = 0; a < nall; a++) (ref_ind.cpp:328-371); gives result
-let ind_copy_block : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_copy_block : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self all a nall i_name i_lvls args as_ i_nparams result -> match a < nall with
     | false -> result
     | true -> (
@@ -1088,7 +1088,7 @@ let ind_copy_block : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 ->
     )
 
 // from `Vec<E> args` on (ref_ind.cpp:293-372), with I_val not null
-let ind_replace_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_replace_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self as_ e i_val dst_ -> (
     let s := ld64 m (self + ind_s);
     let top := stack_top m;
@@ -1130,7 +1130,7 @@ let ind_replace_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / cloc
   )
 
 // bool Ind::replace_if_nested(const Vec<unsigned int>* As, E e, E* out)  (ref_ind.cpp:290)
-let {pub} ind_replace_if_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_replace_if_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self as_ e dst_ -> (
     let i_val := ind_is_nested_inductive_app m self e;
     match i_val with
@@ -1142,7 +1142,7 @@ let {pub} ind_replace_if_nested : mut ram -> u64 -> u64 -> u32 -> u64 -> bool / 
   )
 
 // for (u32 j = 0; j < nc; j++) of elim_nested (ref_ind.cpp:380-386)
-let ind_elim_ctors : mut ram -> u64 -> u32 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_elim_ctors : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self qhead j nc -> match j < nc with
     | false -> ()
     | true -> (
@@ -1171,7 +1171,7 @@ let ind_elim_ctors : mut ram -> u64 -> u32 -> u32 -> u32 -> () / clock, alloc, s
       ind_elim_ctors m self qhead (j + 1) nc
     )
 
-let ind_elim_types : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_elim_types : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self qhead -> (
     let d := ld64 m (self + ind_d);
     let n := vec_len m (d + inddecl_types);
@@ -1186,7 +1186,7 @@ let ind_elim_types : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge,
   )
 
 // void Ind::elim_nested()  (ref_ind.cpp:374)
-let {pub} ind_elim_nested : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_elim_nested : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let d := ld64 m (self + ind_d);
     let n := vec_len m (d + inddecl_types);
@@ -1205,7 +1205,7 @@ let {pub} ind_elim_nested : mut ram -> u64 -> () / clock, alloc, state, diverge,
   )
 
 // E Ind::mk_local_decl(u32 name, E type, u32 info)  (ref_ind.cpp:411)
-let {pub} ind_mk_local_decl : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_local_decl : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name type_ info -> (
     let s := ld64 m (self + ind_s);
     let t := ind_consume_type_annotations m self type_;
@@ -1213,7 +1213,7 @@ let {pub} ind_mk_local_decl : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock
   )
 
 // E Ind::mk_local_decl_for(E t)  (ref_ind.cpp:414)
-let {pub} ind_mk_local_decl_for : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_local_decl_for : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
     let s := ld64 m (self + ind_s);
     let dom := rstore_bind_dom m s t;
@@ -1223,7 +1223,7 @@ let {pub} ind_mk_local_decl_for : mut ram -> u64 -> u32 -> u32 / clock, alloc, s
   )
 
 // E Ind::whnf(E t)  (ref_ind.cpp:418)
-let {pub} ind_whnf : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_whnf : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
     let k := ld64 m (self + ind_k);
     rk_new_tc m k;
@@ -1231,7 +1231,7 @@ let {pub} ind_whnf : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge
   )
 
 // E Ind::infer_type(E t)  (ref_ind.cpp:422)
-let {pub} ind_infer_type : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_infer_type : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
     let k := ld64 m (self + ind_k);
     rk_new_tc m k;
@@ -1239,7 +1239,7 @@ let {pub} ind_infer_type : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, d
   )
 
 // bool Ind::is_def_eq(E a, E b)  (ref_ind.cpp:426)
-let {pub} ind_is_def_eq : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_is_def_eq : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self a b -> (
     let k := ld64 m (self + ind_k);
     rk_new_tc m k;
@@ -1247,14 +1247,14 @@ let {pub} ind_is_def_eq : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, s
   )
 
 // E Ind::mk_pi(const E* fv, u32 n, E e)  (ref_ind.cpp:431)
-let {pub} ind_mk_pi : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_pi : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self fv n e -> (
     let s := ld64 m (self + ind_s);
     rstore_mk_binding_5a m s false fv n e false
   )
 
 // E Ind::mk_lambda(const Vec<unsigned int>* fv, E e)  (ref_ind.cpp:432)
-let {pub} ind_mk_lambda : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_lambda : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self fv e -> (
     let s := ld64 m (self + ind_s);
     let d := vec_data m fv;
@@ -1263,7 +1263,7 @@ let {pub} ind_mk_lambda : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, st
   )
 
 // E Ind::mk_app(E f, const Vec<unsigned int>* a)  (ref_ind.cpp:434)
-let {pub} ind_mk_app : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_app : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self f a -> (
     let s := ld64 m (self + ind_s);
     let d := vec_data m a;
@@ -1301,7 +1301,7 @@ let {pub} ind_new_decl : mut ram -> u64 -> u64 / alloc, state, diverge, fail esc
   )
 
 // while (S.tag(type) == T_PI) of check_inductive_types (ref_ind.cpp:458-477); gives (type, i)
-let ind_type_binders : mut ram -> u64 -> u32 -> u32 -> bool -> (u32, u32) / clock, alloc, state, diverge, fail escape :=
+let ind_type_binders : mut ram -> u64 -> u32 -> u32 -> bool -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self type_ i first -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s type_;
@@ -1331,7 +1331,7 @@ let ind_type_binders : mut ram -> u64 -> u32 -> u32 -> bool -> (u32, u32) / cloc
   )
 
 // a binder that is a parameter (ref_ind.cpp:460-469)
-let ind_type_param : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_type_param : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self type_ i first -> (
     let s := ld64 m (self + ind_s);
     match first with
@@ -1443,7 +1443,7 @@ let ind_type_universe : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, stat
   )
 
 // one round of the loop over the types (ref_ind.cpp:450-505)
-let ind_check_type : mut ram -> u64 -> u32 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let ind_check_type : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
   | m self ti first -> (
     let k := ld64 m (self + ind_k);
     let s := ld64 m (self + ind_s);
@@ -1496,7 +1496,7 @@ let ind_check_type : mut ram -> u64 -> u32 -> bool -> () / clock, alloc, state, 
     vec_push32 m (self + ind_ind_cnsts) cnst
   )
 
-let ind_check_types_from : mut ram -> u64 -> u32 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let ind_check_types_from : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
   | m self ti first -> (
     let d := ld64 m (self + ind_d);
     let n := vec_len m (d + inddecl_types);
@@ -1509,7 +1509,7 @@ let ind_check_types_from : mut ram -> u64 -> u32 -> bool -> () / clock, alloc, s
   )
 
 // void Ind::check_inductive_types()  (ref_ind.cpp:447)
-let {pub} ind_check_inductive_types : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_check_inductive_types : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> ind_check_types_from m self 0 true
 
 // the loop of is_ind_occ, from i
@@ -1678,7 +1678,7 @@ let {pub} ind_is_valid_ind_app : mut ram -> u64 -> u32 -> u32 / alloc, state, di
   | m self t -> ind_valid_from m self t 0
 
 // while (S.tag(t) == T_PI) of is_rec_argument (ref_ind.cpp:549-552)
-let ind_rec_arg_binders : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_rec_arg_binders : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s t;
@@ -1694,7 +1694,7 @@ let ind_rec_arg_binders : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, di
   )
 
 // u32 Ind::is_rec_argument(E t)  (ref_ind.cpp:547)
-let {pub} ind_is_rec_argument : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_is_rec_argument : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
     let t1 := ind_whnf m self t;
     let t2 := ind_rec_arg_binders m self t1;
@@ -1702,7 +1702,7 @@ let {pub} ind_is_rec_argument : mut ram -> u64 -> u32 -> u32 / clock, alloc, sta
   )
 
 // the branches of check_positivity behind whnf (ref_ind.cpp:559-569)
-let ind_positivity_of : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_positivity_of : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self t -> (
     let occ := ind_has_ind_occ m self t;
     match occ with
@@ -1738,7 +1738,7 @@ let ind_positivity_of : mut ram -> u64 -> u32 -> () / clock, alloc, state, diver
   )
 
 // void Ind::check_positivity(E t)  (ref_ind.cpp:556)
-let {pub} ind_check_positivity : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_check_positivity : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self t -> (
     stack_enter m;
     let t1 := ind_whnf m self t;
@@ -1794,7 +1794,7 @@ let ind_no_dup_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, 
     )
 
 // a field of a constructor (ref_ind.cpp:604-611); gives the type behind it
-let ind_ctor_field : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_ctor_field : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t -> (
     let k := ld64 m (self + ind_k);
     let s := ld64 m (self + ind_s);
@@ -1824,7 +1824,7 @@ let ind_ctor_field : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge
   )
 
 // while (S.tag(t) == T_PI) of check_constructors (ref_ind.cpp:598-613); gives t
-let ind_ctor_binders : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_ctor_binders : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t i -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s t;
@@ -1855,7 +1855,7 @@ let ind_ctor_binders : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state
   )
 
 // one constructor (ref_ind.cpp:590-614)
-let ind_check_ctor : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_check_ctor : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self idx j -> (
     let k := ld64 m (self + ind_k);
     let d := ld64 m (self + ind_d);
@@ -1891,7 +1891,7 @@ let ind_check_ctor : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, d
       )
   )
 
-let ind_check_ctors_of : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_check_ctors_of : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self idx j -> (
     let d := ld64 m (self + ind_d);
     let it := vec_at m (d + inddecl_types) it_sizeof idx;
@@ -1904,7 +1904,7 @@ let ind_check_ctors_of : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, stat
       )
   )
 
-let ind_check_ctors_from : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_check_ctors_from : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self idx -> (
     let d := ld64 m (self + ind_d);
     let n := vec_len m (d + inddecl_types);
@@ -1917,7 +1917,7 @@ let ind_check_ctors_from : mut ram -> u64 -> u32 -> () / clock, alloc, state, di
   )
 
 // void Ind::check_constructors()  (ref_ind.cpp:572)
-let {pub} ind_check_constructors : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_check_constructors : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     // The types are axioms here: nothing may rely on their being inductive yet.
     let k := ld64 m (self + ind_k);
@@ -1932,7 +1932,7 @@ let {pub} ind_check_constructors : mut ram -> u64 -> () / clock, alloc, state, d
 // Port of pluplu's ref_ind.cpp (lines 622 to 1159).
 
 // the loop over the binders of one constructor type (ref_ind.cpp:626-631)
-let ind_is_reflexive_binders : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let ind_is_reflexive_binders : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self t -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s t;
@@ -1956,7 +1956,7 @@ let ind_is_reflexive_binders : mut ram -> u64 -> u32 -> bool / clock, alloc, sta
   )
 
 // the loop over j (ref_ind.cpp:624)
-let ind_is_reflexive_ctors : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let ind_is_reflexive_ctors : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self ti j -> (
     let d := ld64 m (self + ind_d);
     let it := vec_at m (d + inddecl_types) it_sizeof ti;
@@ -1974,7 +1974,7 @@ let ind_is_reflexive_ctors : mut ram -> u64 -> u32 -> u32 -> bool / clock, alloc
   )
 
 // the loop over ti (ref_ind.cpp:623)
-let ind_is_reflexive_types : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let ind_is_reflexive_types : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self ti -> (
     let d := ld64 m (self + ind_d);
     let n := vec_len m (d + inddecl_types);
@@ -1989,11 +1989,11 @@ let ind_is_reflexive_types : mut ram -> u64 -> u32 -> bool / clock, alloc, state
   )
 
 // bool Ind::is_reflexive()  (ref_ind.cpp:622)
-let {pub} ind_is_reflexive : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_is_reflexive : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self -> ind_is_reflexive_types m self 0
 
 // the fields that are not proofs go to to_check (ref_ind.cpp:648-657); gives the result type
-let ind_elim_only_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_elim_only_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self type_ i to_check -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s type_;
@@ -2054,7 +2054,7 @@ let ind_elim_only_missing : mut ram -> u64 -> u64 -> u64 -> u32 -> bool / alloc,
   )
 
 // One constructor: each field is a proof, or appears in the result type. (ref_ind.cpp:644-668)
-let ind_elim_only_one : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+let ind_elim_only_one : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
     let s := ld64 m (self + ind_s);
@@ -2076,7 +2076,7 @@ let ind_elim_only_one : mut ram -> u64 -> bool / clock, alloc, state, diverge, f
   )
 
 // bool Ind::elim_only_at_universe_zero()  (ref_ind.cpp:638)
-let {pub} ind_elim_only_at_universe_zero : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_elim_only_at_universe_zero : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self -> (
     let nz := ldb m (self + ind_is_not_zero);
     match nz with
@@ -2529,7 +2529,7 @@ let ind_declare_inductive_types_from : mut ram -> u64 -> bool -> bool -> u32 -> 
   )
 
 // void Ind::declare_inductive_types()  (ref_ind.cpp:776)
-let {pub} ind_declare_inductive_types : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_declare_inductive_types : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let r := ind_is_rec m self;
     let classic := ldb m (self + ind_classic);
@@ -2647,7 +2647,7 @@ let {pub} ind_get_i_indices : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state
   )
 
 // the indices of one type (ref_ind.cpp:851-861)
-let ind_mk_rec_infos_indices : mut ram -> u64 -> u32 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_mk_rec_infos_indices : mut ram -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self t i indices -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s t;
@@ -2674,7 +2674,7 @@ let ind_mk_rec_infos_indices : mut ram -> u64 -> u32 -> u32 -> u64 -> () / clock
   )
 
 // motive and major premise of each type (ref_ind.cpp:845-874)
-let ind_mk_rec_infos_motives : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_mk_rec_infos_motives : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self d_idx -> (
     let d := ld64 m (self + ind_d);
     let ntypes := vec_len m (d + inddecl_types);
@@ -2725,7 +2725,7 @@ let ind_mk_rec_infos_motives : mut ram -> u64 -> u32 -> () / clock, alloc, state
 
 // The fields of a constructor type: all to b_u, the recursive ones to u as well;
 // the parameters are instantiated. Gives the result type. (ref_ind.cpp:885-896, 964-973)
-let ind_ctor_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_ctor_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self t i b_u u -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s t;
@@ -2756,7 +2756,7 @@ let ind_ctor_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / clock,
   )
 
 // while u_i_ty is a Pi: open it (ref_ind.cpp:907-912, 980-985)
-let ind_open_xs : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_open_xs : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self u_i_ty xs -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s u_i_ty;
@@ -2773,7 +2773,7 @@ let ind_open_xs : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, div
   )
 
 // the induction hypotheses (ref_ind.cpp:902-920)
-let ind_mk_rec_infos_ih : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_mk_rec_infos_ih : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self u v k -> (
     let n := vec_len m u;
     match k < n with
@@ -2813,7 +2813,7 @@ let ind_mk_rec_infos_ih : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, all
   )
 
 // the minor premise of each constructor of type d_idx (ref_ind.cpp:879-925)
-let ind_mk_rec_infos_minors : mut ram -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_mk_rec_infos_minors : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self it d_idx j -> (
     let nc := ld32 m (it + it_nc);
     match j < nc with
@@ -2865,7 +2865,7 @@ let ind_mk_rec_infos_minors : mut ram -> u64 -> u64 -> u32 -> u32 -> () / clock,
   )
 
 // the second loop over d_idx (ref_ind.cpp:875-927)
-let ind_mk_rec_infos_types : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_mk_rec_infos_types : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self d_idx -> (
     let d := ld64 m (self + ind_d);
     let ntypes := vec_len m (d + inddecl_types);
@@ -2886,7 +2886,7 @@ let ind_mk_rec_infos_types : mut ram -> u64 -> u32 -> () / clock, alloc, state, 
   )
 
 // void Ind::mk_rec_infos()  (ref_ind.cpp:843)
-let {pub} ind_mk_rec_infos : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_rec_infos : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     ind_mk_rec_infos_motives m self 0;
     ind_mk_rec_infos_types m self 0
@@ -2954,7 +2954,7 @@ let {pub} ind_rec_lparams : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge
 
 // the recursive calls of the rule of one constructor (ref_ind.cpp:975-989)
 let ind_mk_rec_rules_calls :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self first rl rec_first u v k -> (
     let n := vec_len m u;
     match k < n with
@@ -3002,7 +3002,7 @@ let ind_mk_rec_rules_calls :
 
 // the rule of each constructor (ref_ind.cpp:959-993)
 let ind_mk_rec_rules_ctors :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self it first minors minor_idx rules rl rec_first j -> (
     let nc := ld32 m (it + it_nc);
     match j < nc with
@@ -3044,7 +3044,7 @@ let ind_mk_rec_rules_ctors :
   )
 
 // void Ind::mk_rec_rules(u32 d_idx, RStore::Binders* first, const Vec<unsigned int>* minors, u32* minor_idx, Vec<unsigned int>* rules)  (ref_ind.cpp:947)
-let {pub} ind_mk_rec_rules : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_mk_rec_rules : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self d_idx first minors minor_idx rules -> (
     let classic := ldb m (self + ind_classic);
     let skip := match classic with
@@ -3116,7 +3116,7 @@ let {pub} ind_collect : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diver
 
 // the recursor of each type (ref_ind.cpp:1012-1041)
 let ind_declare_recursors_from :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self first minors minor_idx nmotives nminors d_idx -> (
     let d := ld64 m (self + ind_d);
     let ntypes := vec_len m (d + inddecl_types);
@@ -3184,7 +3184,7 @@ let ind_declare_recursors_from :
   )
 
 // void Ind::declare_recursors()  (ref_ind.cpp:1000)
-let {pub} ind_declare_recursors : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_declare_recursors : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
     let s := ld64 m (self + ind_s);
@@ -3239,7 +3239,7 @@ let {pub} ind_typed_recursor : mut ram -> u64 -> u32 -> bool / alloc, state, div
   )
 
 // the fields of a constructor, all to b_u; gives the result type (ref_ind.cpp:1067-1076)
-let ind_check_recursors_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_check_recursors_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self t i b_u -> (
     let s := ld64 m (self + ind_s);
     let tg := rstore_tag m s t;
@@ -3265,7 +3265,7 @@ let ind_check_recursors_fields : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / cl
   )
 
 // each computation rule keeps the type (ref_ind.cpp:1064-1095)
-let ind_check_recursors_rules : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_check_recursors_rules : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self it rec_pre rec_ci j -> (
     let nc := ld32 m (it + it_nc);
     match j < nc with
@@ -3327,7 +3327,7 @@ let ind_check_recursors_rules : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> ()
 
 // the loop over d_idx (ref_ind.cpp:1056-1096)
 let ind_check_recursors_types :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self cs minors rl d_idx -> (
     let d := ld64 m (self + ind_d);
     let ntypes := vec_len m (d + inddecl_types);
@@ -3372,7 +3372,7 @@ let ind_check_recursors_types :
   )
 
 // void Ind::check_recursors()  (ref_ind.cpp:1051)
-let {pub} ind_check_recursors : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_check_recursors : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
     let cs := stack_alloc m vec_sizeof;
@@ -3423,7 +3423,7 @@ let ind_check_duplicate_from : mut ram -> u64 -> u32 -> () / alloc, state, diver
   )
 
 // void Ind::add_inductive_fn()  (ref_ind.cpp:1099)
-let {pub} ind_add_inductive_fn : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_add_inductive_fn : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let d := ld64 m (self + ind_d);
     ind_check_duplicate_from m d 0;
@@ -3529,7 +3529,7 @@ let {pub} ind_restore_constructor_name : mut ram -> u64 -> u64 -> u32 -> u32 / a
   )
 
 // the binders of en_params, opened again (ref_ind.cpp:1162-1168); gives the body
-let ind_restore_nested_open : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let ind_restore_nested_open : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e ar i -> (
     let n := vec_len m (self + ind_en_params);
     match i < n with
@@ -3556,7 +3556,7 @@ let ind_restore_nested_open : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock
 
 // the renaming of recursors in the lambda (ref_ind.cpp:1171-1178):
 // true when t is one of rec_from, and then *dst_ is the new constant
-let ind_restore_nested_rec : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let ind_restore_nested_rec : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self t rec_from rec_to dst_ i -> (
     let n := vec_len m rec_from;
     match i < n with
@@ -3579,7 +3579,7 @@ let ind_restore_nested_rec : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -
   )
 
 // an auxiliary type applied to its arguments (ref_ind.cpp:1184-1191)
-let ind_restore_nested_type : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_restore_nested_type : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self t nested ar dst_ -> (
     let top := stack_top m;
     let s := ld64 m (self + ind_s);
@@ -3608,7 +3608,7 @@ let ind_restore_nested_type : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> () /
 
 // an auxiliary constructor applied to its arguments (ref_ind.cpp:1194-1208)
 let ind_restore_nested_ctor :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self t fn_ nested aux_i ar dst_ -> (
     let top := stack_top m;
     let s := ld64 m (self + ind_s);
@@ -3655,7 +3655,7 @@ let ind_restore_nested_ctor :
 
 // the lambda of restore_nested (ref_ind.cpp:1169-1210): true when *dst_ replaces t
 let ind_restore_nested_step :
-  mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self t ar aux_env rec_from rec_to dst_ -> (
     let s := ld64 m (self + ind_s);
     let ttag := rstore_tag m s t;
@@ -3704,7 +3704,7 @@ let ind_restore_nested_step :
 // Ind::replace_rec (ref_ind.cpp:49-92) with the lambda of restore_nested written in
 // (it does not look at the offset)
 let ind_restore_nested_replace_rec :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset ar aux_env rec_from rec_to -> (
     stack_enter m;
     let k := ld64 m (self + ind_k);
@@ -3733,7 +3733,7 @@ let ind_restore_nested_replace_rec :
 
 // the switch of replace_rec (ref_ind.cpp:57-88)
 let ind_restore_nested_children :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset ar aux_env rec_from rec_to -> (
     let s := ld64 m (self + ind_s);
     let x := vec_at m (s + rstore_n) node_sizeof e;
@@ -3776,7 +3776,7 @@ let ind_restore_nested_children :
   )
 
 // E Ind::restore_nested(E e, Overlay* aux_env, const Vec<unsigned int>* rec_from, const Vec<unsigned int>* rec_to)  (ref_ind.cpp:1159)
-let {pub} ind_restore_nested : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_restore_nested : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self e aux_env rec_from rec_to -> (
     let top := stack_top m;
     let s := ld64 m (self + ind_s);
@@ -3918,7 +3918,7 @@ let ind_run_new_name : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc
 
 // the restored rules of one recursor (ref_ind.cpp:1270-1278)
 let ind_run_rules :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self aux_env old_rec_names new_names rules ext orig_ntypes rec_name new_rec_name r -> (
     let nrules := ld32 m rules;
     match r < nrules with
@@ -3940,7 +3940,7 @@ let ind_run_rules :
 
 // the lambda process_rec (ref_ind.cpp:1258-1287)
 let ind_run_process_rec :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes rec_name -> (
     let s := ld64 m (self + ind_s);
     let k := ld64 m (self + ind_k);
@@ -4010,7 +4010,7 @@ let ind_run_types : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / al
     )
 
 // for i < aux_expr.n: K.check(aux_expr[i], D.lps, D.nlp) (ref_ind.cpp:1309)
-let ind_run_check_aux : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_check_aux : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self i -> (
     let n := vec_len m (self + ind_aux_expr);
     match i < n with
@@ -4027,7 +4027,7 @@ let ind_run_check_aux : mut ram -> u64 -> u32 -> () / clock, alloc, state, diver
   )
 
 // the restored constructors of one type (ref_ind.cpp:1314-1322)
-let ind_run_ctors : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_ctors : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self aux_env new_env ctors c -> (
     let nctors := ld32 m ctors;
     match c < nctors with
@@ -4050,7 +4050,7 @@ let ind_run_ctors : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, al
 
 // the loop over the types: constructors, then the recursor (ref_ind.cpp:1311-1325)
 let ind_run_restore :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes i -> match i < orig_ntypes with
     | false -> ()
     | true -> (
@@ -4068,7 +4068,7 @@ let ind_run_restore :
 
 // for i < old_rec_names.n: process_rec(old_rec_names[i]) (ref_ind.cpp:1326)
 let ind_run_old_recs :
-  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self aux_env old_rec_names new_names orig_names new_env new_rec_names orig_ntypes i -> (
     let n := vec_len m old_rec_names;
     match i < n with
@@ -4081,7 +4081,7 @@ let ind_run_old_recs :
   )
 
 // for c < ctors[0] && K.typed < 2 (ref_ind.cpp:1333)
-let ind_run_recheck_ctors : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_recheck_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ctors c -> (
     let nctors := ld32 m ctors;
     match c < nctors with
@@ -4105,7 +4105,7 @@ let ind_run_recheck_ctors : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, s
   )
 
 // the loop over the types (ref_ind.cpp:1330-1334)
-let ind_run_recheck_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_recheck_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self new_env orig_names orig_ntypes i -> match i < orig_ntypes with
     | false -> ()
     | true -> (
@@ -4119,7 +4119,7 @@ let ind_run_recheck_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / c
     )
 
 // check_next for each rule (ref_ind.cpp:1341)
-let ind_run_recheck_rules : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_recheck_rules : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m k rec_info rules first r -> (
     let nrules := ld32 m rules;
     match r < nrules with
@@ -4134,7 +4134,7 @@ let ind_run_recheck_rules : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> () / c
   )
 
 // the loop over the new recursors (ref_ind.cpp:1336-1342)
-let ind_run_recheck_recs : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_recheck_recs : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self new_rec_names first i -> (
     let n := vec_len m new_rec_names;
     match i < n with
@@ -4163,7 +4163,7 @@ let ind_run_recheck_recs : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, al
   )
 
 // Restore nested inductives. (ref_ind.cpp:1233-1343)
-let ind_run_nested : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let ind_run_nested : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self orig_names orig_ntypes -> (
     let top := stack_top m;
     let s := ld64 m (self + ind_s);
@@ -4209,7 +4209,7 @@ let ind_run_nested : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, d
   )
 
 // void Ind::run()  (ref_ind.cpp:1213)
-let {pub} ind_run : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ind_run : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
     let d := ld64 m (self + ind_d);
@@ -4234,7 +4234,7 @@ let {pub} ind_run : mut ram -> u64 -> () / clock, alloc, state, diverge, fail es
   )
 
 // void ref_add_inductive(RK* K, IndDecl* D)  (ref_ind.cpp:1346)
-let {pub} ref_add_inductive : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} ref_add_inductive : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k d -> (
     let top := stack_top m;
     let ind := stack_alloc m ind_sizeof;

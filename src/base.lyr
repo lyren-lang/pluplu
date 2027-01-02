@@ -544,7 +544,7 @@ let {pub} hash_bytes : mut ram -> u64 -> u64 -> u64 -> u64 / diverge, fail escap
   | m p n seed -> (
     let h := seed ^ (n * 0x9e3779b97f4a7c15);
     let wlen := m.near_lim;
-    let wi := ((p - 64) >> 3) + 8192;
+    let wi := ((p - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     let words := (n + 7) >> 3;
     match decide_bool ((p & 7) = 0) ∧ (wi < wlen) ∧ (words ≤ wlen - wi) ∧ (wi < u64 (vec.len m.w)) with
       | true -> (match 64 ≤ n with

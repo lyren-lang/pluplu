@@ -490,7 +490,10 @@ let export_start : mut ram -> u64 -> () / fs.read, alloc, state, diverge, fail e
     // open and fstat: main has read the file (file_base, file_size)
     st32 m (r + reader_fd) 0;
     let size := file_size m;
-    st64 m (r + reader_size) size;
+    let rsize := match m.file_stream with
+      | true -> size
+      | false -> m.t_valid;
+    st64 m (r + reader_size) rsize;
     st64 m (gv_g + store_file_size) size;
     match large_file ≤ size with
       | false -> (match ldb m env_pool with
@@ -508,8 +511,8 @@ let export_start : mut ram -> u64 -> () / fs.read, alloc, state, diverge, fail e
 
 // Capacities follow from the shortest possible row of each kind.  (reader.cpp:3845-3864)
 let export_capacities : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m r -> (
-    let size := ld64 m (r + reader_size);
+  | m _ -> (
+    let size := ld64 m (gv_g + store_file_size);
     let ncap := div size 30 + 160;
     let lcap := div size 18 + 16;
     let ecap0 := div size 17 + 16;
@@ -728,7 +731,7 @@ let export_times : mut ram -> u64 -> f64 / clock, fs.read, alloc, state, diverge
     listtable_close m gv_g_lists;
     listtable_close m gv_g_params;
     let t1 := now_seconds m;
-    let size := ld64 m (r + reader_size);
+    let size := ld64 m (gv_g + store_file_size);
     st64 m (gv_g_times + times_bytes) size;
     let cold := match m.file_stream with
       | true -> false
@@ -2128,7 +2131,7 @@ let t_eight_digits : u64 -> u32 :=
     u32 (((low + high) >> 32) & 0xffffffff)
   )
 
-let t_num : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
+let {pub} t_num : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let raw := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
     let x := raw ^ 0x3030303030303030;
@@ -2150,7 +2153,7 @@ let t_num : ref (vec u8) -> u32 -> (u32, u32) / diverge :=
   | t q -> t_num_short t q
 
 // Specialized 2-arg SIMD literal matchers for hottest NDJSON tokens (1 load + 1-2 u64 XORs).
-let t_is_app_start : ref (vec u8) -> u32 -> bool :=
+let {pub} t_is_app_start : ref (vec u8) -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let w := simd.lanes u64 (simd.load t[q..q + 16]);
     match (simd.lane 0 w ^ 0x7261227b3a227070) | ((simd.lane 1 w & 0xffffff) ^ 0x3a2267) with
@@ -2159,7 +2162,7 @@ let t_is_app_start : ref (vec u8) -> u32 -> bool :=
   )
   | _ _ -> false
 
-let t_is_fn : ref (vec u8) -> u32 -> bool :=
+let {pub} t_is_fn : ref (vec u8) -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
     match (lo & 0xffffffffffff) ^ 0x3a226e66222c with
@@ -2168,7 +2171,7 @@ let t_is_fn : ref (vec u8) -> u32 -> bool :=
   )
   | _ _ -> false
 
-let t_is_ie : ref (vec u8) -> u32 -> bool :=
+let {pub} t_is_ie : ref (vec u8) -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
     match (lo & 0xffffffffffffff) ^ 0x3a226569222c7d with
@@ -2213,7 +2216,7 @@ let t_is_type : ref (vec u8) -> u32 -> bool :=
   )
   | _ _ -> false
 
-let t_is_forall_start : ref (vec u8) -> u32 -> bool :=
+let {pub} t_is_forall_start : ref (vec u8) -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ vec.len t) -> (
     let w := simd.lanes u64 (simd.load t[q..q + 16]);
     match (simd.lane 0 w ^ 0x3a22456c6c61726f) | ((simd.lane 1 w & 0xff) ^ 0x7b) with
@@ -2522,7 +2525,7 @@ let fast_app :
 
 // Shared binder fields: "binderInfo":BI"body":B,"name":C,"type":A
 // Returns (next_q, a, b, c, bi); next_q == 0xffffffff on fail
-let fast_binder_fields :
+let {pub} fast_binder_fields :
   ref (vec u8) -> u32 -> (u32, u32, u32, u32, u32) / diverge :=
   | t q -> (
     match t_is_binder_start t q with                                            // "binderInfo":
@@ -3554,50 +3557,146 @@ let fast_thm :
         | true -> fast_decl_body m self ck (q + 11) n01 n2c false
   )
 
+let dec6 : ref (vec u8) -> u32 -> u32 :=
+  | t q when (q < 0xfffffffa) ∧ (q + 5 < vec.len t) -> (
+    let b0 := u32 (t[q] - 64);
+    let b1 := u32 (t[q + 1] - 64);
+    let b2 := u32 (t[q + 2] - 64);
+    let b3 := u32 (t[q + 3] - 64);
+    let b4 := u32 (t[q + 4] - 64);
+    let b5 := u32 (t[q + 5] - 64);
+    b0 | (b1 << 6) | (b2 << 12) | (b3 << 18) | (b4 << 24) | (b5 << 30)
+  )
+  | _ _ -> 0
+
+let claim_to : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self need -> (
+    let clm := ld32 m (self + worker_claimed);
+    match clm < need with
+      | false -> ()
+      | true -> (
+        worker_claim m self clm;
+        let clm2 := ld32 m (self + worker_claimed);
+        match clm < clm2 with
+          | true -> claim_to m self need
+          | false -> fail parse_error
+      )
+  )
+
+let fast_par_skip :
+  mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
+  | m self ck q n01 n2c -> match true with
+    | _ when (q < 0xffffffec) ∧ (q + 19 < vec.len m.t) ∧ (m.t[q + 19] = 10) -> (
+      let start_ie := dec6 (ref m.t) (q + 1);
+      let cnt := dec6 (ref m.t) (q + 7);
+      let max_name := dec6 (ref m.t) (q + 13);
+      let cl := ld64 m (ck + chunk_lines);
+      st64 m (ck + chunk_lines) (cl + u64 (cnt - 1));
+      let next0 := u32 (n01 & 0xffffffff);
+      let next2 := u32 (n2c & 0xffffffff);
+      let claimed := u32 ((n2c >> 32) & 0x7fffffff);
+      let end_ie := start_ie + cnt;
+      match true with
+        | _ when (0x8000000000000000 ≤ n2c) ∧ (start_ie = next2) ∧ (max_name < next0) ∧ (end_ie ≤ claimed) -> (
+          (q + 20, n01, n2c + u64 cnt)
+        )
+        | _ -> (
+          flush_batch_state m ck n01 n2c;
+          (match 0 < max_name with
+            | true -> worker_ref m self 0 (u64 max_name)
+            | false -> ());
+          let known2 := ldb m (ck + chunk_known + 2);
+          (match known2 with
+            | false -> (
+              stb m (ck + chunk_known + 2) true;
+              st32 m (ck + chunk_first + 8) start_ie;
+              st32 m (ck + chunk_next + 8) end_ie;
+              st32 m (self + worker_unfinished) start_ie
+            )
+            | true -> (
+              let cur := ld32 m (ck + chunk_next + 8);
+              match decide_bool (cur = start_ie) with
+                | true -> st32 m (ck + chunk_next + 8) end_ie
+                | false -> fail parse_error
+            ));
+          claim_to m self end_ie;
+          let (n01_, n2c_) := load_batch_state m self ck;
+          (q + 20, n01_, n2c_)
+        )
+    )
+    | _ -> (0xffffffff, n01, n2c)
+
+let fast_par_cref :
+  mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
+  | m self ck q n01 n2c -> match true with
+    | _ when (q < 0xfffffff2) ∧ (q + 13 < vec.len m.t) ∧ (m.t[q + 13] = 10) -> (
+      let ie := dec6 (ref m.t) (q + 1);
+      let name := dec6 (ref m.t) (q + 7);
+      let next0 := u32 (n01 & 0xffffffff);
+      let next2 := u32 (n2c & 0xffffffff);
+      let claimed := u32 ((n2c >> 32) & 0x7fffffff);
+      match true with
+        | _ when (0x8000000000000000 ≤ n2c) ∧ (ie = next2) ∧ (name < next0) ∧ (ie < claimed) -> (
+          vec_push64 m (ck + chunk_crefs) ((u64 ie << 32) | u64 name);
+          (q + 14, n01, n2c + 1)
+        )
+        | _ -> (
+          flush_batch_state m ck n01 n2c;
+          worker_ref m self 0 (u64 name);
+          let known2 := ldb m (ck + chunk_known + 2);
+          (match known2 with
+            | false -> (
+              stb m (ck + chunk_known + 2) true;
+              st32 m (ck + chunk_first + 8) ie;
+              st32 m (ck + chunk_next + 8) (ie + 1);
+              st32 m (self + worker_unfinished) ie
+            )
+            | true -> (
+              let cur := ld32 m (ck + chunk_next + 8);
+              match decide_bool (cur = ie) with
+                | true -> st32 m (ck + chunk_next + 8) (ie + 1)
+                | false -> fail parse_error
+            ));
+          claim_to m self (ie + 1);
+          vec_push64 m (ck + chunk_crefs) ((u64 ie << 32) | u64 name);
+          let (n01_, n2c_) := load_batch_state m self ck;
+          (q + 14, n01_, n2c_)
+        )
+    )
+    | _ -> (0xffffffff, n01, n2c)
+
 // Unified O(1) fast-path line parser. Returns (next_q, n01', n2c'); next_q == 0xffffffff means miss.
 let {pub} worker_fast_step :
   mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
   | m self ck q n01 n2c -> match true with
     | _ when (q < 0xfffffffc) ∧ (q + 3 < vec.len m.t) -> (
-      let h01 := (m.t[q] ^ 123) | (m.t[q + 1] ^ 34);
+      let c0 := m.t[q];
+      let c1 := m.t[q + 1];
       let c2 := m.t[q + 2];
       let c3 := m.t[q + 3];
-      match h01 with                                                            // {"
-        | 0 -> (match c2 with
-          | 97 -> fast_app m self ck (q + 3) n01 n2c                            // 'a': app
-          | 105 -> (match c3 with                                               // 'i': ie / in / il
-            | 101 -> fast_ie m self ck (q + 4) n01 n2c
-            | 110 -> fast_in m self ck (q + 4) n01 n2c
-            | 108 -> fast_il m self ck (q + 4) n01 n2c
-            | _ -> (0xffffffff, n01, n2c))
-          | 102 -> fast_forall m self ck (q + 3) n01 n2c                        // 'f': forallE
-          | 99 -> fast_const m self ck (q + 3) n01 n2c                          // 'c': const
-          | 98 -> fast_bvar m self ck (q + 3) n01 n2c                           // 'b': bvar
-          | 100 -> fast_def m self ck (q + 3) n01 n2c                           // 'd': def
-          | 116 -> fast_thm m self ck (q + 3) n01 n2c                           // 't': thm
-          | _ -> (0xffffffff, n01, n2c))
-        | _ -> (0xffffffff, n01, n2c)
+      match c0 with
+        | 1 -> fast_par_skip m self ck q n01 n2c
+        | 2 -> fast_par_cref m self ck q n01 n2c
+        | _ -> (
+          let h01 := (c0 ^ 123) | (c1 ^ 34);
+          match h01 with                                                            // {"
+            | 0 -> (match c2 with
+              | 97 -> fast_app m self ck (q + 3) n01 n2c                            // 'a': app
+              | 105 -> (match c3 with                                               // 'i': ie / in / il
+                | 101 -> fast_ie m self ck (q + 4) n01 n2c
+                | 110 -> fast_in m self ck (q + 4) n01 n2c
+                | 108 -> fast_il m self ck (q + 4) n01 n2c
+                | _ -> (0xffffffff, n01, n2c))
+              | 102 -> fast_forall m self ck (q + 3) n01 n2c                        // 'f': forallE
+              | 99 -> fast_const m self ck (q + 3) n01 n2c                          // 'c': const
+              | 98 -> fast_bvar m self ck (q + 3) n01 n2c                           // 'b': bvar
+              | 100 -> fast_def m self ck (q + 3) n01 n2c                           // 'd': def
+              | 116 -> fast_thm m self ck (q + 3) n01 n2c                           // 't': thm
+              | _ -> (0xffffffff, n01, n2c))
+            | _ -> (0xffffffff, n01, n2c)
+        )
     )
     | _ -> (0xffffffff, n01, n2c)
-
-// Legacy wrappers kept for API compatibility
-let {pub} worker_fast_line : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self pp -> (
-    let ck := ld64 m (self + worker_ck);
-    let q := u32 (ld64 m pp & 0xffffffff);
-    let (n01, n2c) := load_batch_state m self ck;
-    let (nq, n01_, n2c_) := worker_fast_step m self ck q n01 n2c;
-    match nq with
-      | 0xffffffff -> false
-      | _ -> (
-        flush_batch_state m ck n01_ n2c_;
-        st64 m pp (u64 nq);
-        true
-      )
-  )
-
-let {pub} worker_fast_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | _ _ _ -> false
 
 // others_from = look_around(row, first);
 let worker_claim_look : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=

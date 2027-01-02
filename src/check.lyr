@@ -67,7 +67,8 @@ let env.package.lay_wk_h.(wellknown_sizeof)
 let env.package.machine.(
   attempt_begin, attempt_end, bug, decline, decline_cstr, div32, escape, g_decline_msg, g_escape,
   i32_of_u32, is_rejected, ld32, ld64, ld8, ldb, left, lit, made, memcpy, memset, out_f64, out_of_fuel,
-  quit, ram, ram_fork_worker, ram_freeze, rejected, rejected_msg, ro_clone, ro_store, say, say_cstr, st32, st64, st8,
+  quit, ram, ram_fork_worker, ram_freeze, rejected, rejected_msg, ro_clone, cursor_next,
+  ro_store, say, say_cstr, st32, st64, st8,
   stack_alloc, stack_release, stack_top, stb, stderr_, strcmp, try_begin, try_end, u32_of_i32, unknown,
   xfree, xmalloc,
 )
@@ -88,6 +89,7 @@ let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(f64, i32, u8, u32, u64)
+let env.core.sync.(atomic)
 let env.core.result.(err, ok)
 let env.std.(vec)
 
@@ -249,7 +251,7 @@ let {pub} fast_may_check : mut ram -> u64 -> u32 -> bool / alloc, state, diverge
   )
 
 // the loop of block_in_doubt (check.cpp:116-117)
-let block_in_doubt_from : mut ram -> u64 -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let block_in_doubt_from : mut ram -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m k msg t -> (
     let ntasks := ld32 m (gv_g + store_ntasks);
     match t < ntasks with
@@ -269,7 +271,7 @@ let block_in_doubt_from : mut ram -> u64 -> u64 -> u32 -> bool / clock, alloc, s
   )
 
 // bool block_in_doubt(RK* K)  (check.cpp:110)
-let {pub} block_in_doubt : mut ram -> u64 -> bool / clock, alloc, state, diverge, fail escape :=
+let {pub} block_in_doubt : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m k -> (
     let format := ld32 m (gv_g + store_format);
     let format_ := i32_of_u32 format;
@@ -315,7 +317,7 @@ let fast_try_f : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   )
 
 // fast_try(*W.F, good, lambda `which`): makes the block of the lambda
-let fast_try_with : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let fast_try_with : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m w t which good -> (
     let top := stack_top m;
     let f := stack_alloc m 16;
@@ -329,7 +331,7 @@ let fast_try_with : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, s
   )
 
 // unsigned int fast_try<unsigned int, fast_typed(WorkerState&, u32)::<lambda()> >(FK* K, unsigned int good, (anonymous)* f)  (check.cpp:134)
-let {pub} fast_try : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} fast_try : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m k good f -> (
     let alone := ldb m gv_g_alone;
     match alone with
@@ -355,7 +357,7 @@ let {pub} fast_try : mut ram -> u64 -> u32 -> u64 -> u32 / clock, alloc, state, 
   )
 
 // bool fast_accepts(WorkerState* W, u32 t)  (check.cpp:146)
-let {pub} fast_accepts : mut ram -> u64 -> u32 -> bool / clock, alloc, state, diverge, fail escape :=
+let {pub} fast_accepts : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m w t -> (
     let r := fast_try_with m w t 0 1;
     match r with
@@ -364,7 +366,7 @@ let {pub} fast_accepts : mut ram -> u64 -> u32 -> bool / clock, alloc, state, di
   )
 
 // u32 fast_typed(WorkerState* W, u32 t)  (check.cpp:150)
-let {pub} fast_typed : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} fast_typed : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m w t -> (
     let f := ld64 m (w + workerstate_f);
     match f with
@@ -469,7 +471,7 @@ let check_by_kernels_split : mut ram -> u64 -> bool -> bool -> u32 -> u64 -> u64
     )
 
 // the rest of the try block with -v (check.cpp:164-195)
-let check_by_kernels_verbose : mut ram -> u64 -> u64 -> u32 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let check_by_kernels_verbose : mut ram -> u64 -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
   | m w k t fast -> (
     let task := g_task m t;
     let t0 := cpu_ns m;
@@ -492,7 +494,7 @@ let check_by_kernels_verbose : mut ram -> u64 -> u64 -> u32 -> bool -> () / cloc
   )
 
 // the try block of check_by_kernels (check.cpp:158-195)
-let check_by_kernels_try : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let check_by_kernels_try : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w k t -> (
     let fast := fast_may_check m w t;
     let verbose := ldb m gv_g_verbose;
@@ -512,7 +514,7 @@ let check_by_kernels_try : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, st
   )
 
 // the handler of catch (KernelError& e) (check.cpp:197-202)
-let check_by_kernels_caught : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let check_by_kernels_caught : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k msg -> (
     let d := ld64 m (k + rk_failed_decl);
     let doubt := block_in_doubt m k;
@@ -527,7 +529,7 @@ let check_by_kernels_caught : mut ram -> u64 -> u64 -> () / clock, alloc, state,
   )
 
 // void check_by_kernels(WorkerState* W, u32 t)  (check.cpp:155)
-let {pub} check_by_kernels : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} check_by_kernels : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t -> (
     let k := ld64 m (w + workerstate_k);
     let mark := try_begin m;
@@ -570,7 +572,7 @@ let run_task_declined : mut ram -> u64 -> () / alloc, state, diverge, fail escap
   )
 
 // void run_task(WorkerState* W, u32 t)  (check.cpp:206)
-let {pub} run_task : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} run_task : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t -> (
     let k := ld64 m (w + workerstate_k);
     st64 m (k + rk_failed_decl) 0;
@@ -599,7 +601,7 @@ let {pub} bothrow_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail esca
   )
 
 // the lambda of ref_answer (check.cpp:237-245); it gives r
-let ref_answer_try : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / clock, alloc, state, diverge, fail escape :=
+let ref_answer_try : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / alloc, state, diverge, fail escape :=
   | m k t msg typed -> (
     let mark := try_begin m;
     let r := match with attempt (rk_check_task m k t typed) with
@@ -614,7 +616,7 @@ let ref_answer_try : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / clock, alloc, s
   )
 
 // u8 ref_answer(RK* K, u32 t, const char** msg, u32 typed)  (check.cpp:234)
-let {pub} ref_answer : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / clock, alloc, state, diverge, fail escape :=
+let {pub} ref_answer : mut ram -> u64 -> u32 -> u64 -> u32 -> u8 / alloc, state, diverge, fail escape :=
   | m k t msg typed -> (
     st64 m (k + rk_failed_decl) 0;
     let here := attempt_begin m g_escape;
@@ -640,7 +642,7 @@ let fast_answer_decl : mut ram -> u64 -> u32 -> u8 / alloc, state, diverge, fail
   )
 
 // check.cpp:254-257
-let fast_answer_typed : mut ram -> u64 -> u32 -> u8 / clock, alloc, state, diverge, fail escape :=
+let fast_answer_typed : mut ram -> u64 -> u32 -> u8 / alloc, state, diverge, fail escape :=
   | m w t -> (
     let typed := fast_typed m w t;
     match typed with
@@ -658,7 +660,7 @@ let fast_answer_typed : mut ram -> u64 -> u32 -> u8 / clock, alloc, state, diver
   )
 
 // u8 fast_answer(WorkerState* W, u32 t)  (check.cpp:251)
-let {pub} fast_answer : mut ram -> u64 -> u32 -> u8 / clock, alloc, state, diverge, fail escape :=
+let {pub} fast_answer : mut ram -> u64 -> u32 -> u8 / alloc, state, diverge, fail escape :=
   | m w t -> (
     let task := g_task m t;
     let early := ld8 m (task + task_early);
@@ -673,7 +675,7 @@ let {pub} fast_answer : mut ram -> u64 -> u32 -> u8 / clock, alloc, state, diver
   )
 
 // check.cpp:271-274
-let run_both_answers : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let run_both_answers : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m w t row -> (
     let f := fast_answer m w t;
     st8 m (row + bothrow_fast) f;
@@ -686,7 +688,7 @@ let run_both_answers : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state,
   )
 
 // void run_both(WorkerState* W, u32 t)  (check.cpp:263)
-let {pub} run_both : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} run_both : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t -> (
     let rows := ld64 m gv_g_rows;
     let row := rows + u64 t * bothrow_sizeof;
@@ -1615,22 +1617,11 @@ let {pub} work_left : mut ram -> bool / alloc, state, diverge, fail escape :=
   )
 
 // check.cpp:585
-let worker_alone : mut ram -> () / clock, alloc, state, diverge, fail escape :=
-  | m -> (
-    let alone := ldb m gv_g_alone;
-    match alone with
-      | false -> ()
-      | true -> (
-        let now := now_seconds m;
-        let until := ld64 m gv_g_alone_until;
-        match bits.f64 until < now with
-          | true -> fetch_help m
-          | false -> ()
-      )
-  )
+let worker_alone : mut ram -> () / alloc, state, diverge, fail escape :=
+  | _ -> ()
 
 // check.cpp:587-589
-let worker_check : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let worker_check : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t -> (
     let ready := ldb m (w + workerstate_ready);
     (match ready with
@@ -1643,7 +1634,7 @@ let worker_check : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, f
   )
 
 // the lambda run of worker (check.cpp:582-590)
-let worker_run : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let worker_run : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t -> (
     add64 m (w + workerstate_records) 1;
     add64 m (w + workerstate_record_sum) (u64 t);
@@ -1660,11 +1651,17 @@ let worker_run : mut ram -> u64 -> u32 -> () / clock, alloc, state, diverge, fai
       );
     match done with
       | true -> ()
-      | false -> worker_check m w t
+      | false -> (
+        let ready := ldb m (w + workerstate_ready);
+        (match ready with
+          | false -> new_kernels m w
+          | true -> ());
+        run_task m w t
+      )
   )
 
 // the loop over the large records (check.cpp:596-597)
-let worker_large : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let worker_large : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m w -> (
     let i := ld32 m gv_g_next_large;
     st32 m gv_g_next_large (i + 1);
@@ -1685,7 +1682,7 @@ let worker_large : mut ram -> u64 -> () / clock, alloc, state, diverge, fail esc
   )
 
 // the loop of check.cpp:599-604
-let worker_records : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let worker_records : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m w mine -> (
     let t := next_record m mine;
     match decide_bool (t = none_) with
@@ -1713,7 +1710,7 @@ let worker_records : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge,
   )
 
 // check.cpp:595-604
-let worker_all : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let worker_all : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m w -> (
     let index := ld32 m (w + workerstate_index);
     let backwards := ldb m gv_g_backwards;
@@ -1729,7 +1726,7 @@ let worker_all : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escap
   )
 
 // void worker(void* arg)  (check.cpp:580)
-let {pub} worker : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} worker : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m arg -> (
     let w := arg;
     let only := ld32 m gv_g_only_task;
@@ -2129,7 +2126,7 @@ let {pub} all_done : mut ram -> () / alloc, state, diverge, fail escape :=
   )
 
 // the loop of start_others
-let start_others_from : mut ram -> i32 -> () / clock, alloc, state, diverge, fail escape :=
+let start_others_from : mut ram -> i32 -> () / alloc, state, diverge, fail escape :=
   | m i -> (
     let threads := i32_of_u32 (ld32 m (gv_g_others + others_threads));
     match i < threads with
@@ -2138,15 +2135,13 @@ let start_others_from : mut ram -> i32 -> () / clock, alloc, state, diverge, fai
         let attr := ld64 m (gv_g_others + others_attr);
         let ws := ld64 m (gv_g_others + others_ws);
         let at := u32_of_i32 i;
-        let started_ := start_thread m attr start_run_worker (ws + u64 at * workerstate_sizeof);
-        match started_ with
-          | true -> start_others_from m (i + 1)
-          | false -> ()
+        worker m (ws + u64 at * workerstate_sizeof);
+        start_others_from m (i + 1)
       )
   )
 
 // void start_others()  (check.cpp:694)
-let {pub} start_others : mut ram -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} start_others : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     let threads := i32_of_u32 (ld32 m (gv_g_others + others_threads));
     match 1 < threads with
@@ -2165,7 +2160,7 @@ let {pub} start_others : mut ram -> () / clock, alloc, state, diverge, fail esca
   )
 
 // void fetch_help()  (check.cpp:698)
-let {pub} fetch_help : mut ram -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} fetch_help : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     stb m gv_g_alone false;
     let left_ := work_left m;
@@ -2866,7 +2861,32 @@ let append_err_bytes : mut (vec u8) -> u32 -> ref (vec u8) -> () / alloc, state,
       append_err_bytes dst (i + 1) src
     )
 
-let worker_range : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let worker_run_par : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m w t -> (
+    add64 m (w + workerstate_records) 1;
+    add64 m (w + workerstate_record_sum) (u64 t);
+    let task := g_task m t;
+    let early := ld8 m (task + task_early);
+    let done := match early with
+      | 0 -> false
+      | _ -> (
+        let both := ldb m gv_g_both;
+        match both with
+          | true -> false
+          | false -> true
+      );
+    match done with
+      | true -> ()
+      | false -> (
+        let ready := ldb m (w + workerstate_ready);
+        (match ready with
+          | false -> new_kernels m w
+          | true -> ());
+        run_task m w t
+      )
+  )
+
+let worker_range : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t hi -> match t < hi with
     | false -> ()
     | true -> (
@@ -2874,15 +2894,31 @@ let worker_range : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, div
       match stop with
         | true -> ()
         | false -> (
-          worker_run m w t;
+          worker_run_par m w t;
           worker_range m w (t + 1) hi
         )
     )
 
+let worker_steal : mut ram -> u64 -> ref (arc (atomic u32)) -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+  | m w cur ntasks -> (
+    let lo := cursor_next cur 128;
+    match lo < ntasks with
+      | false -> ()
+      | true -> (
+        let hi := match lo + 128 < ntasks with
+          | true -> lo + 128
+          | false -> ntasks;
+        worker_range m w lo hi;
+        match ldb m gv_g_has_rejection with
+          | true -> ()
+          | false -> worker_steal m w cur ntasks
+      )
+  )
+
 let {pub} run_one_worker :
-  arc ro_store -> u64 -> u64 -> u64 -> u32 -> u64 -> u32
-  -> u64 -> u32 -> u32 -> worker_out / clock, alloc, state, diverge :=
-  | snap brk near_end far_brk format decls_p nnames w_ptr lo hi -> match lo < hi with
+  arc ro_store -> arc (atomic u32) -> u64 -> u64 -> u64 -> u32 -> u64 -> u32
+  -> u64 -> u32 -> u32 -> worker_out / alloc, state, sync, diverge :=
+  | snap cur brk near_end far_brk format decls_p nnames w_ptr idx ntasks -> match idx < ntasks with
     | false -> worker_out_empty ()
     | true -> (
       let forked := with attempt (ram_fork_worker snap brk near_end far_brk format decls_p nnames);
@@ -2901,8 +2937,10 @@ let {pub} run_one_worker :
           let res := with attempt (
             let bytes := ld64 wm gv_g_stack_bytes;
             set_stack_limit wm bytes;
-            worker_range wm w_ptr lo hi;
+            worker_steal wm w_ptr (ref cur) ntasks;
+            st64 wm (w_ptr + workerstate_k) 0;
             st64 wm (w_ptr + workerstate_f) 0;
+            st32 wm (w_ptr + workerstate_nwhy) 0;
             copy_bytes_out wm w_ptr 0 workerstate_sizeof ws_b;
             ()
           );

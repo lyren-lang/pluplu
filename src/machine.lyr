@@ -30,6 +30,7 @@ let env.core.num.(f64, i32, i64, u8, u16, u32, u64, u128)
 let env.core.option.(none, some)
 let env.core.result.(err, ok, result)
 let env.core.simd.(simd)
+let env.core.sync.(atomic, relaxed)
 let env.core.text.(str, string)
 let env.std.(num.u64, vec)
 let env.alloc.vec.(reserve)
@@ -149,9 +150,9 @@ let ro_store_empty : () -> ro_store / alloc :=
 
 let {pub} ram := (
   shared : bool,        // true when running on a CoW worker overlay over ro
-  near_lim : u64,       // u64 (vec.len w) when !shared, 0 when shared (forces CoW overlay)
+  near_lim : u64,       // u64 (vec.len w) for contiguous near region starting at w_base_of m
   ro : arc ro_store,    // shared read-only snapshot of parsed store
-  w : vec u64,          // the words at the addresses from 64 on, behind a first page of 8192 that stays zero
+  w : vec u64,          // the words at the addresses from w_base_of m on, behind a first page of 8192 that stays zero
   pt : vec u32,         // for each 64 KiB of addresses their first word in w, 0 for a far page that was not written
   spare : vec u32,      // pages of w that far addresses gave back
   t : vec u8,           // the input file bytes (or active sliding window, plus 64 zero pad bytes)
@@ -340,21 +341,29 @@ let far_base : u64 := 0x200000000 + 64
 let far_page : u32 := 131072             // the number of the 64 KiB at far_base
 let far_least : u64 := 0x400000          // the smallest block that is far
 
+// One more page of w without updating near_lim (for CoW / far pages).
+let grown_raw : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m when vec.len m.w ≤ 0x40000000 -> (match zeros64 8192 m.w with
+    | true -> ()
+    | false -> fail no_memory)
+  | _ -> fail no_memory
+
 // One more page of w. Its words stay below those that far addresses would have, so that
 // the length of w tells the near from the far.
 let grown : mut ram -> () / alloc, state, diverge, fail escape :=
   | m when vec.len m.w ≤ 0x40000000 -> (match zeros64 8192 m.w with
-    | true -> (
-      match m.shared with
-        | true -> ()
-        | false -> (m.near_lim := u64 (vec.len m.w);)
-    )
+    | true -> (m.near_lim := u64 (vec.len m.w);)
     | false -> fail no_memory)
   | _ -> fail no_memory
 
+let {pub} w_base_of : ref ram -> u64 :=
+  | m -> match m.shared with
+    | true -> 0x100000040
+    | false -> 64
+
 // The address behind the last word of a w of n words.
-let end_of : u32 -> u64 :=
-  | n -> (u64 (n - 8192) << 3) + 64
+let end_of : u64 -> u32 -> u64 :=
+  | base n -> (u64 (n - 8192) << 3) + base
 
 // The next page of w, for its near addresses.
 let near_page : mut ram -> () / alloc, state, diverge, fail escape :=
@@ -362,15 +371,17 @@ let near_page : mut ram -> () / alloc, state, diverge, fail escape :=
     let page := vec.len m.w;
     let vp := (page >> 13) - 1;
     grown m;
-    match true with
-      | _ when vp < vec.len m.pt -> (m.pt[vp] := page;)
-      | _ -> match vec.push page m.pt with
-        | ok _ -> ()
-        | err _ -> fail no_memory
+    match m.shared with
+      | true -> ()
+      | false -> match true with
+        | _ when vp < vec.len m.pt -> (m.pt[vp] := page;)
+        | _ -> match vec.push page m.pt with
+          | ok _ -> ()
+          | err _ -> fail no_memory
   )
 
 let near_to : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m to when end_of (vec.len m.w) < to -> (
+  | m to when end_of (w_base_of (ref m)) (vec.len m.w) < to -> (
     near_page m;
     near_to m to
   )
@@ -378,19 +389,19 @@ let near_to : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
 
 // Gives out n near addresses and tells the first one, a multiple of 16.
 let take_near : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m n when m.shared -> take_far m n
   | m n when m.brk + n ≤ m.near_end -> (
     let at := m.brk;
     m.brk := at + ((n + 15) & 0xfffffffffffffff0);
     at
   )
   | m n -> (
-    let end_ := end_of (vec.len m.w);
+    let base := w_base_of (ref m);
+    let end_ := end_of base (vec.len m.w);
     (match decide_bool (m.near_end = end_) with
       | true -> ()
-      | false -> (m.brk := end_;));     // far pages lie in between
+      | false -> (m.brk := end_;));     // far/cow pages lie in between
     near_to m (m.brk + n);
-    m.near_end := end_of (vec.len m.w);
+    m.near_end := end_of base (vec.len m.w);
     take_near m n
   )
 
@@ -652,6 +663,19 @@ let {pub} ro_level_info : ref ram -> u32 -> u32 -> (u32, u32, u8) :=
       | true -> (m.levels_v[li], m.levels_v[li + 1], m.lflags_v[gid])
       | false -> (0, 0, 0)
 
+let {pub} cursor_new : () -> arc (atomic u32) / alloc, state, fail escape :=
+  | () -> match with attempt (arc.new (atomic.new 0)) with
+    | ok a -> a
+    | err _ -> fail no_memory
+
+let {pub} cursor_clone : ref (arc (atomic u32)) -> arc (atomic u32) / state, fail escape :=
+  | r -> match with attempt (arc.clone r) with
+    | ok a -> a
+    | err _ -> fail no_memory
+
+let {pub} cursor_next : ref (arc (atomic u32)) -> u32 -> u32 / sync :=
+  | c step -> atomic.fetch_add (arc.view c) step relaxed
+
 let {pub} ro_clone : ref (arc ro_store) -> arc ro_store / state, fail escape :=
   | r -> match with attempt (arc.clone r) with
     | ok a -> a
@@ -684,16 +708,27 @@ let {pub} ram_freeze : mut ram -> arc ro_store / alloc, state, diverge, fail esc
       | err _ -> fail no_memory;
     m.ro := ro_clone (ref snap);
     m.shared := true;
+    m.t_base := 0;
+    m.t_valid := 0;
+    m.brk := 0x100000040;
+    m.near_end := 0x100000040;
     m.near_lim := 0;
     grown m;
     snap
   )
 
-// Create an isolated CoW worker ram sharing `snap` zero-copy and inheriting scalar metadata.
+let worker_zero_freelists : mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+  | w i end_ when (i < end_) ∧ (i < vec.len w) -> (
+    w[i] := 0;
+    worker_zero_freelists w (i + 1) end_
+  )
+  | _ _ _ -> ()
+
+// Create an isolated CoW worker ram sharing `snap` zero-copy with a linear private near heap at 0x100000040.
 let {pub} ram_fork_worker :
   arc ro_store -> u64 -> u64 -> u64 -> u32 -> u64 -> u32
   -> ram / alloc, state, diverge, fail escape :=
-  | snap brk near_end far_brk format decls_p nnames -> (
+  | snap _ _ far_brk format decls_p nnames -> (
     let pid0 := (arc.view (ref snap)).p_ids[0];
     let pid1 := (arc.view (ref snap)).p_ids[1];
     let pid2 := (arc.view (ref snap)).p_ids[2];
@@ -715,8 +750,8 @@ let {pub} ram_fork_worker :
       e := vec.empty (),
       o := vec.empty (),
       file_len := 0,
-      brk := brk,
-      near_end := near_end,
+      brk := 0x100000040,
+      near_end := 0x100000040,
       far_brk := far_brk,
       sp := 0,
       sb := 0,
@@ -788,13 +823,30 @@ let {pub} ram_fork_worker :
       fk_stk_v := vec.empty (),
     ));
     grown wm;
-    let init_sb := take_far wm (stack_block + 32);
+    let p0 := cow_page wm 0;
+    worker_zero_freelists wm.w p0 (p0 + 128);
+    st64 wm (g_pool + pool_room) 0;
+    let init_sb := take_near wm (stack_block + 32);
     st64 wm (init_sb + 16) (init_sb + stack_block + 32);
     wm.sb := init_sb;
     wm.sp := init_sb + 32;
     wm.sl := init_sb + stack_block + 32;
     wm
   )
+
+let cow_find : ref ram -> u32 -> u32 :=
+  | m vp -> match (0 < m.t_base) ∧ decide_bool (u32 (m.t_base & 0xffffffff) = vp) with
+    | true -> u32 (m.t_base >> 32)
+    | false -> match (0 < m.t_valid) ∧ decide_bool (u32 (m.t_valid & 0xffffffff) = vp) with
+      | true -> u32 (m.t_valid >> 32)
+      | false -> 0
+
+let cow_put_inline : mut ram -> u32 -> u32 -> bool / state :=
+  | m vp page -> match m.t_base with
+    | 0 -> (m.t_base := (u64 page << 32) | u64 vp; true)
+    | _ -> match m.t_valid with
+      | 0 -> (m.t_valid := (u64 page << 32) | u64 vp; true)
+      | _ -> false
 
 // Copy 8192 words of virtual page vp from immutable ro_store into dst[page..page+8192].
 let cow_copy_words : ref (vec u64) -> u32 -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
@@ -825,31 +877,75 @@ let cow_copy_words : ref (vec u64) -> u32 -> mut (vec u64) -> u32 -> u32 -> () /
 
 let {pub} cow_page : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m vp -> (
-    (match entries (vp + 1) m.pt with
-      | true -> ()
-      | false -> fail no_memory);
-    let page := match vec.pop m.spare with
-      | some p -> p
-      | none -> (
-        let p := vec.len m.w;
-        grown m;
-        p
-      );
-    let ro := arc.view (ref m.ro);
-    let near_start := (vp + 1) << 13;
-    (match near_start < ro.near_len with
-      | true -> cow_copy_words (ref ro.w) near_start m.w page 8192
-      | false -> match vp < vec.len (ref ro.pt) with
-        | true -> match ro.pt[vp] with
-          | 0 -> ()
-          | 0xffff0000 -> ()
-          | sp -> cow_copy_words (ref ro.w) sp m.w page 8192
-        | false -> ());
-    put_page m vp page;
-    page
+    let existing := match vp < 65536 with
+      | true -> cow_find (ref m) vp
+      | false -> 0;
+    match existing with
+      | 0 -> (
+        let page := match vec.pop m.spare with
+          | some p -> p
+          | none -> (
+            let p := vec.len m.w;
+            grown_raw m;
+            let end_ := end_of (w_base_of (ref m)) (vec.len m.w);
+            m.near_end := end_;
+            m.brk := end_;
+            p
+          );
+        let ro := arc.view (ref m.ro);
+        let near_start := (vp + 1) << 13;
+        (match (vp < 65536) ∧ (near_start < ro.near_len) with
+          | true -> cow_copy_words (ref ro.w) near_start m.w page 8192
+          | false -> match vp < vec.len (ref ro.pt) with
+            | true -> match ro.pt[vp] with
+              | 0 -> ()
+              | 0xffff0000 -> ()
+              | sp -> cow_copy_words (ref ro.w) sp m.w page 8192
+            | false -> ());
+        let saved := match vp < 65536 with
+          | true -> cow_put_inline m vp page
+          | false -> false;
+        (match saved with
+          | true -> ()
+          | false -> (
+            (match entries (vp + 1) m.pt with
+              | true -> ()
+              | false -> fail no_memory);
+            put_page m vp page
+          ));
+        page
+      )
+      | p -> p
   )
 
 let ld64_shared : mut ram -> u64 -> u64 / fail escape :=
+  | m a when (64 ≤ a) ∧ (a < 0x100000040) -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0xffffffff);
+    let page := match (0 < m.t_base) ∧ decide_bool (u32 (m.t_base & 0xffffffff) = vp) with
+      | true -> u32 (m.t_base >> 32)
+      | false -> match (0 < m.t_valid) ∧ decide_bool (u32 (m.t_valid & 0xffffffff) = vp) with
+        | true -> u32 (m.t_valid >> 32)
+        | false -> match vec.len m.pt with
+          | 0 -> 0
+          | _ -> match vp < vec.len m.pt with
+            | true -> (match m.pt[vp] with | 0xffff0000 -> 0 | p -> p)
+            | false -> 0;
+    match page with
+      | 0 -> (
+        let ro := arc.view (ref m.ro);
+        let near := (off >> 3) + 8192;
+        match (near < u64 ro.near_len) ∧ (near < u64 (vec.len (ref ro.w))) with
+          | true -> ro.w[u32 near]
+          | false -> fail (fail_load a)
+      )
+      | _ -> (
+        let i := page + u32 ((off >> 3) & 8191);
+        match i < vec.len m.w with
+          | true -> m.w[i]
+          | false -> fail (fail_load a)
+      )
+  )
   | m a -> (
     let off := a - 64;
     match off < 0x1fffffff00 with
@@ -860,40 +956,17 @@ let ld64_shared : mut ram -> u64 -> u64 / fail escape :=
         let page := match vp < vec.len m.pt with
           | true -> m.pt[vp]
           | false -> 0;
-        match page with
-          | 0 -> (
+        match decide_bool (page = 0) ∨ decide_bool (page = 0xffff0000) with
+          | true -> (
             let ro := arc.view (ref m.ro);
-            let near := word_of a;
-            match near < u64 ro.near_len with
-              | true -> match near < u64 (vec.len (ref ro.w)) with
-                | true -> ro.w[u32 near]
+            let i := far_word (ref ro.pt) a;
+            match i < vec.len (ref ro.w) with
+              | true -> ro.w[i]
+              | false -> match (far_page ≤ vp) ∧ (vp < vec.len m.pt) with
+                | true -> 0
                 | false -> fail (fail_load a)
-              | false -> (
-                let i := far_word (ref ro.pt) a;
-                match i < vec.len (ref ro.w) with
-                  | true -> ro.w[i]
-                  | false -> match (far_page ≤ vp) ∧ (vp < vec.len m.pt) with
-                    | true -> 0
-                    | false -> fail (fail_load a)
-              )
           )
-          | 0xffff0000 -> (
-            let ro := arc.view (ref m.ro);
-            let near := word_of a;
-            match near < u64 ro.near_len with
-              | true -> match near < u64 (vec.len (ref ro.w)) with
-                | true -> ro.w[u32 near]
-                | false -> fail (fail_load a)
-              | false -> (
-                let i := far_word (ref ro.pt) a;
-                match i < vec.len (ref ro.w) with
-                  | true -> ro.w[i]
-                  | false -> match (far_page ≤ vp) ∧ (vp < vec.len m.pt) with
-                    | true -> 0
-                    | false -> fail (fail_load a)
-              )
-          )
-          | _ -> (
+          | false -> (
             let i := page + wi;
             match i < vec.len m.w with
               | true -> m.w[i]
@@ -903,6 +976,15 @@ let ld64_shared : mut ram -> u64 -> u64 / fail escape :=
   )
 
 let st64_shared : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m a v when (64 ≤ a) ∧ (a < 0x100000040) -> (
+    let off := a - 64;
+    let vp := u32 ((off >> 16) & 0xffffffff);
+    let page := cow_page m vp;
+    let i := page + u32 ((off >> 3) & 8191);
+    match i < vec.len m.w with
+      | true -> (m.w[i] := v;)
+      | false -> fail (fail_store a)
+  )
   | m a v -> (
     let off := a - 64;
     match off < 0x1fffffff00 with
@@ -925,9 +1007,12 @@ let st64_shared : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail esca
 // ---- loads and stores
 
 // The place in w of the word that holds the byte at a. It is not below the length
-// of w for an address that was not given out, and for one below 64, which wraps.
+// of w for an address that was not given out, and for one below w_base, which wraps.
 let word_of : u64 -> u64 :=
   | a -> ((a - 64) >> 3) + 8192
+
+let word_of_m : ref ram -> u64 -> u64 :=
+  | m a -> ((a - w_base_of m) >> 3) + 8192
 
 let put_page : mut ram -> u32 -> u32 -> () / state, fail escape :=
   | m vp page when vp < vec.len m.pt -> (m.pt[vp] := page;)
@@ -1011,18 +1096,18 @@ let ld64_far : mut ram -> u64 -> u64 / fail escape :=
 
 let {pub} ld64 : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let near := word_of a;
+    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match near < m.near_lim with
       | true -> match near < u64 (vec.len m.w) with
         | true -> m.w[u32 near]
-        | false -> ld64_far m a
-      | false -> ld64_far m a
+        | false -> match m.shared with | true -> ld64_shared m a | false -> ld64_far m a
+      | false -> match m.shared with | true -> ld64_shared m a | false -> ld64_far m a
   )
 
 // Two adjacent words at once.
 let {pub} ld64x2 : mut ram -> u64 -> (u64, u64) / fail escape :=
   | m a -> (
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < 0xfffffff0) ∧ (i + 1 < m.near_lim) ∧ (i + 1 < u64 (vec.len m.w)) -> (
         let k := u32 i;
@@ -1050,7 +1135,7 @@ let ld64x4_slow : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
 // Four adjacent words at once.
 let {pub} ld64x4 : mut ram -> u64 -> (u64, u64, u64, u64) / fail escape :=
   | m a -> (
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < 0xfffffff0) ∧ (i + 3 < m.near_lim) ∧ (i + 3 < u64 (vec.len m.w)) -> (
         let k := u32 i;
@@ -1070,12 +1155,16 @@ let ld32_far : mut ram -> u64 -> u32 / fail escape :=
 
 let {pub} ld32 : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let near := word_of a;
+    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match near < m.near_lim with
       | true -> match near < u64 (vec.len m.w) with
         | true -> u32 ((m.w[u32 near] >> (bit_at a & 63)) & 0xffffffff)
+        | false -> match m.shared with
+          | true -> u32 ((ld64_shared m a >> (bit_at a & 63)) & 0xffffffff)
+          | false -> ld32_far m a
+      | false -> match m.shared with
+        | true -> u32 ((ld64_shared m a >> (bit_at a & 63)) & 0xffffffff)
         | false -> ld32_far m a
-      | false -> ld32_far m a
   )
 
 let {pub} ld16 : mut ram -> u64 -> u16 / fail escape :=
@@ -1096,17 +1185,21 @@ let ld8_far : mut ram -> u64 -> u8 / fail escape :=
 
 let {pub} ld8 : mut ram -> u64 -> u8 / fail escape :=
   | m a -> (
-    let near := word_of a;
+    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match near < m.near_lim with
       | true -> match near < u64 (vec.len m.w) with
         | true -> u8 ((m.w[u32 near] >> (bit_at a & 63)) & 0xff)
+        | false -> match m.shared with
+          | true -> u8 ((ld64_shared m a >> (bit_at a & 63)) & 0xff)
+          | false -> ld8_far m a
+      | false -> match m.shared with
+        | true -> u8 ((ld64_shared m a >> (bit_at a & 63)) & 0xff)
         | false -> ld8_far m a
-      | false -> ld8_far m a
   )
 
 let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (m.w[u32 i] := v;)
       | _ -> far_st64 m a v
@@ -1114,7 +1207,7 @@ let {pub} st64 : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escap
 
 let {pub} st32 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
         let k := u32 i;
@@ -1133,7 +1226,7 @@ let {pub} st16 : mut ram -> u64 -> u16 -> () / alloc, state, diverge, fail escap
 
 let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
         let k := u32 i;
@@ -1150,7 +1243,7 @@ let {pub} st8 : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape 
 let {pub} ld64u : mut ram -> u64 -> u64 / fail escape :=
   | m a when (a & 7) = 0 -> ld64 m a
   | m a -> (
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < 0xfffffffe) ∧ (i + 1 < m.near_lim) ∧ (i + 1 < u64 (vec.len m.w)) -> (
         let k := u32 i;
@@ -1170,16 +1263,12 @@ let {pub} ld32u : mut ram -> u64 -> u32 / fail escape :=
   | m a when (a & 3) = 0 -> ld32 m a
   | m a -> u32 (ld64u m a & 0xffffffff)
 
-// A bool field is one byte.
-let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
+let ldb_far : mut ram -> u64 -> bool / fail escape :=
   | m a when m.shared -> (match (ld64_shared m a >> (bit_at a & 63)) & 0xff with
     | 0 -> false
     | _ -> true)
   | m a -> (
-    let near := word_of a;
-    let i := match (near < m.near_lim) ∧ (near < u64 (vec.len m.w)) with
-      | true -> u32 near
-      | false -> far_word m.pt a;
+    let i := far_word m.pt a;
     match true with
       | _ when i < vec.len m.w -> (match (m.w[i] >> (bit_at a & 63)) & 0xff with
         | 0 -> false
@@ -1187,12 +1276,27 @@ let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
       | _ -> fail (fail_load a)
   )
 
+// A bool field is one byte.
+let {pub} ldb : mut ram -> u64 -> bool / fail escape :=
+  | m a -> (
+    let near := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    match (near < m.near_lim) ∧ (near < u64 (vec.len m.w)) with
+      | true -> (match (m.w[u32 near] >> (bit_at a & 63)) & 0xff with
+        | 0 -> false
+        | _ -> true)
+      | false -> match m.shared with
+        | true -> (match (ld64_shared m a >> (bit_at a & 63)) & 0xff with
+          | 0 -> false
+          | _ -> true)
+        | false -> ldb_far m a
+  )
+
 let {pub} stb : mut ram -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
   | m a b -> (
     let v : u8 := match b with
       | true -> 1
       | false -> 0;
-    let i := word_of a;
+    let i := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match true with
       | _ when (i < m.near_lim) ∧ (i < u64 (vec.len m.w)) -> (
         let k := u32 i;
@@ -1296,18 +1400,19 @@ let copy_near_shift_words : mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> u64 -> 
 
 let copy_near_long : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
   | m d0 s0 n0 -> (
+    let base := w_base_of (ref m);
     let da := u32 (d0 & 7);
     let (d, s, n) := match da with
       | 0 -> (d0, s0, n0)
       | _ -> (
         let k := 8 - da;
-        let x := ld_near_part m.w (u32 (word_of s0 & 0xffffffff)) (u32 (s0 & 7)) k;
-        st_near_part m.w (u32 (word_of d0 & 0xffffffff)) da k x;
+        let x := ld_near_part m.w (u32 ((((s0 - base) >> 3) + 8192) & 0xffffffff)) (u32 (s0 & 7)) k;
+        st_near_part m.w (u32 ((((d0 - base) >> 3) + 8192) & 0xffffffff)) da k x;
         (d0 + u64 k, s0 + u64 k, n0 - u64 k)
       );
     let nw := u32 ((n >> 3) & 0xffffffff);
-    let di := u32 (word_of d & 0xffffffff);
-    let si := u32 (word_of s & 0xffffffff);
+    let di := u32 ((((d - base) >> 3) + 8192) & 0xffffffff);
+    let si := u32 ((((s - base) >> 3) + 8192) & 0xffffffff);
     let sa := u32 (s & 7);
     (match sa with
       | 0 -> copy_words m.w di si (di + nw)
@@ -1487,29 +1592,32 @@ let copy_up_shared : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge,
 
 let copy_up : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ _ _ 0 -> ()
-  | m d s n when m.shared -> copy_up_shared m d s n
   | m d s n -> (
-    let doff := d - 64;
-    let soff := s - 64;
+    let base := w_base_of (ref m);
+    let doff := d - base;
+    let soff := s - base;
     let di0 := (doff >> 3) + 8192;
     let si0 := (soff >> 3) + 8192;
     match true with
-      | _ when (n ≤ 16) ∧ ((di0 | si0) < 0x40000000) -> (
+      | _ when (n ≤ 16) ∧ (di0 + 3 < m.near_lim) ∧ (si0 + 3 < m.near_lim) ∧ ((di0 | si0) < 0x40000000) -> (
         match copy_near_1_16_fast m.w (u32 (di0 & 0xffffffff)) (u32 (doff & 7)) (u32 (si0 & 0xffffffff)) (u32 (soff & 7)) (u32 (n & 31)) with
           | true -> ()
-          | false -> copy_up_far m d s n
+          | false -> match m.shared with | true -> copy_up_shared m d s n | false -> copy_up_far m d s n
       )
       | _ -> copy_up_slow m d s n di0 si0
   )
 
 let copy_up_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n di0 si0 -> (
-    let di1 := word_of (d + n - 1);
-    let si1 := word_of (s + n - 1);
-    let wlen := u64 (vec.len m.w);
+    let base := w_base_of (ref m);
+    let di1 := ((d + n - 1 - base) >> 3) + 8192;
+    let si1 := ((s + n - 1 - base) >> 3) + 8192;
+    let wlen := m.near_lim;
     match true with
       | _ when (16 < n) ∧ (di0 ≤ di1) ∧ (di1 < wlen) ∧ (si0 ≤ si1) ∧ (si1 < wlen) -> copy_near_long m d s n
-      | _ -> copy_up_far m d s n
+      | _ -> match m.shared with
+        | true -> copy_up_shared m d s n
+        | false -> copy_up_far m d s n
   )
 
 let copy_down : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1595,18 +1703,21 @@ let memset_head : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fai
   | _ _ _ _ -> ()
 
 let memset_near : mut ram -> u64 -> u64 -> u64 -> () / state, diverge :=
-  | m d0 fill n0 when n0 ≤ 8 ->
-    st_near_part m.w (u32 (word_of d0 & 0xffffffff)) (u32 (d0 & 7)) (u32 (n0 & 15)) fill
+  | m d0 fill n0 when n0 ≤ 8 -> (
+    let base := w_base_of (ref m);
+    st_near_part m.w (u32 ((((d0 - base) >> 3) + 8192) & 0xffffffff)) (u32 (d0 & 7)) (u32 (n0 & 15)) fill
+  )
   | m d0 fill n0 -> (
+    let base := w_base_of (ref m);
     let da := u32 (d0 & 7);
     let (d, n) := match da with
       | 0 -> (d0, n0)
       | _ -> (
         let k := 8 - da;
-        st_near_part m.w (u32 (word_of d0 & 0xffffffff)) da k fill;
+        st_near_part m.w (u32 ((((d0 - base) >> 3) + 8192) & 0xffffffff)) da k fill;
         (d0 + u64 k, n0 - u64 k)
       );
-    let di := u32 (word_of d & 0xffffffff);
+    let di := u32 ((((d - base) >> 3) + 8192) & 0xffffffff);
     let nw := u32 ((n >> 3) & 0xffffffff);
     fill_words m.w di (di + nw) fill;
     let rem := u32 (n & 7);
@@ -1629,13 +1740,15 @@ let memset_shared : mut ram -> u64 -> u8 -> u64 -> u64 -> () / alloc, state, div
 
 let {pub} memset : mut ram -> u64 -> u8 -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ _ _ 0 -> ()
-  | m d x n when m.shared -> memset_shared m d x (u64 x * 0x0101010101010101) n
   | m d x n -> (
-    let di0 := word_of d;
-    let di1 := word_of (d + n - 1);
+    let base := w_base_of (ref m);
+    let di0 := ((d - base) >> 3) + 8192;
+    let di1 := ((d + n - 1 - base) >> 3) + 8192;
     match true with
-      | _ when (di0 ≤ di1) ∧ (di1 < u64 (vec.len m.w)) -> memset_near m d (u64 x * 0x0101010101010101) n
-      | _ -> memset_head m d x n
+      | _ when (di0 ≤ di1) ∧ (di1 < m.near_lim) -> memset_near m d (u64 x * 0x0101010101010101) n
+      | _ -> match m.shared with
+        | true -> memset_shared m d x (u64 x * 0x0101010101010101) n
+        | false -> memset_head m d x n
   )
 
 // memcmp(a, b, n): negative, zero or positive
@@ -2395,7 +2508,7 @@ let {pub} file_ld8 : mut ram -> u64 -> u8 :=
   | m off -> (
     let i := u32 (off & 0xffffffff);
     match true with
-      | _ when (off < 0x100000000) ∧ (i < vec.len m.t) -> m.t[i]
+      | _ when (off < 0x100000040) ∧ (i < vec.len m.t) -> m.t[i]
       | _ -> 0
   )
 

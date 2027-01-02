@@ -13,7 +13,7 @@ let env.std.(vec)
 
 let bn_h_n : mut ram -> u64 -> u32 / fail escape :=
   | m a -> (
-    let wi := ((a - 64) >> 3) + 8192;
+    let wi := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
       | _ when (wi < m.near_lim) ∧ (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> u32 (m.w[k] & 0xffffffff)
@@ -54,7 +54,7 @@ let {pub} bn_fits_u64 : mut ram -> u64 -> bool / fail escape :=
 // u64 bn_low(const BN* a)  (bignum.h:23)
 let {pub} bn_low : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let wi := ((a - 64) >> 3) + 8192;
+    let wi := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
       | _ when (wi + 1 < m.near_lim) ∧ (wi < 0x7ffffff0) ∧ (k < 0x7ffffff0) ∧ (k + 1 < vec.len m.w) -> (
@@ -84,8 +84,8 @@ let {pub} bn_eq : mut ram -> u64 -> u64 -> bool / diverge, fail escape :=
             | 0 -> true
             | _ -> (
               let wlen := m.near_lim;
-              let ai := ((a + bn_d - 64) >> 3) + 8192;
-              let bi := ((b + bn_d - 64) >> 3) + 8192;
+              let ai := ((a + bn_d - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+              let bi := ((b + bn_d - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
               let n := u64 an;
               match (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
                 | true -> bn_eq_words (vec.view m.w) (u32 (ai & 0xffffffff)) (u32 (bi & 0xffffffff)) an

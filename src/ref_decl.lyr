@@ -111,7 +111,7 @@ let rk_check_constant_val_outer : mut ram -> u64 -> u32 -> () / alloc, state, di
   )
 
 // void RK::check_constant_val(const Decl* d)  (ref_decl.cpp:21)
-let {pub} rk_check_constant_val : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_check_constant_val : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self d -> (
     // The file declares a name once; names the kernel makes are checked by the
     // inductive block that makes them.
@@ -126,7 +126,7 @@ let {pub} rk_check_constant_val : mut ram -> u64 -> u64 -> () / clock, alloc, st
   )
 
 // void RK::check_plain(const Decl* d)  (ref_decl.cpp:32)
-let {pub} rk_check_plain : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_check_plain : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self d -> (
     rk_check_constant_val m self d;
     let tid := ld32 m (d + decl_type);
@@ -177,7 +177,7 @@ let ref_decl_fail_if : mut ram -> bool -> str -> () / alloc, state, diverge, fai
     )
 
 // void check_eq_type(RK* K)  (ref_decl.cpp:45)
-let {pub} check_eq_type : mut ram -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} check_eq_type : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k -> (
     let top := stack_top m;
     let s := k + rk_s;
@@ -216,7 +216,7 @@ let {pub} check_eq_type : mut ram -> u64 -> () / clock, alloc, state, diverge, f
   )
 
 // the first braced block of check_eq_type (ref_decl.cpp:53-58)
-let check_eq_type_former : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let check_eq_type_former : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m k eq_ prop -> (
     let top := stack_top m;
     let s := k + rk_s;
@@ -245,7 +245,7 @@ let check_eq_type_former : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, st
   )
 
 // the second braced block of check_eq_type (ref_decl.cpp:59-70)
-let check_eq_type_refl : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let check_eq_type_refl : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k ctors -> (
     let top := stack_top m;
     let s := k + rk_s;
@@ -323,21 +323,21 @@ let {pub} mentioned : mut ram -> u32 -> bool / alloc, state, diverge, fail escap
   )
 
 // auto arrow  (ref_decl.cpp:102)
-let rk_check_quot_arrow : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_arrow : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m s a b -> (
     let na := ld32 m (gv_wk + wellknown_a);
     rstore_mk_pi m s na a b
   )
 
 // auto app2  (ref_decl.cpp:103)
-let rk_check_quot_app2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_app2 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m s f a b -> (
     let x := rstore_mk_app m s f a;
     rstore_mk_app m s x b
   )
 
 // auto app3  (ref_decl.cpp:104)
-let rk_check_quot_app3 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_app3 : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m s f a b c -> (
     let x := rstore_mk_app m s f a;
     let y := rstore_mk_app m s x b;
@@ -383,7 +383,7 @@ let rk_check_quot_others : mut ram -> u64 -> u32 -> () / alloc, state, diverge, 
 
 // case 0 (ref_decl.cpp:115-119)
 // Quot.{u} {α : Sort u} (r : α → α → Prop) : Sort (max 1 u); Sort u in Lean 4.37
-let rk_check_quot_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self u sort_u alpha r -> (
     let top := stack_top m;
     let s := self + rk_s;
@@ -406,7 +406,7 @@ let rk_check_quot_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clo
 
 // case 1 (ref_decl.cpp:120-124)
 // Quot.mk.{u} {α : Sort u} (r : α → α → Prop) (a : α) : @Quot.{u} α r
-let rk_check_quot_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m s alpha r a quot_r -> (
     let top := stack_top m;
     let fv := stack_alloc m 12;
@@ -422,7 +422,7 @@ let rk_check_quot_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clo
 // Quot.lift.{u, v} {α} {r} {β : Sort v} (f : α → β) :
 //   (∀ a b : α, r a b → f a = f b) → @Quot.{u} α r → β
 // v is the address of the Lv v
-let rk_check_quot_lift : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_lift : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m s v alpha r a quot_r -> (
     let top := stack_top m;
     let nbeta := ld32 m (gv_wk + wellknown_beta);
@@ -460,7 +460,7 @@ let rk_check_quot_lift : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u3
 // default (ref_decl.cpp:140-150)
 // Quot.ind.{u} {α} {r} {β : @Quot.{u} α r → Prop} :
 //   (∀ a : α, β (@Quot.mk.{u} α r a)) → ∀ q : @Quot.{u} α r, β q
-let rk_check_quot_ind : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_quot_ind : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m s prop quot_mk_c alpha r a quot_r -> (
     let top := stack_top m;
     let nbeta := ld32 m (gv_wk + wellknown_beta);
@@ -489,7 +489,7 @@ let rk_check_quot_ind : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
   )
 
 // void RK::check_quot(const Decl* d)  (ref_decl.cpp:85)
-let {pub} rk_check_quot : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_check_quot : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self d -> (
     let top := stack_top m;
     let s := self + rk_s;
@@ -712,11 +712,11 @@ let rk_check_induct_record_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, s
   )
 
 // the body of the try (ref_decl.cpp:203)
-let rk_check_induct_record_first : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_induct_record_first : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self task t -> rk_check_block m self task t false
 
 // void RK::check_induct_record(u32 task, const Decl* T)  (ref_decl.cpp:168)
-let {pub} rk_check_induct_record : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_check_induct_record : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self task t -> (
     let all := ld64 m (t + decl_ext);
     let nall := ld32 m all;
@@ -760,7 +760,7 @@ let {pub} rk_check_induct_record : mut ram -> u64 -> u32 -> u64 -> () / clock, a
   )
 
 // void compare_ctor(RK* K, const Decl* gen, const Decl* st)  (ref_decl.cpp:210)
-let {pub} compare_ctor : mut ram -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} compare_ctor : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k gen st -> (
     let s := k + rk_s;
     let gnlp := ld32 m (gen + decl_nlp);
@@ -806,7 +806,7 @@ let compare_field : mut ram -> u64 -> u64 -> u64 -> str -> () / alloc, state, di
   )
 
 // the loop over the rules (ref_decl.cpp:233-237)
-let compare_rec_rules : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let compare_rec_rules : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m s gr sr i -> (
     let n := ld32 m gr;
     match i < n with
@@ -844,7 +844,7 @@ let compare_rec_rules : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc
   )
 
 // void compare_rec(RK* K, const Decl* gen, const Decl* st)  (ref_decl.cpp:220)
-let {pub} compare_rec : mut ram -> u64 -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} compare_rec : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k gen st -> (
     let s := k + rk_s;
     let gnlp := ld32 m (gen + decl_nlp);
@@ -1008,7 +1008,7 @@ let ref_decl_has_flag : mut ram -> u64 -> u8 -> bool / alloc, state, diverge, fa
   )
 
 // the constructors of a member into D (ref_decl.cpp:288-292)
-let rk_check_block_ctors : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_block_ctors : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self dd ctors j -> (
     let n := ld32 m ctors;
     match j < n with
@@ -1026,7 +1026,7 @@ let rk_check_block_ctors : mut ram -> u64 -> u64 -> u64 -> u32 -> () / clock, al
   )
 
 // the loop that fills D.types (ref_decl.cpp:273-294)
-let rk_check_block_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_block_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self dd all nall i -> match i < nall with
     | false -> ()
     | true -> (
@@ -1067,7 +1067,7 @@ let rk_check_block_types : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / cl
     )
 
 // the constructors of a member against what the kernel made (ref_decl.cpp:311-316)
-let rk_check_block_compare_ctors : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_block_compare_ctors : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ctors j -> (
     let n := ld32 m ctors;
     match j < n with
@@ -1125,7 +1125,7 @@ let rk_check_block_why : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, div
   )
 
 // What the kernel made against what the file states (ref_decl.cpp:299-317)
-let rk_check_block_compare : mut ram -> u64 -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_block_compare : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self all nall i -> match i < nall with
     | false -> ()
     | true -> (
@@ -1163,7 +1163,7 @@ let rk_check_block_compare : mut ram -> u64 -> u64 -> u32 -> u32 -> () / clock, 
     )
 
 // the loop over what the kernel made, for its recursors (ref_decl.cpp:318-326)
-let rk_check_block_recs : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_block_recs : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self task i -> (
     let env := ld64 m (self + rk_env);
     let n := vec_len m (env + overlay_ds);
@@ -1213,7 +1213,7 @@ let rk_check_block_recs : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, sta
   )
 
 // void RK::check_block(u32 task, const Decl* T, bool names_apart)  (ref_decl.cpp:249)
-let {pub} rk_check_block : mut ram -> u64 -> u32 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_check_block : mut ram -> u64 -> u32 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
   | m self task t names_apart -> (
     let top := stack_top m;
     rk_begin_task m self task names_apart;
@@ -1470,7 +1470,7 @@ let {pub} rk_unknown_constant : mut ram -> u64 -> u32 -> () / alloc, state, dive
 
 // the loop over the types of an inductive record (ref_decl.cpp:412-417), and those over
 // its constructors and recursors (418-429): kind 0, 1, 2. Gives the next declaration.
-let rk_check_task_loop : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rk_check_task_loop : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self task kind t i at -> (
     let off := match kind with
       | 0 -> task_ntypes
@@ -1497,7 +1497,7 @@ let rk_check_task_loop : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u3
   )
 
 // void RK::check_task(u32 task, u32 typed_steps)  (ref_decl.cpp:388)
-let {pub} rk_check_task : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_check_task : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self task typed_steps -> (
     let tasks := ld64 m (gv_g + store_tasks);
     let t := tasks + u64 task * task_sizeof;
@@ -1540,7 +1540,7 @@ let {pub} rk_check_task : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, sta
   )
 
 // case DK_AXIOM, DK_DEF, DK_THM, DK_OPAQUE (ref_decl.cpp:396-400)
-let rk_check_task_plain : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let rk_check_task_plain : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self task d -> (
     rk_begin_task m self task false;
     stb m (self + rk_cur_is_block) false;

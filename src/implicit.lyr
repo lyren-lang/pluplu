@@ -530,7 +530,7 @@ let supply_find_missing : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u
     )
 
 // the lambda of the first attempt (implicit.cpp:163-171); ok is at okp
-let supply_check_task : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let supply_check_task : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m k task okp -> (
     let mark := try_begin m;
     (match with attempt (rk_check_task m k task 0) with
@@ -543,7 +543,7 @@ let supply_check_task : mut ram -> u64 -> u32 -> u64 -> () / clock, alloc, state
   )
 
 // const char* why = attempt(g_escape, ..the lambda above..)
-let supply_attempt_check : mut ram -> u64 -> u32 -> u64 -> u64 / clock, alloc, state, diverge, fail escape :=
+let supply_attempt_check : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m k task okp -> (
     let here := attempt_begin m g_escape;
     let why := match with attempt (supply_check_task m k task okp) with
@@ -621,7 +621,7 @@ let supply_found : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, f
   )
 
 // one round of the loop over missing (implicit.cpp:161-183)
-let supply_one : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let supply_one : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m k task name -> (
     st64 m (k + rk_fuel) 1000000;
     let top := stack_top m;
@@ -638,7 +638,7 @@ let supply_one : mut ram -> u64 -> u32 -> u32 -> () / clock, alloc, state, diver
   )
 
 // for (Missing m : missing)
-let supply_each : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let supply_each : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m k missing i -> (
     let n := vec_len m missing;
     match i < n with
@@ -736,7 +736,7 @@ let supply_arrange : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge
   )
 
 // implicit.cpp:143-204, when there is something to make
-let supply_make : mut ram -> u64 -> bool -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let supply_make : mut ram -> u64 -> bool -> bool -> () / alloc, state, diverge, fail escape :=
   | m missing quot_init verbose -> (
     // Keep the reader's storage intact. While replaying, append the new
     // declarations at the end so the next block can use them. For example,
@@ -768,7 +768,7 @@ let supply_make : mut ram -> u64 -> bool -> bool -> () / clock, alloc, state, di
   )
 
 // implicit.cpp:154-186: the kernel k makes what it can
-let supply_kernel : mut ram -> u64 -> u64 -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let supply_kernel : mut ram -> u64 -> u64 -> bool -> () / alloc, state, diverge, fail escape :=
   | m k missing quot_init -> (
     rk_init m k;
     stb m (k + rk_quot_init) quot_init;
@@ -799,7 +799,7 @@ let supply_nothing_to_do : mut ram -> u64 -> bool / alloc, state, diverge, fail 
   )
 
 // void supply_recursors(bool quot_init, bool verbose)  (implicit.cpp:129)
-let {pub} supply_recursors : mut ram -> bool -> bool -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} supply_recursors : mut ram -> bool -> bool -> () / alloc, state, diverge, fail escape :=
   | m quot_init verbose -> (
     let bare := ldb m (gv_g + store_bare_blocks);
     match bare with

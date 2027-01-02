@@ -894,7 +894,7 @@ let {pub} copy_of : mut ram -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge,
 // VARIABLE is older than all
 
 // u32 newest(u32 a, u32 b)  (reader.cpp:416)
-let newest_u32 : u32 -> u32 -> u32 :=
+let {pub} newest_u32 : u32 -> u32 -> u32 :=
   | a b -> match (b ^ 0x80000000) < (a ^ 0x80000000) with
     | true -> a
     | false -> b
@@ -934,7 +934,7 @@ let rn_mask : ref (vec u32) -> u32 -> u32 -> u64 :=
       | false -> (low | (u64 (rn_get nodes id 4) << 22))
   )
 
-let parts_mark_pure : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 :=
+let {pub} parts_mark_pure : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 :=
   | tag ca0 cb0 cc inner x y -> (
     let ca := ca0 + (match x & y with | 0 -> u32 0 | _ -> u32 1);
     let cb := cb0 + (match y < x with | true -> u32 1 | false -> u32 0);
@@ -2125,37 +2125,41 @@ let finish_slice_one : mut (slice u32) -> u32 -> u32 / state, diverge :=
     match true with
       | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len nodes) -> (
         let kind := nodes[i0];
-        let a := nodes[i0 + 1];
-        let b := nodes[i0 + 2];
-        match (kind - t_app) ≤ (t_pi - t_app) with
-          | false -> (match kind with
-            | 0 when a < sup_bits -> (nodes[i0] := ((u32 1 << ((9 + a) & 31)) | f_ready); 1)
-            | 1 when a = 0 -> (nodes[i0] := (kind | f_ready); 1)
-            | 2 when (b = u32 (gv_no_levels & 0xffffffff)) ∧ (nodes[i0 + 3] = u32 (gv_no_levels >> 32)) -> (nodes[i0] := (kind | f_ready); 1)
-            | _ -> 2)
-          | true -> (
-            let ia := a << 1;
-            let ib := b << 1;
-            match true with
-              | _ when (ia < slice.len nodes) ∧ (ib < slice.len nodes) -> (
-                let v := nodes[ia];
-                let w := nodes[ib];
-                match v & w & f_ready with
-                  | 0 -> 0
-                  | _ -> match (v | w) < 0x80000000 with
-                    | false -> 2
-                    | true -> (
-                      let x := v >> 9;
-                      let y := w >> 9;
-                      let reads := match kind with | 3 -> (x | y) | _ -> (x | (y >> 1));
-                      let word := ((v | w) & f_lparam) | (reads << 9) | kind | f_ready;
-                      match reads with
-                        | 0 -> (nodes[i0] := word; 1)
-                        | _ -> finish_slice_link nodes id kind a b v w word
-                    )
+        match kind & f_ready with
+          | 0 -> (
+            let a := nodes[i0 + 1];
+            let b := nodes[i0 + 2];
+            match (kind - t_app) ≤ (t_pi - t_app) with
+              | false -> (match kind with
+                | 0 when a < sup_bits -> (nodes[i0] := ((u32 1 << ((9 + a) & 31)) | f_ready); 1)
+                | 1 when a = 0 -> (nodes[i0] := (kind | f_ready); 1)
+                | 2 when (b = u32 (gv_no_levels & 0xffffffff)) ∧ (nodes[i0 + 3] = u32 (gv_no_levels >> 32)) -> (nodes[i0] := (kind | f_ready); 1)
+                | _ -> 2)
+              | true -> (
+                let ia := a << 1;
+                let ib := b << 1;
+                match true with
+                  | _ when (ia < slice.len nodes) ∧ (ib < slice.len nodes) -> (
+                    let v := nodes[ia];
+                    let w := nodes[ib];
+                    match v & w & f_ready with
+                      | 0 -> 0
+                      | _ -> match (v | w) < 0x80000000 with
+                        | false -> 2
+                        | true -> (
+                          let x := v >> 9;
+                          let y := w >> 9;
+                          let reads := match kind with | 3 -> (x | y) | _ -> (x | (y >> 1));
+                          let word := ((v | w) & f_lparam) | (reads << 9) | kind | f_ready;
+                          match reads with
+                            | 0 -> (nodes[i0] := word; 1)
+                            | _ -> finish_slice_link nodes id kind a b v w word
+                        )
+                  )
+                  | _ -> 0
               )
-              | _ -> 0
           )
+          | _ -> 1
       )
       | _ -> 2
   )

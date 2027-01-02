@@ -50,16 +50,17 @@ let reserve_u32 : u32 -> mut (vec u32) -> bool / alloc, state :=
     | err _ -> false
 
 let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, fail escape :=
-  | m ecap -> (
-    vec.truncate 0 m.nodes;
-    let want0 := u64 ecap * 6;
-    let want : u32 := match want0 < 8388608 with
-      | true -> u32 (want0 & 0xffffffff)
-      | false -> 8388608;
-    match reserve_u32 want m.nodes with
-      | true -> ()
-      | false -> fail no_memory
-  )
+  | m ecap -> match vec.len m.nodes with
+    | 0 -> (
+      let want0 := u64 ecap * 6;
+      let want : u32 := match want0 < 8388608 with
+        | true -> u32 (want0 & 0xffffffff)
+        | false -> 8388608;
+      match reserve_u32 want m.nodes with
+        | true -> ()
+        | false -> fail no_memory
+    )
+    | _ -> ()
 
 let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
   | m row off -> ro_node_at (ref m) ((row << 1) + off)

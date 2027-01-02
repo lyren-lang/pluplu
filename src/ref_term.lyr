@@ -223,7 +223,7 @@ let rstore_add_node_move : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, st
 
 // E RStore::add_node(u32 where, Node x, u32 let)  (ref_term.cpp:72)
 // x is the address of a Node (passed by value in C++)
-let {pub} rstore_add_node : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_add_node : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self where_ x let_ -> (
     let count := vec_len m (self + rstore_n);
     let most := ld32 m (self + rstore_most);
@@ -323,7 +323,7 @@ let rstore_intern_find_loop :
   )
 
 // E RStore::intern(u32 w, u32 a, u32 b, u32 c, u32 d)  (ref_term.cpp:90)
-let {pub} rstore_intern : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_intern : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w a b c d -> (
     let t := w & 15;
     let h := rstore_node_hash m self w a b c d;
@@ -499,7 +499,7 @@ let {pub} rstore_set_class : mut ram -> u64 -> u32 -> () / alloc, state, diverge
   )
 
 // E RStore::mk_bvar(u32 i)  (ref_term.cpp:124)
-let {pub} rstore_mk_bvar : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_bvar : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self i -> (
     (match max_lbr ≤ i with
       | true -> (
@@ -511,7 +511,7 @@ let {pub} rstore_mk_bvar : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, d
   )
 
 // E RStore::mk_sort(Lv l)  (ref_term.cpp:129)
-let {pub} rstore_mk_sort : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_sort : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self l -> (
     let p := levels_has_param m (self + rstore_lv) l;
     let fl := match p with
@@ -629,7 +629,7 @@ let rstore_mk_const_copy : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, st
     )
 
 // E RStore::mk_const(u32 name, const Lv* ls, u32 nls)  (ref_term.cpp:152)
-let {pub} rstore_mk_const : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_const : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name ls nls -> match nls with
     | 0 -> rstore_intern m self t_const name 0 0 0
     | _ -> (
@@ -689,7 +689,7 @@ let rstore_mk_app_find_loop :
   )
 
 // ref_term.cpp:190-193: the pair is new (writes directly into vec_new, zero stack_alloc)
-let rstore_mk_app_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_mk_app_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self where_ f a -> (
     let nd := ld64 m (self + rstore_n + vec_d);
     let wf := ld32 m (nd + u64 f * node_sizeof + node_w);
@@ -750,7 +750,7 @@ let rstore_mk_app_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, allo
   )
 
 // E RStore::mk_app(E f, E a)  (ref_term.cpp:172)
-let {pub} rstore_mk_app : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_app : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f a -> (
     let newer := match a < f with
       | true -> f
@@ -786,7 +786,7 @@ let {pub} rstore_mk_app : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, st
   )
 
 // the loop of mk_app_n, from argument i
-let rstore_mk_app_n_from : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_mk_app_n_from : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f args k i -> match i < k with
     | false -> f
     | true -> (
@@ -796,11 +796,11 @@ let rstore_mk_app_n_from : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / c
     )
 
 // E RStore::mk_app_n(E f, const E* args, u32 k)  (ref_term.cpp:196)
-let {pub} rstore_mk_app_n : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_app_n : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f args k -> rstore_mk_app_n_from m self f args k 0
 
 // E RStore::mk_rev_app(E f, const E* rev_args, u32 k)  (ref_term.cpp:201)
-let {pub} rstore_mk_rev_app : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_rev_app : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self f rev_args k -> match k with
     | 0 -> f
     | _ -> (
@@ -810,7 +810,7 @@ let {pub} rstore_mk_rev_app : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock
     )
 
 // E RStore::mk_binder(u32 t, u32 name_info, E dom, E body)  (ref_term.cpp:206)
-let {pub} rstore_mk_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t name_info dom body -> (
     let nd := ld64 m (self + rstore_n + vec_d);
     let wd := ld32 m (nd + u64 dom * node_sizeof + node_w);
@@ -828,7 +828,7 @@ let {pub} rstore_mk_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 /
   )
 
 // E RStore::mk_let(u32 name, E type, E val, E body, bool nondep)  (ref_term.cpp:214)
-let {pub} rstore_mk_let : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_let : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self name ty val body nondep -> (
     let nd := ld64 m (self + rstore_n + vec_d);
     let wt := ld32 m (nd + u64 ty * node_sizeof + node_w);
@@ -854,7 +854,7 @@ let {pub} rstore_mk_let : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> 
   )
 
 // E RStore::mk_proj(u32 sname, u32 idx, E e)  (ref_term.cpp:224)
-let {pub} rstore_mk_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self sname idx e -> (
     let nd := ld64 m (self + rstore_n + vec_d);
     let we := ld32 m (nd + u64 e * node_sizeof + node_w);
@@ -862,7 +862,7 @@ let {pub} rstore_mk_proj : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, a
   )
 
 // E RStore::mk_mdata(E e)  (ref_term.cpp:229)
-let {pub} rstore_mk_mdata : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_mdata : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let nd := ld64 m (self + rstore_n + vec_d);
     let we := ld32 m (nd + u64 e * node_sizeof + node_w);
@@ -870,11 +870,11 @@ let {pub} rstore_mk_mdata : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, 
   )
 
 // E RStore::mk_fvar(u32 id)  (ref_term.cpp:234)
-let {pub} rstore_mk_fvar : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_fvar : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self id -> rstore_intern m self (t_fvar | f_fvar) id 0 0 0
 
 // E RStore::new_local(u32 name_info, E type, E value)  (ref_term.cpp:236)
-let {pub} rstore_new_local : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_new_local : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name_info ty val_ -> (
     let count := vec_len m (self + rstore_fvars);
     (match 0x7FFFFFF0 ≤ count with
@@ -993,11 +993,11 @@ let {pub} rstore_intern_lit : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state
   )
 
 // E RStore::mk_nat_u64(u64 v)  (ref_term.cpp:274)
-let {pub} rstore_mk_nat_u64 : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_nat_u64 : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> rstore_intern m self t_nat (u32 (v & 0xffffffff)) (u32 (v >> 32)) 0 0
 
 // E RStore::mk_nat(const BN* b)  (ref_term.cpp:276)
-let {pub} rstore_mk_nat : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_nat : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self b -> (
     let small := bn_fits_u64 m b;
     match small with
@@ -1012,14 +1012,14 @@ let {pub} rstore_mk_nat : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, di
   )
 
 // E RStore::mk_str(const Str* s)  (ref_term.cpp:281)
-let {pub} rstore_mk_str : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_str : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s -> (
     let l := rstore_intern_lit m self t_str s;
     rstore_intern m self t_str l 0 0 0
   )
 
 // E RStore::mk_bytes(const Str* s)  (ref_term.cpp:282)
-let {pub} rstore_mk_bytes : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_bytes : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s -> (
     let l := rstore_intern_lit m self t_bytes s;
     rstore_intern m self t_bytes l 0 0 0
@@ -1082,7 +1082,7 @@ let {pub} rstore_get_app_rev_args : mut ram -> u64 -> u32 -> u64 -> u32 / alloc,
 
 // Register-based rebuild (no virtual stack copy of Node)
 let {pub} rstore_rebuild_vals :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e w xa xb xc a b c -> match w & 15 with
     | 3 -> (match decide_bool (a = xa) ∧ decide_bool (b = xb) with   // T_APP
       | true -> e
@@ -1115,7 +1115,7 @@ let {pub} rstore_rebuild_vals :
     | _ -> e
 
 // E RStore::rebuild(E e, const Node* x, u32 a, u32 b, u32 c)  (ref_term.cpp:315)
-let {pub} rstore_rebuild : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_rebuild : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e x a b c -> (
     let wa := ld64 m x;
     let bc := ld64 m (x + 8);
@@ -1123,7 +1123,7 @@ let {pub} rstore_rebuild : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> 
   )
 
 // ref_term.cpp:337-347, past the first test and inside CHECK_STACK
-let rstore_inst_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_inst_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset s1 -> (
     let nd := ld64 m (self + rstore_n + vec_d);
     let wa := ld64 m (nd + u64 e * node_sizeof);
@@ -1158,7 +1158,7 @@ let rstore_inst_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, a
   )
 
 // E RStore::inst_rec(E e, u32 offset)  (ref_term.cpp:332)
-let {pub} rstore_inst_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_inst_rec : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let start := ld32 m (self + rstore_sub_start);
     let s1 := start + offset;
@@ -1175,7 +1175,7 @@ let {pub} rstore_inst_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, 
 
 // the switch of inst_open (ref_term.cpp:355-378); node fields in registers
 let rstore_inst_open_switch :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset w xa xb xc -> (
     let t := w & 15;
     match t with
@@ -1207,7 +1207,7 @@ let rstore_inst_open_switch :
 
 // case T_LAM: case T_PI: of inst_open
 let rstore_inst_open_binder :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset t xa xb xc -> (
     let a := rstore_inst_rec m self xa offset;
     let b := rstore_inst_rec m self xb (offset + 1);
@@ -1217,7 +1217,7 @@ let rstore_inst_open_binder :
   )
 
 // E RStore::inst_open(E e, u32 offset)  (ref_term.cpp:350)
-let {pub} rstore_inst_open : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_inst_open : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let key := (u64 offset << 32) | u64 e;
     let (ok_, v) := genmap_get m (self + rstore_memo_inst) key;
@@ -1247,7 +1247,7 @@ let rstore_instantiate_core_arg : mut ram -> u64 -> u32 -> u64 -> u32 -> bool ->
 
 // ref_term.cpp:397-399; NONE: none of the returns was taken
 let rstore_instantiate_core_head :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self f val subst k rev -> (
     let lf := rstore_lbr m self f;
     match lf with
@@ -1286,7 +1286,7 @@ let rstore_instantiate_core_head :
 
 // ref_term.cpp:387-401; NONE: go on
 let rstore_instantiate_core_direct :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e start subst k rev -> match start with
     | 0 -> (
       let le := rstore_lbr m self e;
@@ -1321,7 +1321,7 @@ let rstore_instantiate_core_direct :
     | _ -> none_
 
 // E RStore::instantiate_core(E e, u32 start, const E* subst, u32 k, bool rev)  (ref_term.cpp:383)
-let {pub} rstore_instantiate_core : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_instantiate_core : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e start subst k rev -> (
     let done_ := match k with
       | 0 -> true
@@ -1362,7 +1362,7 @@ let {pub} rstore_instantiate_core : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -
 
 // the switch of lift_rec (ref_term.cpp:428-451)
 let rstore_lift_rec_switch :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset w xa xb xc -> match w & 15 with
     | 3 -> (   // T_APP
       let a := rstore_lift_rec m self xa offset;
@@ -1396,7 +1396,7 @@ let rstore_lift_rec_switch :
     | _ -> e
 
 // ref_term.cpp:423-453, inside CHECK_STACK
-let rstore_lift_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_lift_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset s1 -> (
     let p := ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof;
     let wa := ld64 m p;
@@ -1425,7 +1425,7 @@ let rstore_lift_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, a
   )
 
 // E RStore::lift_rec(E e, u32 offset)  (ref_term.cpp:419)
-let {pub} rstore_lift_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_lift_rec : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let start := ld32 m (self + rstore_shift_start);
     let s1 := start + offset;
@@ -1441,7 +1441,7 @@ let {pub} rstore_lift_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, 
   )
 
 // E RStore::lift_loose_bvars(E e, u32 start, u32 d)  (ref_term.cpp:456)
-let {pub} rstore_lift_loose_bvars : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_lift_loose_bvars : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e start d -> (
     let done_ := match d with
       | 0 -> true
@@ -1470,7 +1470,7 @@ let {pub} rstore_lift_loose_bvars : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 /
 
 // the switch of lower_rec (ref_term.cpp:474-497)
 let rstore_lower_rec_switch :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset w xa xb xc -> match w & 15 with
     | 3 -> (   // T_APP
       let a := rstore_lower_rec m self xa offset;
@@ -1504,7 +1504,7 @@ let rstore_lower_rec_switch :
     | _ -> e
 
 // ref_term.cpp:469-499, inside CHECK_STACK
-let rstore_lower_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_lower_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset s1 -> (
     let p := ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof;
     let wa := ld64 m p;
@@ -1533,7 +1533,7 @@ let rstore_lower_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, 
   )
 
 // E RStore::lower_rec(E e, u32 offset)  (ref_term.cpp:465)
-let {pub} rstore_lower_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_lower_rec : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let start := ld32 m (self + rstore_shift_start);
     let s1 := start + offset;
@@ -1549,7 +1549,7 @@ let {pub} rstore_lower_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc,
   )
 
 // E RStore::lower_loose_bvars(E e, u32 start, u32 d)  (ref_term.cpp:502)
-let {pub} rstore_lower_loose_bvars : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_lower_loose_bvars : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e start d -> (
     let done_ := match d with
       | 0 -> true
@@ -1665,7 +1665,7 @@ let {pub} rstore_has_loose_bvar : mut ram -> u64 -> u32 -> u32 -> bool / alloc, 
 
 // the switch of abs_rec (ref_term.cpp:549-572)
 let rstore_abs_rec_switch :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset w xa xb xc -> match w & 15 with
     | 3 -> (   // T_APP
       let a := rstore_abs_rec m self xa offset;
@@ -1699,7 +1699,7 @@ let rstore_abs_rec_switch :
     | _ -> e
 
 // ref_term.cpp:541-574, inside CHECK_STACK
-let rstore_abs_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_abs_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let p := ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof;
     let wa := ld64 m p;
@@ -1738,7 +1738,7 @@ let rstore_abs_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, st
   )
 
 // E RStore::abs_rec(E e, u32 offset)  (ref_term.cpp:538)
-let {pub} rstore_abs_rec : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_abs_rec : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset -> (
     let fv := rstore_has_fvar m self e;
     match fv with
@@ -1794,7 +1794,7 @@ let {pub} rstore_mark_bound : mut ram -> u64 -> u64 -> u32 -> () / alloc, state,
   )
 
 // E RStore::under_binders(E e, u32 k)  (ref_term.cpp:592)
-let {pub} rstore_under_binders : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_under_binders : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e k -> (
     let fv := rstore_has_fvar m self e;
     let done_ := match fv with
@@ -1810,7 +1810,7 @@ let {pub} rstore_under_binders : mut ram -> u64 -> u32 -> u32 -> u32 / clock, al
   )
 
 // E RStore::abstract(E e, const E* fv, u32 k)  (ref_term.cpp:599)
-let {pub} rstore_abstract : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_abstract : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e fv k -> (
     let has := rstore_has_fvar m self e;
     let done_ := match has with
@@ -1826,7 +1826,7 @@ let {pub} rstore_abstract : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, 
 
 // the loop while (i > 0) of mk_binding (ref_term.cpp:609-624)
 let rstore_mk_binding_5a_from :
-  mut ram -> u64 -> bool -> u64 -> u32 -> bool -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> bool -> u64 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self is_lambda fv i remove_dead_let r -> match i with
     | 0 -> r
     | _ -> (
@@ -1860,7 +1860,7 @@ let rstore_mk_binding_5a_from :
     )
 
 // E RStore::mk_binding(bool is_lambda, const E* fv, u32 k, E body, bool remove_dead_let)  (ref_term.cpp:605)
-let {pub} rstore_mk_binding_5a : mut ram -> u64 -> bool -> u64 -> u32 -> u32 -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_binding_5a : mut ram -> u64 -> bool -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self is_lambda fv k body remove_dead_let -> (
     rstore_mark_bound m self fv k;
     let r := rstore_under_binders m self body k;
@@ -1868,7 +1868,7 @@ let {pub} rstore_mk_binding_5a : mut ram -> u64 -> bool -> u64 -> u32 -> u32 -> 
   )
 
 // the loop of share_binders (ref_term.cpp:631-635)
-let rstore_share_binders_from : mut ram -> u64 -> u64 -> u32 -> () / clock, alloc, state, diverge, fail escape :=
+let rstore_share_binders_from : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self b i -> (
     let n := vec_len m (b + rstorebinders_fv);
     match i < n with
@@ -1884,7 +1884,7 @@ let rstore_share_binders_from : mut ram -> u64 -> u64 -> u32 -> () / clock, allo
   )
 
 // void RStore::share_binders(RStore::Binders* b)  (ref_term.cpp:628)
-let {pub} rstore_share_binders : mut ram -> u64 -> u64 -> () / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_share_binders : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self b -> (
     let fv := vec_data m (b + rstorebinders_fv);
     let n := vec_len m (b + rstorebinders_fv);
@@ -1895,7 +1895,7 @@ let {pub} rstore_share_binders : mut ram -> u64 -> u64 -> () / clock, alloc, sta
 
 // for (u32 i = m + k; i-- > 0;) of mk_binding (ref_term.cpp:643-647); mm is C++'s m
 let rstore_mk_binding_5b_from :
-  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self b mm tag_ i r -> match i with
     | 0 -> r
     | _ -> (
@@ -1912,7 +1912,7 @@ let rstore_mk_binding_5b_from :
     )
 
 // E RStore::mk_binding(bool is_lambda, RStore::Binders* b, const E* fv, u32 k, E body)  (ref_term.cpp:638)
-let {pub} rstore_mk_binding_5b : mut ram -> u64 -> bool -> u64 -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_binding_5b : mut ram -> u64 -> bool -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self is_lambda b fv k body -> (
     let mm := vec_len m (b + rstorebinders_types);
     let tag_ := match is_lambda with
@@ -1943,7 +1943,7 @@ let rstore_lp_rec_levels :
     )
 
 // case T_CONST of lp_rec; xa is the name, off is x.b
-let rstore_lp_rec_const : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_lp_rec_const : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e xa off -> (
     let k := vec_get32 m (self + rstore_lpool) off;
     match k with
@@ -1977,7 +1977,7 @@ let rstore_lp_rec_const : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, al
 
 // the switch of lp_rec (ref_term.cpp:666-708)
 let rstore_lp_rec_switch :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e w xa xb xc -> match w & 15 with
     | 2 -> rstore_lp_rec_const m self e xa xb   // T_CONST
     | 3 -> (   // T_APP
@@ -2012,7 +2012,7 @@ let rstore_lp_rec_switch :
     | _ -> e
 
 // ref_term.cpp:658-710, inside CHECK_STACK
-let rstore_lp_rec_body : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_lp_rec_body : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let p := ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof;
     let wa := ld64 m p;
@@ -2040,7 +2040,7 @@ let rstore_lp_rec_body : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, div
   )
 
 // E RStore::lp_rec(E e)  (ref_term.cpp:655)
-let {pub} rstore_lp_rec : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_lp_rec : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let has := rstore_has_lparam m self e;
     match has with
@@ -2054,7 +2054,7 @@ let {pub} rstore_lp_rec : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, di
   )
 
 // E RStore::instantiate_lparams(E e, const u32* ps, const Lv* ls, u32 k)  (ref_term.cpp:713)
-let {pub} rstore_instantiate_lparams : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_instantiate_lparams : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e ps ls k -> (
     let has := rstore_has_lparam m self e;
     match has with
@@ -2084,7 +2084,7 @@ let rstore_cheap_beta_reduce_strip : mut ram -> u64 -> u32 -> u64 -> u32 -> (u32
   )
 
 // E RStore::cheap_beta_reduce(E e)  (ref_term.cpp:720)
-let {pub} rstore_cheap_beta_reduce : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_cheap_beta_reduce : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let app := rstore_is_app m self e;
     match app with
@@ -2135,7 +2135,7 @@ let rstore_import_levels : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> () / al
     )
 
 // case T_CONST of import (ref_term.cpp:748-761)
-let rstore_import_const : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_import_const : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self gid name -> (
     let gl := row_get_const_levels m gid;
     let k := ld32 m gl;
@@ -2165,7 +2165,7 @@ let rstore_import_const : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, st
   )
 
 // the switch of import (ref_term.cpp:745-790)
-let rstore_import_switch : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_import_switch : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self gid -> (
     let (gw, ga, gb, gc) := row_get_wabc m gid;
     let tg := node_tag m gw;
@@ -2224,7 +2224,7 @@ let rstore_import_switch : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, d
   )
 
 // case T_LAM: case T_PI: of import
-let rstore_import_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let rstore_import_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self tg ga gb gc -> (
     let a := rstore_import m self ga;
     let b := rstore_import m self gb;
@@ -2232,7 +2232,7 @@ let rstore_import_binder : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / c
   )
 
 // E RStore::import(u32 gid)  (ref_term.cpp:740)
-let {pub} rstore_import : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_import : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self gid -> (
     let (ok_, v) := genmap_get m (self + rstore_imp) (u64 gid);
     match ok_ with

@@ -365,11 +365,11 @@ let {pub} rstore_str_value : mut ram -> u64 -> u32 -> u64 / alloc, state, diverg
   )
 
 // E RStore::mk_lam(u32 name_info, E dom, E body)  (ref.h:153)
-let {pub} rstore_mk_lam : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_lam : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name_info dom body -> rstore_mk_binder m self t_lam name_info dom body
 
 // E RStore::mk_pi(u32 name_info, E dom, E body)  (ref.h:154)
-let {pub} rstore_mk_pi : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_mk_pi : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self name_info dom body -> rstore_mk_binder m self t_pi name_info dom body
 
 // const FVarDecl* RStore::local(E fvar)  (ref.h:165)
@@ -382,11 +382,11 @@ let {pub} rstore_local : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
   )
 
 // E RStore::instantiate(E e, const E* subst, u32 k)  (ref.h:170)
-let {pub} rstore_instantiate : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_instantiate : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e subst k -> rstore_instantiate_core m self e 0 subst k false
 
 // E RStore::instantiate1(E e, E s)  (ref.h:171)
-let {pub} rstore_instantiate1 : mut ram -> u64 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_instantiate1 : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e s -> (
     let d := ld64 m (self + rstore_n + vec_d);
     let wa := ld64 m (d + u64 e * node_sizeof);
@@ -406,7 +406,7 @@ let {pub} rstore_instantiate1 : mut ram -> u64 -> u32 -> u32 -> u32 / clock, all
   )
 
 // E RStore::instantiate_rev(E e, const E* subst, u32 k)  (ref.h:172)
-let {pub} rstore_instantiate_rev : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_instantiate_rev : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e subst k -> rstore_instantiate_core m self e 0 subst k true
 
 // void RStore::Binders::Binders()  (ref.h:181)
@@ -424,7 +424,7 @@ let {pub} rstore_binders_dtor : mut ram -> u64 -> () / alloc, state, diverge, fa
   )
 
 // E RStore::update(E e, u32 a, u32 b, u32 c)  (ref.h:186)
-let {pub} rstore_update : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rstore_update : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e a b c -> (
     let p := ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof;
     let wa := ld64 m p;
@@ -577,7 +577,7 @@ let {pub} rk_tick : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   )
 
 // E RK::ci_type(const Decl* d)  (ref.h:299)
-let {pub} rk_ci_type : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_ci_type : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self d -> (
     let task := ld32 m (d + decl_task);
     let x := ld32 m (d + decl_type);
@@ -587,7 +587,7 @@ let {pub} rk_ci_type : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diver
   )
 
 // E RK::ci_value(const Decl* d)  (ref.h:300)
-let {pub} rk_ci_value : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_ci_value : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self d -> (
     let task := ld32 m (d + decl_task);
     let x := ld32 m (d + decl_value);
@@ -597,7 +597,7 @@ let {pub} rk_ci_value : mut ram -> u64 -> u64 -> u32 / clock, alloc, state, dive
   )
 
 // E RK::ci_rule_rhs(const Decl* d, u32 rhs)  (ref.h:301)
-let {pub} rk_ci_rule_rhs : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_ci_rule_rhs : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self d rhs -> (
     let task := ld32 m (d + decl_task);
     match decide_bool (task = local_task) with
@@ -606,7 +606,7 @@ let {pub} rk_ci_rule_rhs : mut ram -> u64 -> u64 -> u32 -> u32 / clock, alloc, s
   )
 
 // E RK::infer(E e)  (ref.h:309)
-let {pub} rk_infer : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_infer : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> rk_infer_type_core m self e true
 
 // void RK::Lambdas::Lambdas()  (ref.h:314)
@@ -626,15 +626,15 @@ let {pub} rk_lambdas_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail e
   )
 
 // E RK::whnf_core(E e, bool cheap_rec, bool cheap_proj)  (ref.h:318)
-let {pub} rk_whnf_core : mut ram -> u64 -> u32 -> bool -> bool -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_whnf_core : mut ram -> u64 -> u32 -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj -> rk_whnf_core_cached m self e cheap_rec cheap_proj true
 
 // E RK::ensure_sort(E e)  (ref.h:323)
-let {pub} rk_ensure_sort : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_ensure_sort : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> rk_ensure_sort_core m self e
 
 // E RK::ensure_type(E e)  (ref.h:324)
-let {pub} rk_ensure_type : mut ram -> u64 -> u32 -> u32 / clock, alloc, state, diverge, fail escape :=
+let {pub} rk_ensure_type : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let t := rk_infer m self e;
     rk_ensure_sort_core m self t

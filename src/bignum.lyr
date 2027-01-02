@@ -25,7 +25,7 @@ let env.std.cpu.(avx2, has)
 // Near-word header helpers for BN (bn_n at +0, bn_nz at +4 -> single u64 at +0)
 let bn_ld_hdr : mut ram -> u64 -> u64 / fail escape :=
   | m a -> (
-    let wi := ((a - 64) >> 3) + 8192;
+    let wi := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
       | _ when (wi < m.near_lim) ∧ (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> m.w[k]
@@ -34,7 +34,7 @@ let bn_ld_hdr : mut ram -> u64 -> u64 / fail escape :=
 
 let bn_st_hdr : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m a v -> (
-    let wi := ((a - 64) >> 3) + 8192;
+    let wi := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     let k := u32 (wi & 0xffffffff);
     match true with
       | _ when (wi < m.near_lim) ∧ (wi < 0x7ffffff0) ∧ (k < vec.len m.w) -> (m.w[k] := v;)
@@ -160,7 +160,7 @@ let bn_zero_pages_slow : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
 let bn_zero_pages : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d n when 0 < n -> (
     let wlen := m.near_lim;
-    let di := ((d - 64) >> 3) + 8192;
+    let di := ((d - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (di < wlen) ∧ (n ≤ wlen - di) with
       | true -> bn_zero_words m.w (u32 (di & 0xffffffff)) (u32 (n & 0xffffffff))
       | false -> bn_zero_pages_slow m d n
@@ -233,8 +233,8 @@ let bn_copy_pages_slow : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, dive
 let bn_copy_pages : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m d s n when 0 < n -> (
     let wlen := m.near_lim;
-    let di := ((d - 64) >> 3) + 8192;
-    let si := ((s - 64) >> 3) + 8192;
+    let di := ((d - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let si := ((s - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (di < wlen) ∧ (si < wlen) ∧ (n ≤ wlen - di) ∧ (n ≤ wlen - si) with
       | true -> (
         let d32 := u32 (di & 0xffffffff);
@@ -267,7 +267,7 @@ let trim_limbs : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail esca
   | _ _ 0 -> 0
   | m d n -> (
     let wlen := m.near_lim;
-    let di := ((d - 64) >> 3) + 8192;
+    let di := ((d - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (di < wlen) ∧ (n ≤ wlen - di) with
       | true -> (
         let n32 := u32 (n & 0xffffffff);
@@ -289,13 +289,17 @@ let {pub} bn_trim : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
 // Far-page fallback for (r, a, b) of length n: returns (ri, ai, bi, cnt)
 let bn_page_get : mut ram -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m vp writable -> match m.shared with
-    | true -> (
-      let p0 := match vp < vec.len m.pt with | true -> m.pt[vp] | false -> 0;
-      match p0 with
-        | 0 -> cow_page m vp
-        | 0xffff0000 -> cow_page m vp
-        | p -> p
-    )
+    | true -> match (65536 ≤ vp) ∧ (vp < 131072) with
+      | true -> (vp - 65535) << 13
+      | false -> match vp < 65536 with
+        | true -> cow_page m vp
+        | false -> (
+          let p0 := match vp < vec.len m.pt with | true -> m.pt[vp] | false -> 0;
+          match p0 with
+            | 0 -> cow_page m vp
+            | 0xffff0000 -> cow_page m vp
+            | p -> p
+        )
     | false -> match true with
       | _ when vp < vec.len m.pt -> (
         let p := m.pt[vp];
@@ -336,9 +340,9 @@ let bn_pages3_far : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) 
 let bn_pages3 : mut ram -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m r a b n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
-    let bi := ((b - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
       | true -> (u32 (ri & 0xffffffff), u32 (ai & 0xffffffff), u32 (bi & 0xffffffff), u32 (n & 0xffffffff))
       | false -> bn_pages3_far m r a b n
@@ -370,8 +374,8 @@ let bn_pages2_far : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, sta
 let bn_pages2 : mut ram -> u64 -> u64 -> u64 -> (u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m r a n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
       | true -> (u32 (ri & 0xffffffff), u32 (ai & 0xffffffff), u32 (n & 0xffffffff))
       | false -> bn_pages2_far m r a n
@@ -397,7 +401,7 @@ let bn_pages1_far : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge,
 let bn_pages1 : mut ram -> u64 -> u64 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m a n -> (
     let wlen := m.near_lim;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ai < wlen) ∧ (n ≤ wlen - ai) with
       | true -> (u32 (ai & 0xffffffff), u32 (n & 0xffffffff))
       | false -> bn_pages1_far m a n
@@ -448,9 +452,9 @@ let bn_add_n_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / al
 let bn_add_n_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a b n c when 0 < n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
-    let bi := ((b - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
       | true -> bn_add_n_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (bi & 0xffffffff)) (u32 (n & 0xffffffff)) c
       | false -> bn_add_n_pages_slow m r a b n c
@@ -508,9 +512,9 @@ let bn_sub_n_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / al
 let bn_sub_n_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a b n bw when 0 < n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
-    let bi := ((b - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
       | true -> bn_sub_n_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (bi & 0xffffffff)) (u32 (n & 0xffffffff)) bw
       | false -> bn_sub_n_pages_slow m r a b n bw
@@ -574,8 +578,8 @@ let {pub} add_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
   )
   | m r a n b -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
       | true -> add_1_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (n & 0xffffffff)) b
       | false -> (
@@ -593,7 +597,7 @@ let add_1_inplace : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge,
   | _ _ 0 b -> b
   | m r n b -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (n ≤ wlen - ri) with
       | true -> (
         let r32 := u32 (ri & 0xffffffff);
@@ -656,8 +660,8 @@ let {pub} sub_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, div
   )
   | m r a n b -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
       | true -> sub_1_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (n & 0xffffffff)) b
       | false -> (
@@ -702,8 +706,8 @@ let bn_mul_1_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / al
 let bn_mul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a n b c when 0 < n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
       | true -> bn_mul_1_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (n & 0xffffffff)) b c
       | false -> bn_mul_1_pages_slow m r a n b c
@@ -753,8 +757,8 @@ let bn_addmul_1_pages_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 /
 let bn_addmul_1_pages : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a n b c when 0 < n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
       | true -> bn_addmul_1_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (n & 0xffffffff)) b c
       | false -> bn_addmul_1_pages_slow m r a n b c
@@ -831,8 +835,8 @@ let {pub} cmp_n : mut ram -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, f
   | _ _ _ 0 -> 0
   | m a b n -> (
     let wlen := m.near_lim;
-    let ai := ((a - 64) >> 3) + 8192;
-    let bi := ((b - 64) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
       | true -> (
         let n32 := u32 (n & 0xffffffff);
@@ -976,9 +980,9 @@ let {pub} mul_base : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, s
   | m r a an b bn -> (
     let total := an + bn;
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
-    let bi := ((b - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (total ≤ wlen - ri) ∧ (an ≤ wlen - ai) ∧ (bn ≤ wlen - bi) with
       | true -> mul_base_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (an & 0xffffffff)) (u32 (bi & 0xffffffff)) (u32 (bn & 0xffffffff))
       | false -> (
@@ -1131,8 +1135,8 @@ let bn_lshift_pages_slow : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / a
 let bn_lshift_pages : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r a n s c when 0 < n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) with
       | true -> bn_lshift_words m.w (u32 (ri & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (n & 0xffffffff)) s c
       | false -> bn_lshift_pages_slow m r a n s c
@@ -1337,9 +1341,9 @@ let {pub} mul_shifts : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> bool
           | 0 -> mul_shifts_dense_pages m r a an b bn width 0 0
           | _ -> (
             let wlen := m.near_lim;
-            let ri := ((r - 64) >> 3) + 8192;
-            let ai := ((a - 64) >> 3) + 8192;
-            let bi := ((b - 64) >> 3) + 8192;
+            let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+            let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+            let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
             let nzu := u64 nz;
             match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (an + bn ≤ wlen - ri) ∧ (an + nzu ≤ wlen - ai) ∧ (bn ≤ wlen - bi) with
               | true -> (match cpu.find avx2 with
@@ -1739,8 +1743,8 @@ let {pub} divrem_1 : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, 
     let dn := shl64 d (u64 s);
     let v := invert_limb m dn;
     let wlen := m.near_lim;
-    let qi := ((q - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
+    let qi := ((q - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (0 < an) ∧ (qi < wlen) ∧ (ai < wlen) ∧ (an ≤ wlen - qi) ∧ (an ≤ wlen - ai) with
       | true -> divrem_1_near m.w (u32 (qi & 0xffffffff)) (u32 (ai & 0xffffffff)) (u32 (an & 0xffffffff)) dn v s
       | false -> match s with
@@ -2196,9 +2200,9 @@ let bn_add_disjoint : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc,
     let wlen := m.near_lim;
     let bytes := i << 3;
     let rem := n - i;
-    let ri := ((rd + bytes - 64) >> 3) + 8192;
-    let ai := ((ad + bytes - 64) >> 3) + 8192;
-    let bi := ((bd + bytes - 64) >> 3) + 8192;
+    let ri := ((rd + bytes - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((ad + bytes - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((bd + bytes - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (rem ≤ wlen - ri) ∧ (rem ≤ wlen - ai) ∧ (rem ≤ wlen - bi) with
       | true -> (
         let r32 := u32 (ri & 0xffffffff);
@@ -2790,9 +2794,9 @@ let combine_slow : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, sta
 let {pub} combine : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m r a b n f when 0 < n -> (
     let wlen := m.near_lim;
-    let ri := ((r - 64) >> 3) + 8192;
-    let ai := ((a - 64) >> 3) + 8192;
-    let bi := ((b - 64) >> 3) + 8192;
+    let ri := ((r - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let ai := ((a - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let bi := ((b - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     match (ri < wlen) ∧ (ai < wlen) ∧ (bi < wlen) ∧ (n ≤ wlen - ri) ∧ (n ≤ wlen - ai) ∧ (n ≤ wlen - bi) with
       | true -> (
         let r32 := u32 (ri & 0xffffffff);
@@ -3027,9 +3031,9 @@ let bn_shr_and_sparse :
     let rd := r + bn_d;
     let md := mask + bn_d;
     let wlen := m.near_lim;
-    let ri := ((rd - 64) >> 3) + 8192;
-    let xi := ((x - 64) >> 3) + 8192;
-    let mi := ((md - 64) >> 3) + 8192;
+    let ri := ((rd - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let xi := ((x - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
+    let mi := ((md - (match m.shared with | true -> u64 0x100000040 | false -> u64 64)) >> 3) + 8192;
     let (rnz, rn) := match (ri < wlen) ∧ (xi < wlen) ∧ (mi < wlen) ∧ (n + extra ≤ wlen - ri) ∧ (left_ ≤ wlen - xi) ∧ (u64 mn + u64 nz ≤ wlen - mi) with
       | true -> (
         let rd_p := u32 (ri & 0xffffffff);

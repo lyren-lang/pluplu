@@ -8,12 +8,15 @@ let env.package.fast_info.(fast_info_init)
 let env.package.fast_tc.(fast_tc_init)
 let env.package.implicit.(implicit_init)
 let env.package.machine.(
-  bug, bug_number, bug_what, cstr, escape, file_load, file_reserve, i32_of_u32, is_bug_at, ld64, ld8, made,
+  bug, bug_number, bug_what, cstr, cursor_clone, cursor_new, escape, file_load, file_reserve, i32_of_u32, is_bug_at, ld64, ld8, made,
   no_memory, quit, ram, ram_freeze, ram_new, ro_clone, say, st64, xmalloc,
 )
 let env.package.stream.(file_stream_init)
 let env.package.main.(main_check_finish, main_init, main_option, plu_main, plu_prep, plu_prepare)
 let env.package.options.(read_environment)
+let env.package.par_read.(
+  arc_t_clone, par_read_begin, par_read_end, par_scan_slice, par_slice_out, push_par_out,
+)
 let env.package.prelude.(prelude_init)
 let env.package.reader_1.(reader_init)
 let env.package.ref_dbg.(ref_dbg_init)
@@ -82,7 +85,119 @@ let input_index : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, div
         | _ -> input_index m argv (i + 2) n path
     )
 
-let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, diverge, log, fail escape :=
+let threads_arg : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m argv i n -> match i < n with
+    | false -> 1
+    | true -> (
+      let a := ld64 m (argv + (u64 i + 1) * 8);
+      match ld8 m a with
+        | 45 -> (match ld8 m (a + 1) with
+          | 106 -> (match ld8 m (a + 2) with
+            | 0 -> (match i + 1 < n with
+              | false -> 1
+              | true -> (
+                let v := ld64 m (argv + (u64 i + 2) * 8);
+                let c0 := ld8 m v;
+                match (49 ≤ c0) ∧ (c0 ≤ 57) with
+                  | true -> (
+                    let c1 := ld8 m (v + 1);
+                    match c1 with
+                      | 0 -> u32 (c0 - 48)
+                      | _ -> 8
+                  )
+                  | false -> 1
+              ))
+            | _ -> threads_arg m argv (i + 1) n)
+          | _ -> threads_arg m argv (i + 1) n)
+        | _ -> threads_arg m argv (i + 1) n
+    )
+
+let run_par_read : mut ram -> u32 -> () / alloc, async, state, sync, diverge, fail escape :=
+  | m j -> (
+    let rplan := par_read_begin m j;
+    match rplan.active with
+      | false -> ()
+      | true -> (
+        let a0 := arc_t_clone (ref rplan.t_arc);
+        let a1 := arc_t_clone (ref rplan.t_arc);
+        let a2 := arc_t_clone (ref rplan.t_arc);
+        let a3 := arc_t_clone (ref rplan.t_arc);
+        let a4 := arc_t_clone (ref rplan.t_arc);
+        let a5 := arc_t_clone (ref rplan.t_arc);
+        let a6 := arc_t_clone (ref rplan.t_arc);
+        let a7 := arc_t_clone (ref rplan.t_arc);
+        let pouts : vec par_slice_out := mut (vec.empty ());
+        with scope 8
+          let w0 := spawn (future (par_scan_slice a0 rplan.s0 rplan.s1))
+          let w1 := spawn (future (par_scan_slice a1 rplan.s1 rplan.s2))
+          let w2 := spawn (future (par_scan_slice a2 rplan.s2 rplan.s3))
+          let w3 := spawn (future (par_scan_slice a3 rplan.s3 rplan.s4))
+          let w4 := spawn (future (par_scan_slice a4 rplan.s4 rplan.s5))
+          let w5 := spawn (future (par_scan_slice a5 rplan.s5 rplan.s6))
+          let w6 := spawn (future (par_scan_slice a6 rplan.s6 rplan.s7))
+          let w7 := spawn (future (par_scan_slice a7 rplan.s7 rplan.s8))
+          push_par_out w0.await pouts
+          push_par_out w1.await pouts
+          push_par_out w2.await pouts
+          push_par_out w3.await pouts
+          push_par_out w4.await pouts
+          push_par_out w5.await pouts
+          push_par_out w6.await pouts
+          push_par_out w7.await pouts;
+        par_read_end m (ref rplan) (ref pouts)
+      )
+  )
+
+let run_par_check : mut ram -> ref par_plan -> i32 / clock, alloc, async, state, sync, diverge, fail escape :=
+  | m plan -> (
+    let brk := m.brk;
+    let near_end := m.near_end;
+    let far_brk := m.far_brk;
+    let format := m.fk_format_v;
+    let decls_p := m.fk_decls_p;
+    let nnames := m.nnames_v;
+    let ws := plan.ws;
+    let stride := workerstate_stride;
+    let snap := ram_freeze m;
+    let cur := cursor_new ();
+    let s0 := ro_clone (ref snap);
+    let s1 := ro_clone (ref snap);
+    let s2 := ro_clone (ref snap);
+    let s3 := ro_clone (ref snap);
+    let s4 := ro_clone (ref snap);
+    let s5 := ro_clone (ref snap);
+    let s6 := ro_clone (ref snap);
+    let s7 := ro_clone (ref snap);
+    let c0 := cursor_clone (ref cur);
+    let c1 := cursor_clone (ref cur);
+    let c2 := cursor_clone (ref cur);
+    let c3 := cursor_clone (ref cur);
+    let c4 := cursor_clone (ref cur);
+    let c5 := cursor_clone (ref cur);
+    let c6 := cursor_clone (ref cur);
+    let c7 := cursor_clone (ref cur);
+    let outs : vec worker_out := mut (vec.empty ());
+    with scope plan.threads
+      let w0 := spawn (future (run_one_worker s0 c0 brk near_end far_brk format decls_p nnames (ws + 0 * stride) 0 plan.b8))
+      let w1 := spawn (future (run_one_worker s1 c1 brk near_end far_brk format decls_p nnames (ws + 1 * stride) 1 plan.b8))
+      let w2 := spawn (future (run_one_worker s2 c2 brk near_end far_brk format decls_p nnames (ws + 2 * stride) 2 plan.b8))
+      let w3 := spawn (future (run_one_worker s3 c3 brk near_end far_brk format decls_p nnames (ws + 3 * stride) 3 plan.b8))
+      let w4 := spawn (future (run_one_worker s4 c4 brk near_end far_brk format decls_p nnames (ws + 4 * stride) 4 plan.b8))
+      let w5 := spawn (future (run_one_worker s5 c5 brk near_end far_brk format decls_p nnames (ws + 5 * stride) 5 plan.b8))
+      let w6 := spawn (future (run_one_worker s6 c6 brk near_end far_brk format decls_p nnames (ws + 6 * stride) 6 plan.b8))
+      let w7 := spawn (future (run_one_worker s7 c7 brk near_end far_brk format decls_p nnames (ws + 7 * stride) 7 plan.b8))
+      push_out w0.await outs
+      push_out w1.await outs
+      push_out w2.await outs
+      push_out w3.await outs
+      push_out w4.await outs
+      push_out w5.await outs
+      push_out w6.await outs
+      push_out w7.await outs;
+    check_par_end m plan (ref outs)
+  )
+
+let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, async, state, sync, diverge, log, fail escape :=
   | m n -> (
     initialize m;
     read_environment m;
@@ -98,7 +213,7 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, d
         let meta_size : u64 := match fs.metadata path with
           | ok f -> f.size
           | err _ -> 0;
-        match 67108864 < meta_size with
+        match 2147483648 < meta_size with
           | true -> match file_stream_init m path meta_size with
             | true -> ()
             | false -> (
@@ -106,11 +221,15 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, d
               fail (quit 2)
             )
           | false -> (
-            (match (0 < meta_size) ∧ (meta_size < 0x07ffffc0) with
+            (match (0 < meta_size) ∧ (meta_size < 0x7fffffc0) with
               | true -> file_reserve m (u32 (meta_size & 0xffffffff) + 64)
               | false -> ());
             match with attempt (fs.read_into path m.t) with
-              | ok (ok _) -> file_load m
+              | ok (ok _) -> (
+                file_load m;
+                let j := threads_arg m argv 0 n;
+                run_par_read m j
+              )
               | ok (err _) -> (
                 say m (made (with attempt ("declined: cannot read ${path}\n")));
                 fail (quit 2)
@@ -127,35 +246,7 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, d
         let plan := check_par_begin m prep.opt;
         let rc := match plan.done with
           | true -> plan.rc
-          | false -> (
-            let brk := m.brk;
-            let near_end := m.near_end;
-            let far_brk := m.far_brk;
-            let format := m.fk_format_v;
-            let decls_p := m.fk_decls_p;
-            let nnames := m.nnames_v;
-            let ws := plan.ws;
-            let stride := workerstate_stride;
-            let snap := ram_freeze m;
-            let s0 := ro_clone (ref snap);
-            let s1 := ro_clone (ref snap);
-            let s2 := ro_clone (ref snap);
-            let s3 := ro_clone (ref snap);
-            let s4 := ro_clone (ref snap);
-            let s5 := ro_clone (ref snap);
-            let s6 := ro_clone (ref snap);
-            let s7 := ro_clone (ref snap);
-            let outs : vec worker_out := mut (vec.empty ());
-            push_out (run_one_worker s0 brk near_end far_brk format decls_p nnames (ws + 0 * stride) plan.b0 plan.b1) outs;
-            push_out (run_one_worker s1 brk near_end far_brk format decls_p nnames (ws + 1 * stride) plan.b1 plan.b2) outs;
-            push_out (run_one_worker s2 brk near_end far_brk format decls_p nnames (ws + 2 * stride) plan.b2 plan.b3) outs;
-            push_out (run_one_worker s3 brk near_end far_brk format decls_p nnames (ws + 3 * stride) plan.b3 plan.b4) outs;
-            push_out (run_one_worker s4 brk near_end far_brk format decls_p nnames (ws + 4 * stride) plan.b4 plan.b5) outs;
-            push_out (run_one_worker s5 brk near_end far_brk format decls_p nnames (ws + 5 * stride) plan.b5 plan.b6) outs;
-            push_out (run_one_worker s6 brk near_end far_brk format decls_p nnames (ws + 6 * stride) plan.b6 plan.b7) outs;
-            push_out (run_one_worker s7 brk near_end far_brk format decls_p nnames (ws + 7 * stride) plan.b7 plan.b8) outs;
-            check_par_end m (ref plan) (ref outs)
-          );
+          | false -> run_par_check m (ref plan);
         main_check_finish m rc prep.verbose prep.begun t0 prep.threads
       )
   )
@@ -172,7 +263,7 @@ let status : u32 -> exit :=
   | 3 -> failure 3
   | _ -> failure 134
 
-let execute : mut ram -> exit / clock, io, process, fs.read, alloc, state, diverge, log :=
+let execute : mut ram -> exit / clock, io, process, fs.read, alloc, async, state, sync, diverge, log :=
   | m -> (
     let n := count_args 0;
     let result_ := with attempt (drive m n);
@@ -200,7 +291,7 @@ let execute : mut ram -> exit / clock, io, process, fs.read, alloc, state, diver
       | err _ -> failure 134
   )
 
-let main : () -> exit / clock, io, process, fs.read, alloc, state, diverge, log :=
+let main : () -> exit / clock, io, process, fs.read, alloc, async, state, sync, diverge, log :=
   | () -> match with attempt (ram_new ()) with
     | ok fresh -> (
       let m := mut fresh;
