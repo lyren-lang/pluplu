@@ -8,6 +8,7 @@ let env.package.machine.(
   bug, bug_number, bug_what, cstr, escape, file_load, file_reserve, i32_of_u32, is_bug_at, ld64, ld8, made,
   no_memory, quit, ram, ram_new, say, st64, xmalloc,
 )
+let env.package.stream.(file_stream_init)
 let env.package.main.(main_init, main_option, plu_main)
 let env.package.options.(read_environment)
 let env.package.prelude.(prelude_init)
@@ -89,16 +90,28 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, state, d
     (match argument idx with
       | none -> ()
       | some path -> (
-        (match fs.metadata path with
-          | ok f when f.size < 0x07ffffc0 -> file_reserve m (u32 (f.size & 0xffffffff) + 64)
-          | _ -> ());
-        match with attempt (fs.read_into path m.t) with
-          | ok (ok _) -> file_load m
-          | ok (err _) -> (
-            say m (made (with attempt ("declined: cannot read ${path}\n")));
-            fail (quit 2)
+        let meta_size : u64 := match fs.metadata path with
+          | ok f -> f.size
+          | err _ -> 0;
+        match 67108864 < meta_size with
+          | true -> match file_stream_init m path meta_size with
+            | true -> ()
+            | false -> (
+              say m (made (with attempt ("declined: cannot read ${path}\n")));
+              fail (quit 2)
+            )
+          | false -> (
+            (match (0 < meta_size) ∧ (meta_size < 0x07ffffc0) with
+              | true -> file_reserve m (u32 (meta_size & 0xffffffff) + 64)
+              | false -> ());
+            match with attempt (fs.read_into path m.t) with
+              | ok (ok _) -> file_load m
+              | ok (err _) -> (
+                say m (made (with attempt ("declined: cannot read ${path}\n")));
+                fail (quit 2)
+              )
+              | err _ -> fail no_memory
           )
-          | err _ -> fail no_memory
       ));
     let argc := i32_of_u32 (n + 1);
     plu_main m argc argv

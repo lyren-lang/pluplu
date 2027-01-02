@@ -78,6 +78,7 @@ let env.package.store_h.(
   row_get_const_levels, row_get_hi, row_get_u64, row_get_w, row_get_wabc, row_number, row_set_field,
   rows_reserve_native,
 )
+let env.package.stream.(file_window_ensure, file_window_reset)
 let env.std.(fs, vec)
 let env.core.arith.(bits)
 let env.core.arith.(div)
@@ -307,35 +308,82 @@ let {pub} reader_work : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fai
     stack_release m top
   )
 
+let reader_work_stream_loop :
+  mut ram -> u64 -> u64 -> u64 -> ref fs.handle -> () / fs.read, alloc, state, diverge, fail escape :=
+  | m self w stack fh -> (
+    reader_settle m self stack;
+    let ci := ld64 m (self + reader_next_chunk);
+    st64 m (self + reader_next_chunk) (ci + 1);
+    let nchunks := ld64 m (self + reader_nchunks);
+    match ci < nchunks with
+      | false -> ()
+      | true -> (
+        let failed := ldb m (self + reader_failed);
+        match failed with
+          | true -> ()
+          | false -> (
+            let size := ld64 m (self + reader_size);
+            let chunk_bytes := setting_or m env_chunk chunk;
+            let want_from := match ci with
+              | 0 -> u64 0
+              | _ -> ci * chunk_bytes - 1;
+            let upper := (ci + 1) * chunk_bytes;
+            let want_stop := match upper < size with
+              | true -> upper
+              | false -> size;
+            file_window_ensure m fh want_from want_stop;
+            reader_parse_chunk m self w ci 0;
+            reader_work_stream_loop m self w stack fh
+          )
+      )
+  )
+
+let reader_work_stream :
+  mut ram -> u64 -> u32 -> ref fs.handle -> () / fs.read, alloc, state, diverge, fail escape :=
+  | m self t fh -> (
+    let top := stack_top m;
+    let workers := ld64 m (self + reader_workers);
+    let w := ld64 m (workers + u64 t * 8);
+    reader_make_all m (self + reader_tables);
+    reader_make_all m (self + reader_rows);
+    let stack := stack_alloc m vec_sizeof;
+    vec_ctor m stack;
+    reader_work_stream_loop m self w stack fh;
+    vec_dtor m stack;
+    stack_release m top
+  )
+
 // ---- Reader: one chunk
 
 // the body of the try of parse_chunk  (reader.cpp:3693-3759)
-// Zero-copy directly on native m.t: offsets in [0, size).
+// Zero-copy directly on native m.t: offsets in [0, m.t_valid).
 let reader_parse_body :
   mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self w ci _ stop_ -> (
     let size := ld64 m (self + reader_size);
     let chunk_bytes := setting_or m env_chunk chunk;
+    let base := m.t_base;
+    let rel_stop := stop_ - base;
     let header := match ci with
       | 0 -> true
       | _ -> false;
     let (ok_, begin_) := match ci with
       | 0 -> (true, u64 0)
       | _ -> (
-        let to_ := ci * chunk_bytes - 1;
-        let nl := file_memchr m to_ 10 (stop_ - to_);
+        let to_ := ci * chunk_bytes - 1 - base;
+        let nl := file_memchr m to_ 10 (rel_stop - to_);
         match nl with
           | 0xffffffffffffffff -> (false, u64 0)
           | _ -> (true, nl + 1)
       );
     match ok_ with
       | false -> ()
-      | true -> match begin_ < stop_ with
+      | true -> match begin_ < rel_stop with
         | false -> ()
         | true -> (
-          st64 m (w + worker_data_end) size;
-          stb m (w + worker_at_file_end) true;
-          worker_parse m w begin_ stop_ header
+          st64 m (w + worker_data_end) m.t_valid;
+          stb m (w + worker_at_file_end) (decide_bool (base + m.t_valid = size));
+          worker_parse m w begin_ rel_stop header
         )
   )
 
@@ -576,9 +624,10 @@ let export_header : mut ram -> u64 -> bool -> bool / alloc, state, diverge, fail
       | _ -> (
         let workers := ld64 m (r + reader_workers);
         let w := ld64 m workers;
-        let nl := file_memchr m 0 10 size;
+        let avail := m.t_valid;
+        let nl := file_memchr m 0 10 avail;
         let len_ := match nl with
-          | 0xffffffffffffffff -> size
+          | 0xffffffffffffffff -> avail
           | _ -> nl;
         let have := reader_fill m r w 0 len_ 0;
         let buf := vec_data m (w + worker_buf);
@@ -635,7 +684,9 @@ let export_parse : mut ram -> u64 -> u64 -> u64 -> () / clock, fs.read, alloc, s
         let look := ldb m env_look;
         stb m (r + reader_look_first) look
       ));
-    let cold := ldb m (r + reader_cold);
+    let cold := match m.file_stream with
+      | true -> false
+      | false -> ldb m (r + reader_cold);
     (match cold with
       | true -> reader_open_cold m r path
       | false -> ());
@@ -646,14 +697,28 @@ let export_parse : mut ram -> u64 -> u64 -> u64 -> () / clock, fs.read, alloc, s
         reader_plan_memory m r w
       )
       | false -> ());
-    match cold with
+    match m.file_stream with
       | true -> (
-        reader_begin_checking m r meanwhile;
-        // meanwhile->run(1, work) and run_parallel(1, work) both call work(0)
-        reader_work_cold m r 0;
-        feed_close m (r + reader_feed)
+        file_window_reset m;
+        let p := made (with attempt ("${m.file_path}"));
+        match with attempt (
+          fs.open (ref p) (| fh -> (
+            reader_work_stream m r 0 fh;
+            ok ()
+          ))
+        ) with
+          | ok (ok _) -> ()
+          | ok (err _) -> fail no_memory
+          | err _ -> fail no_memory
       )
-      | false -> reader_work m r 0   // run_parallel with one thread: f(0)
+      | false -> match cold with
+        | true -> (
+          reader_begin_checking m r meanwhile;
+          // meanwhile->run(1, work) and run_parallel(1, work) both call work(0)
+          reader_work_cold m r 0;
+          feed_close m (r + reader_feed)
+        )
+        | false -> reader_work m r 0   // run_parallel with one thread: f(0)
   )
 
 // reader.cpp:3921-3932
@@ -665,7 +730,9 @@ let export_times : mut ram -> u64 -> f64 / clock, fs.read, alloc, state, diverge
     let t1 := now_seconds m;
     let size := ld64 m (r + reader_size);
     st64 m (gv_g_times + times_bytes) size;
-    let cold := ldb m (r + reader_cold);
+    let cold := match m.file_stream with
+      | true -> false
+      | false -> ldb m (r + reader_cold);
     stb m (gv_g_times + times_from_disk) cold;
     // the doubles are copied as their bits
     let last_at := ld64 m (r + reader_feed + feed_last_at);
@@ -740,7 +807,9 @@ let export_sum :
 let export_counts : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m r -> (
     let (nd, nt, lines) := export_sum m r 0 0 0 0;
-    let cold := ldb m (r + reader_cold);
+    let cold := match m.file_stream with
+      | true -> false
+      | false -> ldb m (r + reader_cold);
     let (ndecls, ntasks) := match cold with
       | false -> (nd, nt)
       | true -> (
@@ -893,7 +962,9 @@ let export_place_chunks : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, sta
 // if (!R.cold) { ... }  (reader.cpp:3966-3999)
 let export_decls : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m r spare -> (
-    let cold := ldb m (r + reader_cold);
+    let cold := match m.file_stream with
+      | true -> false
+      | false -> ldb m (r + reader_cold);
     match cold with
       | true -> ()
       | false -> (
@@ -972,7 +1043,9 @@ let export_join_chunks : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, stat
 // names of lets, and the rows that name a constant or are a literal.  (reader.cpp:4001-4028)
 let export_lists : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m r spare -> (
-    let cold := ldb m (r + reader_cold);
+    let cold := match m.file_stream with
+      | true -> false
+      | false -> ldb m (r + reader_cold);
     match cold with
       | true -> (
         let nlets := ld64 m (r + reader_nlets);
@@ -1423,7 +1496,9 @@ let export_report :
       | true -> say m ", duplicate names merged"
       | false -> ());
     say m "\n";
-    let cold := ldb m (r + reader_cold);
+    let cold := match m.file_stream with
+      | true -> false
+      | false -> ldb m (r + reader_cold);
     match cold with
       | true -> export_report_cold m r
       | false -> ()

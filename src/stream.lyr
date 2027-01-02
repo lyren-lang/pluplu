@@ -1,0 +1,141 @@
+// Sliding-window streaming reader for large (> 64 MiB) NDJSON export files.
+// Keeps m.t within a ~64 MiB window aligned past the end of each chunk's last
+// line so files larger than 4 GiB (e.g. 6.3 GiB mathlib.ndjson) never exceed
+// vec u8's u32 element-count limit while preserving u32-offset fast-path parsing.
+let env.package.machine.(
+  escape, file_append_pad, file_memchr, file_memchr_from, made, no_memory, ram, reserve_u8,
+)
+let env.std.(fs, vec)
+let env.core.array.(slice, vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, state)
+let env.core.failure.(oom)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u8, u32, u64)
+let env.core.result.(err, ok)
+let env.core.text.(string)
+
+let read_up_to : ref fs.handle -> u32 -> mut (vec u8) -> bool / fs.read, alloc, state, diverge, fail oom :=
+  | fh target buf -> match vec.len buf < target with
+    | false -> false
+    | true -> (
+      let need := target - vec.len buf;
+      let step := match 262144 < need with
+        | true -> u32 262144
+        | false -> need;
+      match fs.read_from fh step buf with
+        | err _ -> true
+        | ok 0 -> true
+        | ok _ -> read_up_to fh target buf
+    )
+
+let read_until_nl :
+  ref fs.handle -> u32 -> mut (vec u8) -> () / fs.read, alloc, state, diverge, fail oom :=
+  | fh from_ buf -> (
+    let len := vec.len buf;
+    let found := match from_ < len with
+      | true -> (
+        let pos := file_memchr_from buf from_ 10 len;
+        decide_bool (pos < 0xffffffffffffffff)
+      )
+      | false -> false;
+    match found with
+      | true -> ()
+      | false -> match fs.read_from fh 262144 buf with
+        | err _ -> ()
+        | ok 0 -> ()
+        | ok _ -> read_until_nl fh from_ buf
+  )
+
+// Open a large (> 64 MiB) input file in streaming mode and read the first 64 KiB
+// for export_header.
+let {pub} file_stream_init : mut ram -> ref string -> u64 -> bool / fs.read, alloc, state, diverge, fail escape :=
+  | m path size -> (
+    m.file_len := size;
+    m.file_stream := true;
+    m.file_path := made (with attempt ("${path}"));
+    m.t := vec.empty ();
+    m.t_base := 0;
+    m.t_valid := 0;
+    let ok_open := match with attempt (
+      fs.open path (| fh -> (
+        let _ := read_up_to fh 65536 m.t;
+        ok ()
+      ))
+    ) with
+      | ok (ok _) -> true
+      | ok (err _) -> false
+      | err _ -> fail no_memory;
+    match ok_open with
+      | false -> false
+      | true -> (
+        m.t_valid := u64 (vec.len m.t);
+        file_append_pad m.t;
+        true
+      )
+  )
+
+let {pub} file_window_reset : mut ram -> () / alloc, state :=
+  | m -> (
+    m.t := vec.empty ();
+    m.t_base := 0;
+    m.t_valid := 0;
+  )
+
+let window_has_chunk : mut ram -> u64 -> u64 -> bool / diverge :=
+  | m want_from want_stop -> match (m.t_base ≤ want_from) ∧ (want_stop ≤ m.t_base + m.t_valid) with
+    | false -> false
+    | true -> match decide_bool (m.t_base + m.t_valid = m.file_len) with
+      | true -> true
+      | false -> (
+        let rel_stop := want_stop - m.t_base;
+        let rem := m.t_valid - rel_stop;
+        let pos := file_memchr m rel_stop 10 rem;
+        decide_bool (pos < 0xffffffffffffffff)
+      )
+
+// Ensure m.t covers [want_from, want_stop] plus the rest of the line crossing want_stop.
+let {pub} file_window_ensure :
+  mut ram -> ref fs.handle -> u64 -> u64 -> () / fs.read, alloc, state, diverge, fail escape :=
+  | m fh want_from want_stop -> match window_has_chunk m want_from want_stop with
+    | true -> ()
+    | false -> (
+      let win_target : u32 := 67108864;
+      let next : vec u8 := mut (vec.empty ());
+      (match reserve_u8 (win_target + 64) next with
+        | true -> ()
+        | false -> fail no_memory);
+      (match (m.t_base ≤ want_from) ∧ (want_from < m.t_base + m.t_valid) with
+        | true -> (
+          let drop_n := u32 ((want_from - m.t_base) & 0xffffffff);
+          let keep_end := u32 (m.t_valid & 0xffffffff);
+          let view := vec.view m.t;
+          match (drop_n ≤ keep_end) ∧ (keep_end ≤ slice.len view) with
+            | false -> ()
+            | true -> match vec.append view[drop_n..keep_end] next with
+              | ok _ -> ()
+              | err _ -> fail no_memory
+        )
+        | false -> ());
+      m.t := next;
+      m.t_base := want_from;
+      let min_need64 := match want_from < want_stop with
+        | true -> want_stop - want_from
+        | false -> u64 0;
+      let target := match u64 win_target < min_need64 with
+        | true -> u32 (min_need64 & 0xffffffff)
+        | false -> win_target;
+      let eof := match with attempt (read_up_to fh target m.t) with
+        | ok done_ -> done_
+        | err _ -> fail no_memory;
+      (match eof with
+        | true -> ()
+        | false -> (
+          let rel_stop := u32 (min_need64 & 0xffffffff);
+          match with attempt (read_until_nl fh rel_stop m.t) with
+            | ok _ -> ()
+            | err _ -> fail no_memory
+        ));
+      m.t_valid := u64 (vec.len m.t);
+      file_append_pad m.t
+    )
